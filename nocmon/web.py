@@ -523,23 +523,27 @@ def make_handler(app):
         res["ifs"] = idxs
         h.json(res)
 
-    _ovu = {"t": 0, "data": None}
+    _ovu = {}
 
     def g_ov_usage(h, s, q):
-        # Pemakaian data WAN semua router (hari ini & bulan ini); dihitung paling sering tiap 60 detik
+        # Pemakaian data WAN semua router untuk rentang di header (15 menit s/d 30 hari); di-cache singkat
+        rng = max(300, min(_int(_qs1(q, "range", 3600), 3600), 31 * 86400))
         now = time.time()
-        if _ovu["data"] is None or now - _ovu["t"] > 60:
+        ttl = 15 if rng <= 6 * 3600 else 60
+        c = _ovu.get(rng)
+        if not c or now - c["t"] > ttl:
             cfg = app.cfg.snapshot()
             rows = []
             for r in cfg["routers"]:
                 idxs = _resolve_ifs(r["id"], "wan")
-                u = queries.usage(app.db, cfg, r["id"], idxs) if idxs else {"today": None, "month": None}
-                t, m = u.get("today") or {}, u.get("month") or {}
+                st = queries.traffic(app.db, cfg, r["id"], idxs, now - rng, now)["stats"] if idxs else {}
                 rows.append({"id": r["id"], "name": r["name"], "site": r["site"], "wan": len(idxs),
-                             "today_in": t.get("bin", 0), "today_out": t.get("bout", 0),
-                             "month_in": m.get("bin", 0), "month_out": m.get("bout", 0), "month": m.get("month", "")})
-            _ovu.update(t=now, data=rows)
-        h.json({"routers": _ovu["data"], "at": int(_ovu["t"])})
+                             "bin": st.get("bytes_in") or 0, "bout": st.get("bytes_out") or 0,
+                             "peak_in": st.get("peak_in"), "peak_out": st.get("peak_out")})
+            c = _ovu[rng] = {"t": now, "data": rows}
+            for k in [k for k, v in _ovu.items() if now - v["t"] > 600]:
+                _ovu.pop(k, None)
+        h.json({"routers": c["data"], "range": rng, "at": int(c["t"])})
 
     def g_incidents(h, s, q):
         rid = _qs1(q, "rid", "")

@@ -9,7 +9,7 @@
 <title>NOC Monitor</title>
 <link rel="icon" href="static/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="static/app.css?v=281">
+<link rel="stylesheet" href="static/app.css?v=290">
 <script src="static/theme.js"></script>
 </head>
 <body>
@@ -150,8 +150,8 @@
       <div class="rhead-side"><button class="btn primary admin-only" id="btnAddRouter">+ Tambah Router</button></div></div>
     <div class="kpis hero" id="ovKpis"></div>
     <div class="rgrid" id="ovGrid"></div>
-    <section class="panel" id="ovUsage"><div class="panel-head"><h2>Pemakaian data WAN</h2>
-      <div class="ctl"><div class="seg sm" id="ovUseSeg"><button data-v="today">Hari ini</button><button data-v="month" class="on">Bulan ini</button></div></div></div>
+    <section class="panel" id="ovUsage"><div class="panel-head"><h2>Pemakaian data WAN <span class="muted sm" id="ovUseRange"></span></h2>
+      <div class="ctl"><span class="muted sm">Rentang mengikuti pilihan di atas</span></div></div>
       <div id="ovUseBody"><div class="empty">Memuat…</div></div></section>
     <div class="grid-2 even">
       <section class="panel"><div class="panel-head"><h2>Event Log · semua router</h2>
@@ -207,6 +207,6 @@
   </form>
 </dialog>
 
-<script src="static/app.js?v=281"></script>
+<script src="static/app.js?v=290"></script>
 </body>
 </html>

@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.9.0 — 2026-12-01
+- Pemakaian data WAN di Ringkasan mengikuti rentang di header (15 menit s/d 30 hari), ditambah kolom puncak download/upload
+
 ## 2.8.0 — 2026-12-01
 - Ringkasan: panel Pemakaian data WAN per router (hari ini / bulan ini): download, upload, total, dan porsi tiap router; klik baris untuk membuka router
 
