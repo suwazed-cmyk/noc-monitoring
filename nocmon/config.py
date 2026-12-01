@@ -35,7 +35,7 @@ ROUTER_DEFAULTS = {
 DEFAULTS = {
     "schema": 2,
     "web_port": 2125, "web_bind": "0.0.0.0", "trust_proxy": False, "cookie_secure": False, "session_hours": 168,
-    "poll_interval": 5, "snmp_timeout": 2.0, "snmp_retries": 2,
+    "poll_interval": 5, "snmp_timeout": 4.0, "snmp_retries": 3, "snmp_max_rep": 8,
     "tz_offset_min": None,
     "retention": {"raw_hours": 24, "m1_days": 7, "m5_days": 90, "h1_days": 365, "incidents_days": 180},
     "ping": {"enabled": True, "interval": 10, "count": 5, "timeout": 1.0,
@@ -158,8 +158,9 @@ def normalize(cfg):
     out["cookie_secure"] = _bool(out["cookie_secure"])
     out["session_hours"] = _int(out["session_hours"], 1, 24 * 90, 168)
     out["poll_interval"] = _int(out["poll_interval"], 2, 3600, 5)
-    out["snmp_timeout"] = _float(out["snmp_timeout"], 0.5, 10, 2.0)
-    out["snmp_retries"] = _int(out["snmp_retries"], 0, 5, 2)
+    out["snmp_timeout"] = _float(out["snmp_timeout"], 0.5, 10, 4.0)
+    out["snmp_retries"] = _int(out["snmp_retries"], 0, 5, 3)
+    out["snmp_max_rep"] = _int(out["snmp_max_rep"], 1, 24, 8)
     tz = out.get("tz_offset_min")
     out["tz_offset_min"] = local_tz_min() if tz in (None, "") else _int(tz, -720, 840, local_tz_min())
 

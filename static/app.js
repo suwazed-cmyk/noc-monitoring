@@ -1938,6 +1938,7 @@
       inp('Interval polling global (dtk)', 'poll_interval', s.poll_interval, 'number', 'min="2" max="3600"', 'Disarankan 3–5 dtk') +
       inp('Timeout SNMP (dtk)', 'snmp_timeout', s.snmp_timeout, 'number', 'min="0.5" max="10" step="0.5"') +
       inp('Retry SNMP', 'snmp_retries', s.snmp_retries, 'number', 'min="0" max="5"') +
+      inp('GETBULK max-repetitions', 'snmp_max_rep', s.snmp_max_rep, 'number', 'min="1" max="24"', 'Default 8. Kecilkan bila sering timeout lewat tunnel/VPN') +
       sel('Zona waktu (kuota harian & grafik)', 'tz_offset_min', s.tz_offset_min, tzOpts) + '</div></fieldset>' +
       '<fieldset><legend>Retensi data (downsampling otomatis)</legend><div class="row">' +
       inp('Raw (jam)', 'raw_hours', s.retention.raw_hours, 'number', 'min="1" max="168"', 'Resolusi polling asli') +
@@ -1965,7 +1966,7 @@
         return parts.length > 1 ? { name: parts[0], host: parts[1] } : { name: parts[0], host: parts[0] };
       });
       const body = {
-        poll_interval: numOf(fm, 'poll_interval'), snmp_timeout: numOf(fm, 'snmp_timeout'), snmp_retries: numOf(fm, 'snmp_retries'),
+        poll_interval: numOf(fm, 'poll_interval'), snmp_timeout: numOf(fm, 'snmp_timeout'), snmp_retries: numOf(fm, 'snmp_retries'), snmp_max_rep: numOf(fm, 'snmp_max_rep'),
         tz_offset_min: numOf(fm, 'tz_offset_min'), web_port: numOf(fm, 'web_port'), session_hours: numOf(fm, 'session_hours'),
         trust_proxy: fm.trust_proxy.checked, cookie_secure: fm.cookie_secure.checked,
         retention: { raw_hours: numOf(fm, 'raw_hours'), m1_days: numOf(fm, 'm1_days'), m5_days: numOf(fm, 'm5_days'), h1_days: numOf(fm, 'h1_days'), incidents_days: numOf(fm, 'incidents_days') },

@@ -627,7 +627,7 @@ def make_handler(app):
     def g_settings(h, s, q):
         cfg = app.cfg.snapshot()
         h.json({k: cfg[k] for k in ("web_port", "web_bind", "trust_proxy", "cookie_secure", "session_hours",
-                                     "poll_interval", "snmp_timeout", "snmp_retries", "tz_offset_min", "retention",
+                                     "poll_interval", "snmp_timeout", "snmp_retries", "snmp_max_rep", "tz_offset_min", "retention",
                                      "ping", "alerts")})
 
     def g_users(h, s, q):
@@ -790,7 +790,7 @@ def make_handler(app):
                 with Snmp(host, used, port, 2.5, 0) as sn:
                     v = sn.get_many(["1.3.6.1.2.1.1.5.0", "1.3.6.1.2.1.1.1.0", "1.3.6.1.2.1.1.3.0",
                                      "1.3.6.1.4.1.14988.1.1.4.4.0"])
-            with Snmp(host, used, port, 2.5, 1) as sn:
+            with Snmp(host, used, port, 2.5, 1, app.cfg.snapshot()["snmp_max_rep"]) as sn:
                 ifs = sn.walk("1.3.6.1.2.1.31.1.1.1.1", limit=2000)
             vals = list(v.values())
             h.json({"ok": True, "community": used, "fallback": used != com, "ms": int((time.time() - t0) * 1000), "name": vals[0], "descr": vals[1],
@@ -840,7 +840,7 @@ def make_handler(app):
     def p_settings(h, s, d):
         def fn(c):
             for k in ("trust_proxy", "cookie_secure", "session_hours", "poll_interval", "snmp_timeout",
-                      "snmp_retries", "tz_offset_min", "web_port", "web_bind"):
+                      "snmp_retries", "snmp_max_rep", "tz_offset_min", "web_port", "web_bind"):
                 if k in d:
                     c[k] = d[k]
             for k in ("retention", "ping", "alerts"):

@@ -103,15 +103,20 @@ def _oid_key(oid):
     return tuple(int(x) for x in oid.split(".") if x)
 
 
+DEFAULT_MAX_REP = 8  # GETBULK kecil: respons ≤ MTU tunnel (WireGuard ±1420) sehingga tidak terfragmentasi
+
+
 class Snmp:
-    def __init__(self, host, community, port=161, timeout=2.0, retries=2):
+    def __init__(self, host, community, port=161, timeout=4.0, retries=3, max_rep=DEFAULT_MAX_REP):
         self.host = host
+        self.max_rep = max(1, min(24, int(max_rep or DEFAULT_MAX_REP)))
         self.port = int(port)
         self.com = community.encode()
         self.timeout = float(timeout)
         self.retries = int(retries)
         self.bulk_ok = True
         self.requests = 0
+        self.walk_adapt = 0
         self._addr = None
         self._sock = None
 
@@ -237,7 +242,12 @@ class Snmp:
                         res[o] = None
         return {o: res.get(o) for o in oids}
 
-    def walk(self, base, max_rep=24, limit=20000):
+    def walk(self, base, max_rep=None, limit=20000):
+        """Walk subtree dengan GETBULK (fallback GETNEXT). Bila satu permintaan bulk timeout, diulang
+        sekali dengan max-repetitions separuhnya (respons lebih kecil, lebih tahan jalur lossy/MTU kecil)
+        sebelum timeout diteruskan; hasil yang sudah terkumpul dipertahankan."""
+        max_rep = max(1, min(24, int(max_rep or self.max_rep)))
+        adapted = False
         base = base.strip(".")
         prefix = base + "."
         res = {}
@@ -248,7 +258,12 @@ class Snmp:
                 try:
                     vbs = self._req(0xA5, [cur], 0, max_rep)
                 except SnmpTimeout:
-                    raise
+                    if adapted or max_rep <= 1:
+                        raise
+                    adapted = True
+                    max_rep = max(1, max_rep // 2)
+                    self.walk_adapt += 1
+                    continue
                 except SnmpError:
                     self.bulk_ok = False
                     continue

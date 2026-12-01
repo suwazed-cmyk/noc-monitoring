@@ -75,9 +75,10 @@ class Collector:
     META_EVERY = 60
     HOTSPOT_EVERY = 30
 
-    def __init__(self, rid, host, community, port, timeout, retries):
+    def __init__(self, rid, host, community, port, timeout, retries, max_rep=8):
         self.rid = rid
         self.args = (host, community, port, timeout, retries)
+        self.max_rep = max_rep
         self.base_com = community
         self.ex = ThreadPoolExecutor(max_workers=6, thread_name_prefix="snmp-%s" % rid)
         self.meta_ts = 0
@@ -99,7 +100,7 @@ class Collector:
 
     def snmp(self):
         h, c, p, t, r = self.args
-        return Snmp(h, c, p, t, r)
+        return Snmp(h, c, p, t, r, self.max_rep)
 
     def _walk(self, oid):
         with self.snmp() as s:
@@ -202,7 +203,7 @@ class Collector:
             alt = "public" if c == self.base_com else self.base_com
             if alt == c:
                 raise
-            with Snmp(h, alt, p, t, 0) as s:
+            with Snmp(h, alt, p, t, 0, self.max_rep) as s:
                 sc = s.get_many([O[k] for k in SCALARS])
             self.args = (h, alt, p, t, r)
             log.info("[%s] SNMP memakai community %s", self.rid, "bawaan (public)" if alt == "public" else "yang diatur")
@@ -357,7 +358,7 @@ class RouterPoller(threading.Thread):
                 r = next((x for x in cfg["routers"] if x["id"] == rid), None)
                 if not r or not r["enabled"] or not r["host"]:
                     break
-                p = (r["host"], r["community"], r["snmp_port"], cfg["snmp_timeout"], cfg["snmp_retries"])
+                p = (r["host"], r["community"], r["snmp_port"], cfg["snmp_timeout"], cfg["snmp_retries"], cfg["snmp_max_rep"])
                 if p != params:
                     if col:
                         col.close()

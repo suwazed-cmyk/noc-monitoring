@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.11.0 — 2026-12-01
+- SNMP lewat tunnel lebih andal: GETBULK max-repetitions default 8 (sebelumnya 24) agar respons tidak melebihi MTU tunnel dan terfragmentasi; bisa diatur di Pengaturan › Polling & Data (`snmp_max_rep`, 1–24)
+- Walk yang timeout diulang sekali dengan max-repetitions separuhnya sebelum polling dinyatakan gagal
+- Default instalasi baru: timeout SNMP 4 dtk, retry 3. Nilai yang sudah tersimpan di config.json tidak diubah
+
 ## 2.10.3 — 2026-12-01
 - Perbaikan: router yang hanya memakai hotspot tidak lagi tampil punya sesi PPPoE. Jumlah sesi aktif dari SNMP di RouterOS ikut memuat user hotspot, jadi kini dikurangi jumlah hotspot bila tidak ada interface PPPoE
 - Aturan 2.10.2 yang membuat Hotspot jadi 0 bila jumlahnya sama dengan sesi aktif dihapus
