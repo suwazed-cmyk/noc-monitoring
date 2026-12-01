@@ -1,0 +1,9 @@
+{
+  "name": "NOC Monitor MikroTik",
+  "short_name": "NOC Monitor",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#2563EB",
+  "icons": [{"src": "/static/favicon.svg", "sizes": "any", "type": "image/svg+xml"}]
+}
