@@ -19,6 +19,7 @@ from .util import log
 LINK_PATH = os.path.join(DATA_DIR, "panel-link.json")
 MANAGED = "gerbangku"
 SYNC_EVERY = 60
+OLD_COM = re.compile(r"noc-[0-9a-f]{10}")  # community acak buatan versi 2.2–2.3
 
 _cache = {"mtime": None, "link": None}
 _lock = threading.Lock()
@@ -119,7 +120,7 @@ class Sync(threading.Thread):
 
         def fn(c):
             # Bawaan MikroTik (cukup /snmp set enabled=yes). Community acak buatan versi lama (noc-xxxxxxxxxx) ikut diganti.
-            if not c["panel"]["community"] or re.fullmatch(r"noc-[0-9a-f]{10}", c["panel"]["community"]):
+            if not c["panel"]["community"] or OLD_COM.fullmatch(c["panel"]["community"]):
                 c["panel"]["community"] = "public"
             com = c["panel"]["community"]
             keep = []
@@ -133,23 +134,24 @@ class Sync(threading.Thread):
             have = {r["id"]: r for r in c["routers"]}
             for rid, x in want.items():
                 fields = {"name": str(x.get("name") or "")[:60], "host": str(x["address"]),
-                          "snmp_src": str(x.get("vpsAddress") or ""), "community": com, "managed": MANAGED}
+                          "snmp_src": str(x.get("vpsAddress") or ""), "managed": MANAGED}
                 r = have.get(rid)
                 if r:
-                    if all(r.get(k) == v for k, v in fields.items()):
-                        continue
+                    # Community dipilih pengguna di NOC; hanya community acak versi lama yang diganti
+                    if OLD_COM.fullmatch(r.get("community") or ""):
+                        r["community"] = com
                     r.update(fields)
                 else:
-                    c["routers"].append(dict(fields, id=rid))
+                    c["routers"].append(dict(fields, id=rid, community=com))
             return True
 
         before = self.app.cfg.snapshot()
         cur = {r["id"]: r for r in before["routers"]}
-        changed = bool(not before["panel"]["community"] or re.fullmatch(r"noc-[0-9a-f]{10}", before["panel"]["community"])) or any(r.get("managed") == MANAGED and r["id"] not in want for r in before["routers"])
+        changed = bool(not before["panel"]["community"] or OLD_COM.fullmatch(before["panel"]["community"])) or any(r.get("managed") == MANAGED and r["id"] not in want for r in before["routers"])
         for rid, x in want.items():
             r = cur.get(rid)
             if not r or r.get("host") != str(x["address"]) or r.get("name") != str(x.get("name") or "")[:60] \
-                    or r.get("snmp_src") != str(x.get("vpsAddress") or "") or r.get("community") != before["panel"]["community"]:
+                    or r.get("snmp_src") != str(x.get("vpsAddress") or "") or OLD_COM.fullmatch(r.get("community") or ""):
                 changed = True
         if changed:
             self.app.cfg.update(fn)

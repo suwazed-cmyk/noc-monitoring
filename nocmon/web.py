@@ -622,7 +622,7 @@ def make_handler(app):
                 if ex["id"] == rid:
                     if ex.get("managed"):
                         # Nama, alamat, dan community router dari panel diatur panel
-                        r.update({k: ex[k] for k in ("name", "host", "community", "snmp_src")})
+                        r.update({k: ex[k] for k in ("name", "host", "snmp_src")})
                     c["routers"][i] = normalize_router(r, ex)
                     return c["routers"][i]["id"]
             if rid:

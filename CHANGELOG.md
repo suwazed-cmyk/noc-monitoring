@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.0 — 2026-12-01
+- Community SNMP dipilih dari daftar: public (bawaan MikroTik), monitoring (lebih aman, hanya IP VPS), atau nama sendiri
+- Perintah MikroTik menyesuaikan pilihan: public cukup `/snmp set enabled=yes`; monitoring/nama sendiri memakai script yang membatasi ke IP VPS
+- Community router dari panel bisa dipilih di NOC dan tidak ditimpa sinkron panel (nama dan IP tetap dikunci)
+
 ## 2.4.1 — 2026-12-01
 - Router dari panel yang masih memakai community acak versi lama (noc-…) otomatis beralih ke community public
 

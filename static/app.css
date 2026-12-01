@@ -643,3 +643,5 @@ html[data-theme="dark"] .rcard3 .cell{background:var(--surface-2)}
 .snmp-adv{border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin-bottom:12px}
 .snmp-adv summary{cursor:pointer;font-weight:600;font-size:13px;color:var(--text-2)}
 .snmp-adv[open] summary{margin-bottom:8px}
+.snmp-box .row{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+#snmpScript{resize:vertical}

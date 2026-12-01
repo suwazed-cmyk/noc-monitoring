@@ -1459,21 +1459,20 @@
       try { const lv = await api('/api/live?rid=' + enc(r.id)); ifs = (lv.interfaces || []).filter(f => !f.dynamic).map(f => ({ idx: f.idx, name: f.name })); } catch (e) { /* abaikan */ }
     }
     const ro = r.managed ? ' readonly class="locked" title="Dikunci: diatur panel"' : '';
-    p.innerHTML = '<h3>' + (isNew ? 'Tambah router' : 'Edit router · ' + esc(r.name)) + '</h3><p class="lead">' + (r.managed ? 'Router ini diambil dari panel: nama, alamat, dan community diatur panel.' : 'Cukup hidupkan SNMP di MikroTik, lalu klik Uji SNMP.') + '</p>' +
+    p.innerHTML = '<h3>' + (isNew ? 'Tambah router' : 'Edit router · ' + esc(r.name)) + '</h3><p class="lead">' + (r.managed ? 'Router ini diambil dari panel: nama dan alamat diatur panel.' : 'Pilih community SNMP, tempel perintahnya di MikroTik, lalu klik Uji SNMP.') + '</p>' +
       '<form class="form" id="rForm" autocomplete="off">' +
-      '<div class="snmp-on"><div><b>Hidupkan SNMP di MikroTik</b> (cukup sekali): <code class="mono">/snmp set enabled=yes</code></div>' +
-      '<button type="button" class="btn sm" id="rCopyOn">Salin</button>' +
-      '<div class="hint" style="flex-basis:100%;margin:0">NOC memakai community bawaan MikroTik <b>public</b> (hanya-baca). Jika community public diubah atau dihapus, pakai script di bawah.</div></div>' +
-      '<details class="snmp-adv"' + (r.community && r.community !== 'public' ? ' open' : '') + '><summary>Opsional: batasi SNMP hanya untuk VPS ini (lebih aman)</summary><div class="row">' +
-      inp('IP VPS menurut router', 'snmp_src', r.snmp_src || '', 'text', 'maxlength="64" placeholder="cth. 10.20.255.1"' + ro, 'Alamat VPS ini yang terlihat dari router (IP tunnel VPS atau IP publik VPS)') +
-      '</div><textarea class="mono" id="snmpScript" readonly rows="4" style="width:100%;font-size:12px"></textarea>' +
-      '<div class="hint">Tempel di Terminal MikroTik. Community di atas hanya bisa dibaca dari IP VPS ini. Aman ditempel ulang.</div>' +
-      '<div class="actions" style="position:static"><button type="button" class="btn" id="rCopy">Salin script</button></div></details>' +
+      '<fieldset class="snmp-box"><legend>SNMP di MikroTik</legend><div class="row">' +
+      '<div><label>Community SNMP</label><select class="select" id="comSel" style="width:100%" autocomplete="off">' +
+        '<option value="public">public (bawaan MikroTik)</option><option value="monitoring">monitoring (lebih aman)</option><option value="*">Lainnya…</option></select></div>' +
+      '<div id="comWrap"><label>Nama community</label><input name="community" maxlength="64" autocomplete="off" spellcheck="false" placeholder="cth. noc-isp" value="' + esc(r.community || 'public') + '"></div>' +
+      '<div id="srcWrap">' + inp('IP VPS menurut router', 'snmp_src', r.snmp_src || '', 'text', 'maxlength="64" placeholder="cth. 10.20.255.1"' + ro, 'IP VPS ini yang terlihat dari router (IP tunnel VPS atau IP publik VPS)') + '</div>' +
+      '</div><div class="hint" id="comHint" style="margin:2px 0 8px"></div>' +
+      '<textarea class="mono" id="snmpScript" readonly rows="2" style="width:100%;font-size:12px"></textarea>' +
+      '<div class="actions" style="position:static"><button type="button" class="btn" id="rCopy">Salin perintah</button></div></fieldset>' +
       '<div class="row">' +
       inp('Nama router', 'name', r.name, 'text', 'required maxlength="60" placeholder="cth. NANGAHALE-CORE"' + ro) +
       inp('Site / lokasi', 'site', r.site, 'text', 'maxlength="60" placeholder="cth. Nangahale"') +
       inp('IP / host SNMP', 'host', r.host, 'text', 'required placeholder="10.99.0.2"' + ro, 'IP tunnel WireGuard/ZeroTier atau IP publik') +
-      inp('Community SNMP', 'community', r.community, 'text', 'maxlength="64"' + ro) +
       inp('Port SNMP', 'snmp_port', r.snmp_port, 'number', 'min="1" max="65535"') +
       inp('Interval polling (dtk)', 'poll_interval', r.poll_interval || '', 'number', 'min="0" max="3600" placeholder="global"', 'Kosong/0 = ikut interval global') +
       '</div>' +
@@ -1484,10 +1483,26 @@
       '<div><label>Catatan</label><textarea name="notes" maxlength="500" style="font-family:inherit">' + esc(r.notes || '') + '</textarea></div>' +
       '<div class="actions"><button type="button" class="btn" id="rBack">← Kembali</button><button type="button" class="btn" id="rTest">Uji SNMP</button><button type="submit" class="btn primary">Simpan</button></div></form>';
     const fm = $('#rForm', p);
-    const upd = () => { $('#snmpScript', p).value = snmpScript(fm.community.value.trim() || 'public', fm.snmp_src.value.trim()); };
+    // Community: public (cukup hidupkan SNMP) · monitoring · nama sendiri (script membatasi ke IP VPS)
+    const sel = $('#comSel', p);
+    const c0 = r.community || 'public';
+    sel.value = c0 === 'public' || c0 === 'monitoring' ? c0 : '*';
+    const upd = () => {
+      const v = sel.value;
+      if (v !== '*') fm.community.value = v;
+      const com = fm.community.value.trim() || 'public';
+      $('#comWrap', p).hidden = v !== '*';
+      $('#srcWrap', p).hidden = com === 'public';
+      $('#comHint', p).innerHTML = com === 'public'
+        ? 'Bawaan MikroTik, hanya-baca dan terbuka untuk semua IP. Cukup hidupkan SNMP dengan perintah di bawah.'
+        : 'Community <b>' + esc(com) + '</b> hanya bisa dibaca dari IP VPS ini. Tempel script di bawah di Terminal MikroTik (aman ditempel ulang).';
+      const sc = $('#snmpScript', p);
+      sc.value = snmpScript(com, fm.snmp_src.value.trim());
+      sc.style.height = com === 'public' ? '42px' : '96px';
+    };
+    sel.onchange = () => { if (sel.value === '*') { fm.community.value = ''; setTimeout(() => fm.community.focus(), 0); } upd(); };
     fm.community.oninput = upd; fm.snmp_src.oninput = upd; upd();
-    $('#rCopyOn', p).onclick = () => copyText('/snmp set enabled=yes', 'Perintah disalin');
-    $('#rCopy', p).onclick = async () => { const ok = await copyRaw($('#snmpScript', p).value); if (!ok) $('#snmpScript', p).select(); toast(ok ? 'Script SNMP disalin' : 'Gagal menyalin. Teks sudah dipilih, tekan Ctrl+C.', ok ? 'ok' : 'err'); };
+    $('#rCopy', p).onclick = async () => { const ok = await copyRaw($('#snmpScript', p).value); if (!ok) $('#snmpScript', p).select(); toast(ok ? 'Perintah SNMP disalin' : 'Gagal menyalin. Teks sudah dipilih, tekan Ctrl+C.', ok ? 'ok' : 'err'); };
     $('#rBack', p).onclick = () => tabRouters(p);
     $('#rTest', p).onclick = () => {
       if (!fm.host.value.trim()) { fm.host.focus(); return toast('Isi IP / host router dulu', 'err'); }
@@ -1504,6 +1519,8 @@
         snmp_port: +fm.snmp_port.value || 161, poll_interval: +fm.poll_interval.value || 0, enabled: fm.enabled.checked, ping: fm.ping.checked,
         store_dynamic: fm.store_dynamic.checked, notes: fm.notes.value, snmp_src: fm.snmp_src.value.trim(), wan_ifs: $$('#wanPick input:checked', p).map(x => x.value),
       };
+      if (!body.community) { fm.community.focus(); return toast('Isi nama community', 'err'); }
+      if (body.community !== 'public' && !fm.snmp_src.value.trim()) toast('IP VPS belum diisi: script SNMP belum lengkap', 'warn');
       const btn = fm.querySelector('[type=submit]');
       const dup = (S.routers || []).find(x => x.id !== r.id && ((x.host === body.host && +x.snmp_port === +body.snmp_port) || x.name.toLowerCase() === body.name.toLowerCase()));
       if (dup) return toast((dup.host === body.host ? 'IP ' + body.host : 'Nama ' + body.name) + ' sudah dipakai router ' + dup.name + (dup.managed ? ' (dari panel)' : ''), 'err');
@@ -1564,6 +1581,7 @@
     run();
   }
   function snmpScript(com, src) {
+    if (!com || com === 'public') return '/snmp set enabled=yes';
     const q = v => '"' + String(v).replace(/["\\$]/g, '\\$&') + '"';
     const addr = src ? (src.includes('/') ? src : src + '/32') : '<IP-VPS>/32';
     const opt = 'addresses=' + addr + ' read-access=yes write-access=no';
