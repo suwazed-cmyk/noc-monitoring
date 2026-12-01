@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.6.0 — 2026-12-01
+- Halaman Edit router didesain ulang: bagian Router, Perintah MikroTik, Pemantauan, Interface WAN, dan Catatan
+- Community SNMP menyatu dengan isian router, dengan tombol Ubah; perintah MikroTik dibuat ulang otomatis sesuai pilihan
+- Interval polling per router dihapus dari form (ikut interval global)
+- Semua tab Pengaturan lebih rapi: kartu seragam, grid isian, tombol simpan di bilah bawah
+
 ## 2.5.0 — 2026-12-01
 - Community SNMP dipilih dari daftar: public (bawaan MikroTik), monitoring (lebih aman, hanya IP VPS), atau nama sendiri
 - Perintah MikroTik menyesuaikan pilihan: public cukup `/snmp set enabled=yes`; monitoring/nama sendiri memakai script yang membatasi ke IP VPS

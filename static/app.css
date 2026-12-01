@@ -644,4 +644,47 @@ html[data-theme="dark"] .rcard3 .cell{background:var(--surface-2)}
 .snmp-adv summary{cursor:pointer;font-weight:600;font-size:13px;color:var(--text-2)}
 .snmp-adv[open] summary{margin-bottom:8px}
 .snmp-box .row{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
-#snmpScript{resize:vertical}
+
+/* ===== 2.6.0: Pengaturan lebih rapi ===== */
+.spane{background:var(--bg);padding:20px 24px 0}
+.spane>h3,.spane .pg-head h3{font-size:18px;font-weight:700;letter-spacing:-.2px}
+.spane .lead{margin:2px 0 16px}
+/* Form umum di semua tab: fieldset menjadi kartu, label rapi, grid 2 kolom */
+.form fieldset{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px 18px 18px;margin:0 0 14px;min-width:0}
+.form legend{float:left;width:100%;padding:0;margin:0 0 10px;font-size:14px;font-weight:650;color:var(--text)}
+.form legend+*{clear:both}
+.form .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px 16px}
+.form .row>div>label:first-child,.form .fld>label{margin:0 0 6px}
+.form .row .hint,.form .fld .hint{margin-top:5px}
+.form .actions{position:sticky;bottom:0;margin:18px -24px 0;padding:12px 24px;background:var(--surface);border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end;z-index:2}
+.form .actions .btn{min-width:96px}
+/* Form router */
+.pg-head{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-bottom:4px}
+.pg-head h3{display:flex;align-items:center;gap:8px;margin:0}
+.card-sec{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:12px}
+.card-sec h4{margin:0 0 12px;font-size:14px;font-weight:650}
+.card-sec .sec-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.card-sec .sec-h h4{margin:0}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
+.fld input,.fld select{width:100%}
+.com-view{display:flex;align-items:center;gap:8px;min-height:42px;padding:4px 4px 4px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)}
+.com-view .com-val{flex:1;font-size:13.5px;font-weight:600}
+#comEditBox{display:flex;flex-direction:column;gap:8px}
+.codebox{margin:0;padding:12px 14px;border-radius:10px;background:#0f172a;color:#e2e8f0;font-size:12.5px;line-height:1.6;white-space:pre-wrap;word-break:break-all;max-height:160px;overflow:auto}
+html[data-theme="dark"] .codebox{background:#020617;border:1px solid var(--border)}
+.card-sec .hint{font-size:12px;color:var(--muted);margin-top:8px}
+.tog{display:flex!important;align-items:flex-start;gap:12px;padding:10px 0;margin:0!important;border-top:1px solid var(--border);cursor:pointer}
+.card-sec h4+.tog{border-top:0;padding-top:0}
+.tog input{margin-top:2px;width:18px;height:18px;accent-color:var(--primary);flex:none}
+.tg-txt{display:flex;flex-direction:column;gap:2px}
+.tg-txt b{font-size:13.5px;font-weight:600;color:var(--text)}
+.tg-txt small{font-size:12px;color:var(--muted);font-weight:400}
+.wanpick{display:flex;flex-wrap:wrap;gap:8px;max-height:none;border:0;padding:0}
+.wchip{display:inline-flex!important;align-items:center;gap:7px;margin:0!important;padding:6px 12px;border:1px solid var(--border);border-radius:999px;font-size:13px!important;font-weight:500!important;color:var(--text)!important;cursor:pointer;background:var(--surface)}
+.wchip input{width:15px;height:15px;margin:0;accent-color:var(--primary)}
+.wchip:has(input:checked){border-color:var(--primary);background:var(--primary-50);color:var(--primary)!important}
+.rform textarea{min-height:60px;font-family:inherit;font-size:13.5px;width:100%}
+@media (max-width:760px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.form fieldset .actions,.card-sec .actions{position:static;margin:14px 0 0;padding:0;border:0;background:none;justify-content:flex-start}
+.spane input[type=file]{font-size:13px;padding:8px;border:1px dashed var(--border-strong);border-radius:10px;width:100%;background:var(--surface-2)}
+.spane input[type=file]::file-selector-button{margin-right:10px;border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:6px 12px;font-weight:600;cursor:pointer}

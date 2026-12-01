@@ -1458,30 +1458,40 @@
     if (!isNew) {
       try { const lv = await api('/api/live?rid=' + enc(r.id)); ifs = (lv.interfaces || []).filter(f => !f.dynamic).map(f => ({ idx: f.idx, name: f.name })); } catch (e) { /* abaikan */ }
     }
-    const ro = r.managed ? ' readonly class="locked" title="Dikunci: diatur panel"' : '';
-    p.innerHTML = '<h3>' + (isNew ? 'Tambah router' : 'Edit router · ' + esc(r.name)) + '</h3><p class="lead">' + (r.managed ? 'Router ini diambil dari panel: nama dan alamat diatur panel.' : 'Pilih community SNMP, tempel perintahnya di MikroTik, lalu klik Uji SNMP.') + '</p>' +
-      '<form class="form" id="rForm" autocomplete="off">' +
-      '<fieldset class="snmp-box"><legend>SNMP di MikroTik</legend><div class="row">' +
-      '<div><label>Community SNMP</label><select class="select" id="comSel" style="width:100%" autocomplete="off">' +
-        '<option value="public">public (bawaan MikroTik)</option><option value="monitoring">monitoring (lebih aman)</option><option value="*">Lainnya…</option></select></div>' +
-      '<div id="comWrap"><label>Nama community</label><input name="community" maxlength="64" autocomplete="off" spellcheck="false" placeholder="cth. noc-isp" value="' + esc(r.community || 'public') + '"></div>' +
-      '<div id="srcWrap">' + inp('IP VPS menurut router', 'snmp_src', r.snmp_src || '', 'text', 'maxlength="64" placeholder="cth. 10.20.255.1"' + ro, 'IP VPS ini yang terlihat dari router (IP tunnel VPS atau IP publik VPS)') + '</div>' +
-      '</div><div class="hint" id="comHint" style="margin:2px 0 8px"></div>' +
-      '<textarea class="mono" id="snmpScript" readonly rows="2" style="width:100%;font-size:12px"></textarea>' +
-      '<div class="actions" style="position:static"><button type="button" class="btn" id="rCopy">Salin perintah</button></div></fieldset>' +
-      '<div class="row">' +
-      inp('Nama router', 'name', r.name, 'text', 'required maxlength="60" placeholder="cth. NANGAHALE-CORE"' + ro) +
-      inp('Site / lokasi', 'site', r.site, 'text', 'maxlength="60" placeholder="cth. Nangahale"') +
-      inp('IP / host SNMP', 'host', r.host, 'text', 'required placeholder="10.99.0.2"' + ro, 'IP tunnel WireGuard/ZeroTier atau IP publik') +
-      inp('Port SNMP', 'snmp_port', r.snmp_port, 'number', 'min="1" max="65535"') +
-      inp('Interval polling (dtk)', 'poll_interval', r.poll_interval || '', 'number', 'min="0" max="3600" placeholder="global"', 'Kosong/0 = ikut interval global') +
-      '</div>' +
-      chk('Aktif (dipantau)', 'enabled', r.enabled) + chk('Ping router ini dari VPS (latency & loss)', 'ping', r.ping) +
-      chk('Simpan riwayat interface dinamis (&lt;pppoe-…&gt;, &lt;l2tp-…&gt;) — boros disk bila sesi banyak', 'store_dynamic', r.store_dynamic) +
-      '<label>Interface WAN (sumber angka Total, alert down &amp; utilisasi)</label><div class="wanpick" id="wanPick">' + wanPickHtml(ifs, r.wan_ifs) + '</div>' +
-      '<div class="hint">Belum ada daftar? Klik “Uji SNMP” untuk memuat interface. Bila kosong, panel menebak otomatis (nama mengandung WAN/ISP/Starlink atau ether1).</div>' +
-      '<div><label>Catatan</label><textarea name="notes" maxlength="500" style="font-family:inherit">' + esc(r.notes || '') + '</textarea></div>' +
-      '<div class="actions"><button type="button" class="btn" id="rBack">← Kembali</button><button type="button" class="btn" id="rTest">Uji SNMP</button><button type="submit" class="btn primary">Simpan</button></div></form>';
+    const lock = r.managed ? ' readonly class="locked" title="Dikunci: diatur panel"' : '';
+    const fld = (label, inner, hint, cls) => '<div class="fld' + (cls ? ' ' + cls : '') + '"><label>' + label + '</label>' + inner + (hint ? '<div class="hint">' + hint + '</div>' : '') + '</div>';
+    const input = (name, val, attrs) => '<input name="' + name + '" value="' + esc(val == null ? '' : val) + '" autocomplete="off" spellcheck="false" ' + (attrs || '') + '>';
+    const tog = (name, on, title, sub) => '<label class="tog"><input type="checkbox" name="' + name + '"' + (on ? ' checked' : '') + '><span class="tg-txt"><b>' + title + '</b><small>' + sub + '</small></span></label>';
+    p.innerHTML =
+      '<div class="pg-head"><button type="button" class="btn sm ghost" id="rBack">← Daftar router</button>' +
+      '<div><h3>' + (isNew ? 'Tambah router' : esc(r.name)) + (r.managed ? ' <span class="tag lock">🔒 dari panel</span>' : '') + '</h3>' +
+      '<p class="lead">' + (r.managed ? 'Nama dan IP diatur panel. Community dan pemantauan bisa diubah di sini.' : 'Isi data router, tempel perintah SNMP di MikroTik, lalu klik Uji SNMP.') + '</p></div></div>' +
+      '<form class="form rform" id="rForm" autocomplete="off">' +
+      '<section class="card-sec"><h4>Router</h4><div class="grid2">' +
+        fld('Nama router', input('name', r.name, 'required maxlength="60" placeholder="cth. NANGAHALE-CORE"' + lock)) +
+        fld('Site / lokasi', input('site', r.site, 'maxlength="60" placeholder="cth. Nangahale"')) +
+        fld('IP / host SNMP', input('host', r.host, 'required placeholder="cth. 10.20.255.10"' + lock), 'IP VPN router (WireGuard/L2TP/ZeroTier) atau IP publik') +
+        fld('Port SNMP', input('snmp_port', r.snmp_port, 'type="number" min="1" max="65535"'), 'Bawaan 161') +
+        fld('Community SNMP',
+          '<div class="com-view" id="comView"' + (isNew ? ' hidden' : '') + '><span class="com-val mono" id="comVal"></span><button type="button" class="btn sm" id="comEdit">Ubah</button></div>' +
+          '<div id="comEditBox"' + (isNew ? '' : ' hidden') + '><select class="select" id="comSel" autocomplete="off">' +
+            '<option value="public">public (bawaan MikroTik)</option><option value="monitoring">monitoring (lebih aman)</option><option value="*">Lainnya…</option></select>' +
+          '<input name="community" id="comCustom" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Nama community, cth. noc-isp" value="' + esc(r.community || 'public') + '"></div>',
+          '', 'com-fld') +
+        fld('IP VPS menurut router', input('snmp_src', r.snmp_src || '', 'maxlength="64" placeholder="cth. 10.20.255.1"' + lock), 'Hanya bisa dibaca dari IP ini', 'src-fld') +
+      '</div></section>' +
+      '<section class="card-sec"><div class="sec-h"><h4>Perintah MikroTik</h4><button type="button" class="btn sm" id="rCopy">Salin</button></div>' +
+        '<pre class="codebox mono" id="snmpScript"></pre><div class="hint" id="comHint"></div></section>' +
+      '<section class="card-sec"><h4>Pemantauan</h4>' +
+        tog('enabled', r.enabled, 'Aktif', 'Router dipantau dan masuk Ringkasan') +
+        tog('ping', r.ping, 'Ping dari VPS', 'Mengukur latensi dan packet loss ke router') +
+        tog('store_dynamic', r.store_dynamic, 'Simpan riwayat interface dinamis', 'Untuk &lt;pppoe-…&gt; dan &lt;l2tp-…&gt;. Boros disk bila sesi banyak') +
+      '</section>' +
+      '<section class="card-sec"><div class="sec-h"><h4>Interface WAN</h4><span class="muted sm">Sumber angka Download/Upload, kuota, dan alert</span></div>' +
+        '<div class="wanpick" id="wanPick">' + wanPickHtml(ifs, r.wan_ifs) + '</div>' +
+        '<div class="hint">Belum ada daftar? Klik <b>Uji SNMP</b>. Bila tidak dipilih, NOC menebak otomatis (nama berisi WAN/ISP/Starlink atau ether1).</div></section>' +
+      '<section class="card-sec"><h4>Catatan</h4><textarea name="notes" maxlength="500" rows="2" placeholder="Opsional">' + esc(r.notes || '') + '</textarea></section>' +
+      '<div class="actions"><button type="button" class="btn" id="rTest">Uji SNMP</button><button type="submit" class="btn primary">' + (isNew ? 'Tambah router' : 'Simpan') + '</button></div></form>';
     const fm = $('#rForm', p);
     // Community: public (cukup hidupkan SNMP) · monitoring · nama sendiri (script membatasi ke IP VPS)
     const sel = $('#comSel', p);
@@ -1491,18 +1501,21 @@
       const v = sel.value;
       if (v !== '*') fm.community.value = v;
       const com = fm.community.value.trim() || 'public';
-      $('#comWrap', p).hidden = v !== '*';
-      $('#srcWrap', p).hidden = com === 'public';
+      fm.community.hidden = v !== '*';
+      $('.src-fld', p).hidden = com === 'public';
+      $('#comVal', p).textContent = com + (com === 'public' ? ' · bawaan MikroTik' : com === 'monitoring' ? ' · lebih aman' : '');
       $('#comHint', p).innerHTML = com === 'public'
-        ? 'Bawaan MikroTik, hanya-baca dan terbuka untuk semua IP. Cukup hidupkan SNMP dengan perintah di bawah.'
-        : 'Community <b>' + esc(com) + '</b> hanya bisa dibaca dari IP VPS ini. Tempel script di bawah di Terminal MikroTik (aman ditempel ulang).';
-      const sc = $('#snmpScript', p);
-      sc.value = snmpScript(com, fm.snmp_src.value.trim());
-      sc.style.height = com === 'public' ? '42px' : '96px';
+        ? 'Community bawaan MikroTik: hanya-baca, terbuka untuk semua IP. Cukup hidupkan SNMP.'
+        : 'Community <b>' + esc(com) + '</b> hanya bisa dibaca dari IP VPS ini. Aman ditempel ulang.';
+      $('#snmpScript', p).textContent = snmpScript(com, fm.snmp_src.value.trim());
     };
+    $('#comEdit', p).onclick = () => { $('#comView', p).hidden = true; $('#comEditBox', p).hidden = false; sel.focus(); };
     sel.onchange = () => { if (sel.value === '*') { fm.community.value = ''; setTimeout(() => fm.community.focus(), 0); } upd(); };
     fm.community.oninput = upd; fm.snmp_src.oninput = upd; upd();
-    $('#rCopy', p).onclick = async () => { const ok = await copyRaw($('#snmpScript', p).value); if (!ok) $('#snmpScript', p).select(); toast(ok ? 'Perintah SNMP disalin' : 'Gagal menyalin. Teks sudah dipilih, tekan Ctrl+C.', ok ? 'ok' : 'err'); };
+    $('#rCopy', p).onclick = async () => {
+      const ok = await copyRaw($('#snmpScript', p).textContent);
+      toast(ok ? 'Perintah SNMP disalin' : 'Gagal menyalin. Pilih teks lalu tekan Ctrl+C.', ok ? 'ok' : 'err');
+    };
     $('#rBack', p).onclick = () => tabRouters(p);
     $('#rTest', p).onclick = () => {
       if (!fm.host.value.trim()) { fm.host.focus(); return toast('Isi IP / host router dulu', 'err'); }
@@ -1516,11 +1529,11 @@
       ev.preventDefault();
       const body = {
         id: isNew ? '' : r.id, name: fm.name.value.trim(), site: fm.site.value.trim(), host: fm.host.value.trim(), community: fm.community.value.trim(),
-        snmp_port: +fm.snmp_port.value || 161, poll_interval: +fm.poll_interval.value || 0, enabled: fm.enabled.checked, ping: fm.ping.checked,
+        snmp_port: +fm.snmp_port.value || 161, poll_interval: r.poll_interval || 0, enabled: fm.enabled.checked, ping: fm.ping.checked,
         store_dynamic: fm.store_dynamic.checked, notes: fm.notes.value, snmp_src: fm.snmp_src.value.trim(), wan_ifs: $$('#wanPick input:checked', p).map(x => x.value),
       };
       if (!body.community) { fm.community.focus(); return toast('Isi nama community', 'err'); }
-      if (body.community !== 'public' && !fm.snmp_src.value.trim()) toast('IP VPS belum diisi: script SNMP belum lengkap', 'warn');
+      if (body.community !== 'public' && !body.snmp_src) toast('IP VPS belum diisi: perintah SNMP belum lengkap', 'warn');
       const btn = fm.querySelector('[type=submit]');
       const dup = (S.routers || []).find(x => x.id !== r.id && ((x.host === body.host && +x.snmp_port === +body.snmp_port) || x.name.toLowerCase() === body.name.toLowerCase()));
       if (dup) return toast((dup.host === body.host ? 'IP ' + body.host : 'Nama ' + body.name) + ' sudah dipakai router ' + dup.name + (dup.managed ? ' (dari panel)' : ''), 'err');
@@ -1593,7 +1606,7 @@
     const extra = sel.filter(i => !known.has(i)).map(i => ({ idx: i, name: 'ifIndex ' + i }));
     const all = ifs.concat(extra);
     if (!all.length) return '<div class="muted sm" style="padding:8px 0">Daftar interface belum tersedia.</div>';
-    return all.map(f => '<label class="chk"><input type="checkbox" value="' + esc(f.idx) + '"' + (sel.includes(String(f.idx)) ? ' checked' : '') + '> ' + esc(f.name) + ' <span class="muted sm">#' + esc(f.idx) + '</span></label>').join('');
+    return all.map(f => '<label class="wchip"><input type="checkbox" value="' + esc(f.idx) + '"' + (sel.includes(String(f.idx)) ? ' checked' : '') + '><span>' + esc(f.name) + '</span></label>').join('');
   }
 
   // ---------- Alert ----------
