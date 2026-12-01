@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.10.2 — 2026-12-01
+- Hotspot: pencocokan sesi PPPoE kini memeriksa semua kolom tabel hotspot (tidak hanya kolom nama tebakan), tanpa membedakan huruf besar/kecil
+- Bila sesi PPP tidak tampil sebagai interface, tabel yang jumlahnya sama persis dengan PPP aktif dianggap salinan PPP (Hotspot 0)
+- Arahkan kursor ke kotak Hotspot di Ringkasan untuk melihat keterangan deteksinya
+
 ## 2.10.1 — 2026-12-01
 - Perbaikan: jumlah Hotspot tidak lagi ikut menghitung sesi PPPoE (pada sebagian RouterOS tabel hotspot aktif memuat sesi PPP); router tanpa hotspot kini menampilkan 0
 

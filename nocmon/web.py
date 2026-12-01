@@ -390,7 +390,7 @@ def make_handler(app):
                 "ok": ok, "pending": r["enabled"] and not st, "error": st.get("error", ""),
                 "last_ok": st.get("last_ok"), "last_poll": st.get("last_poll"), "poll_ms": st.get("poll_ms"),
                 "sys": {"cpu": sysd.get("cpu"), "mem": mem, "uptime": sysd.get("uptime"), "temp": sysd.get("temp"),
-                        "pppoe": sysd.get("pppoe"), "hotspot": sysd.get("hotspot"), "board": sysd.get("board"),
+                        "pppoe": sysd.get("pppoe"), "hotspot": sysd.get("hotspot"), "hotspot_note": sysd.get("hotspot_note"), "board": sysd.get("board"),
                         "version": sysd.get("version"), "volt": sysd.get("volt")},
                 "wan": {"rin": wan.get("rin"), "rout": wan.get("rout"), "speed": wan.get("speed"),
                         "auto": wan.get("auto"), "n": len(wan.get("ifs") or []),

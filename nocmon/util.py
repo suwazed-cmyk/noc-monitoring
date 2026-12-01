@@ -5,7 +5,7 @@ import sys
 import threading
 import time
 
-VERSION = "2.10.1"
+VERSION = "2.10.2"
 START_TS = time.time()
 
 LOG_RING = collections.deque(maxlen=400)

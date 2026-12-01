@@ -1376,7 +1376,7 @@
             '<div class="cell tp tx"><div class="tp-h"><span class="k">↑ Upload WAN</span></div><div class="v">' + fmtBps(w.rout) + '</div>' + area(w.spark_out, true) +
             '<div class="foot"><span>Puncak <b>' + fmtBps(pk(w.spark_out)) + '</b></span><span>Rata-rata <b>' + fmtBps(av(w.spark_out)) + '</b></span></div></div>' +
             '<div class="cell usr"><div class="k">PPPoE</div><div class="v pppoe">' + (isNum(s.pppoe) ? s.pppoe : '—') + '</div><div class="s">Sesi aktif</div></div>' +
-            '<div class="cell usr"><div class="k">Hotspot</div><div class="v hotspot">' + (isNum(s.hotspot) ? s.hotspot : '—') + '</div><div class="s">User online</div></div>' +
+            '<div class="cell usr" title="' + esc(s.hotspot_note || '') + '"><div class="k">Hotspot</div><div class="v hotspot">' + (isNum(s.hotspot) ? s.hotspot : '—') + '</div><div class="s">User online</div></div>' +
             '<div class="cell dnw">' + donut + '<div class="dt"><span class="cpu"><i></i>CPU <b class="' + useCls(s.cpu) + '">' + fmtPct(s.cpu) + '</b></span><span class="ram"><i></i>RAM <b class="' + useCls(s.mem) + '">' + fmtPct(s.mem) + '</b></span></div></div></div>'
             : '<div class="down-row"><div class="banner ' + (state === 'warn' || state === 'off' ? 'warn' : 'err') + '">' + esc(!r.enabled ? 'Router dinonaktifkan' : r.error || 'Menunggu polling pertama…') + (r.last_ok ? ' · terakhir online ' + ago(r.last_ok) : '') + '</div>' +
               (isAdmin() && state === 'bad' ? '<button class="btn sm" data-test="' + esc(r.id) + '">Uji SNMP</button>' : '') + '</div>') +
