@@ -1,0 +1,42 @@
+# Changelog
+
+## 2.1.1 — 2026-11-30
+- Tampilan identik di semua perangkat: layout desktop (1280 px) dipakai juga di HP & tablet,
+  browser memperkecilnya agar pas layar (bisa pinch-zoom). Mode kartu/tumpuk khusus HP dihapus.
+
+Tambahan lokal di atas 2.1.1 (dipasang di VPS 2026-11-30, dicatat di sini agar repo jujur
+terhadap kodenya):
+- Interface: sembunyikan interface lewat dialog pensil (field `hidden` di iface_meta);
+  filter panel Interface jadi segmented status + dropdown grup; grup "Tersembunyi" hanya
+  muncul bila ada interface yang tersembunyi.
+- Overview: kartu router gaya strip satu baris (rcard3) — header + 5 segmen kartu terpisah
+  (Download/Upload WAN, PPPoE, Hotspot, donut ganda CPU/RAM), chart WAN kurva halus
+  + moving-average.
+- Grafik: gaya Batang (RX/TX berdampingan); simpanan gaya 'mirror' lama otomatis
+  bermigrasi ke 'bar'.
+- Urutan interface kustom via drag & drop, tersimpan di server (`ord` di iface_meta,
+  endpoint POST /api/iface_order).
+- Log server bersih: ConnectionReset/BrokenPipe dari klien yang memutus koneksi tidak lagi
+  mencetak Traceback (web.py `handle_error`).
+
+## 2.1.0 — 2026-11-30
+Penataan ulang UI agar seimbang dan lebih minimalis.
+- KPI dipecah: 4 kartu utama (Download, Upload, Peak, 95th) dengan tren mini + strip 6 metrik
+  (CPU, Memori, Storage, Latency, PPPoE·Hotspot, Uptime) — grid selalu genap: 4/2 dan 6/3/2 kolom.
+- Panel bawah jadi 3 kolom sama tinggi (Event Log, Latency, Kuota) dengan scroll internal.
+- Legenda grafik trafik berupa tabel ringkas RX/TX × Rata-rata/Peak/95th/Volume.
+- Overview: 4 KPI, kartu router mengisi lebar penuh, panel bawah 50:50.
+- Gaya lebih ringan: bayangan tipis, tab bergaya segmented, status kosong "Semua normal".
+
+## 2.0.0 — 2026-11-30
+Perubahan besar dari versi 1 (monitor.py satu file, satu router).
+
+- Arsitektur modular `nocmon/`, multi-router dengan satu thread poller per router, overview semua router.
+- SNMP: GETBULK, scalar dalam satu paket, metrik CPU/RAM/disk/suhu/voltase/PPPoE/Hotspot,
+  errors/discards/ifAlias/ifHighSpeed, fallback counter 32-bit, deteksi reboot & counter reset.
+- Ping worker ICMP/TCP: RTT, jitter, packet loss ke router dan upstream.
+- SQLite WAL + roll-up 1m/5m/1h + retensi otomatis + kuota harian/bulanan.
+- Alert engine (Telegram, webhook) dengan debounce, cooldown, flapping; tabel `incidents`.
+- UI baru Light/Dark, KPI, grafik Canvas (crosshair, zoom, mirror, 95th, CSV/PNG), tabel cerdas, mobile card view.
+- Multi-user admin/viewer, CSRF, rate-limit login, ganti sandi, backup/restore, diagnostik.
+- Migrasi otomatis config & riwayat versi 1.

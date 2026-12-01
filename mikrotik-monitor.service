@@ -1,0 +1,24 @@
+[Unit]
+Description=NOC Monitor MikroTik (multi-router SNMP, ping, alert) 24/7
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/mikrotik-monitor
+ExecStart=/usr/bin/python3 /opt/mikrotik-monitor/monitor.py
+Restart=always
+RestartSec=3
+# root dibutuhkan untuk ICMP raw socket (ping worker). Tanpa root, worker otomatis
+# memakai socket datagram atau perintah `ping` bawaan sistem.
+User=root
+Environment=PYTHONUNBUFFERED=1
+LimitNOFILE=8192
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=read-only
+PrivateTmp=yes
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

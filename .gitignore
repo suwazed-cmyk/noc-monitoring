@@ -1,0 +1,17 @@
+# Byte-compiled Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Runtime data — dibuat di VPS saat instalasi, jangan pernah di-commit
+config.json
+config.json.*.bak
+history.db
+history.db-*
+sessions.json
+INITIAL_PASSWORD.txt
+*.log
+
+# Editor / OS
+.DS_Store
+*.swp
