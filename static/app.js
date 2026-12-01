@@ -1364,7 +1364,7 @@
     $$('#ovIncSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === S.ovIncState));
   }
   $('#ovIncSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.ovIncState = b.dataset.v; LS.set('ovIncState', S.ovIncState); kick('ovinc'); });
-  $('#btnAddRouter').addEventListener('click', () => openSettings('routers', 'new'));
+  $('#btnAddRouter').addEventListener('click', () => openSettings('routers'));
 
   // =====================================================================
   // PENGATURAN
@@ -1412,7 +1412,7 @@
         list.map(r => {
           const o = ov[r.id];
           const stt = !r.enabled ? '<span class="st off"><i></i>nonaktif</span>' : o ? (o.ok ? '<span class="st ok"><i></i>online</span>' : '<span class="st bad"><i></i>offline</span>') : '—';
-          return '<tr><td><b>' + esc(r.name) + '</b>' + (r.managed ? ' <span class="tag" title="Diambil otomatis dari panel">panel</span>' : '') + '</td><td class="mono">' + esc(r.host) + ':' + r.snmp_port + '</td><td>' + esc(r.site || '—') + '</td><td>' + stt + '</td>' +
+          return '<tr><td><b>' + esc(r.name) + '</b>' + (r.managed ? ' <span class="tag lock" title="Diambil otomatis dari panel: nama, IP, dan community dikunci">🔒 panel</span>' : '') + '</td><td class="mono">' + esc(r.host) + ':' + r.snmp_port + '</td><td>' + esc(r.site || '—') + '</td><td>' + stt + '</td>' +
             '<td class="act"><button class="btn sm ghost" data-tst="' + esc(r.id) + '">Uji</button> <button class="btn sm" data-ed="' + esc(r.id) + '">Edit</button>' + (r.managed ? '' : ' <button class="btn sm ghost" data-del="' + esc(r.id) + '" style="color:var(--bad)">Hapus</button>') + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<div class="empty">Belum ada router.</div>');
     $('#rAdd', p).onclick = () => routerForm(p, null);
@@ -1430,12 +1430,13 @@
   }
   async function routerForm(p, r) {
     const isNew = !r;
-    r = r || { name: '', site: '', host: '', community: 'public', snmp_port: 161, enabled: true, poll_interval: 0, wan_ifs: [], store_dynamic: false, ping: true, notes: '' };
+    const pm = (S.routers || []).find(x => x.managed);
+    r = r || { name: '', site: '', host: '', community: pm ? pm.community : 'public', snmp_src: pm ? pm.snmp_src : '', snmp_port: 161, enabled: true, poll_interval: 0, wan_ifs: [], store_dynamic: false, ping: true, notes: '' };
     let ifs = [];
     if (!isNew) {
       try { const lv = await api('/api/live?rid=' + enc(r.id)); ifs = (lv.interfaces || []).filter(f => !f.dynamic).map(f => ({ idx: f.idx, name: f.name })); } catch (e) { /* abaikan */ }
     }
-    const ro = r.managed ? ' readonly title="Diatur panel"' : '';
+    const ro = r.managed ? ' readonly class="locked" title="Dikunci: diatur panel"' : '';
     p.innerHTML = '<h3>' + (isNew ? 'Tambah router' : 'Edit router · ' + esc(r.name)) + '</h3><p class="lead">' + (r.managed ? 'Router ini diambil dari panel: nama, alamat, dan community diatur panel.' : 'Pastikan SNMP aktif di MikroTik dan community mengizinkan IP VPS ini (lihat script di bawah).') + '</p>' +
       '<form class="form" id="rForm" autocomplete="off">' +
       '<fieldset><legend>Script MikroTik (SNMP)</legend><div class="row">' +
@@ -1478,6 +1479,8 @@
         store_dynamic: fm.store_dynamic.checked, notes: fm.notes.value, snmp_src: fm.snmp_src.value.trim(), wan_ifs: $$('#wanPick input:checked', p).map(x => x.value),
       };
       const btn = fm.querySelector('[type=submit]');
+      const dup = (S.routers || []).find(x => x.id !== r.id && ((x.host === body.host && +x.snmp_port === +body.snmp_port) || x.name.toLowerCase() === body.name.toLowerCase()));
+      if (dup) return toast((dup.host === body.host ? 'IP ' + body.host : 'Nama ' + body.name) + ' sudah dipakai router ' + dup.name + (dup.managed ? ' (dari panel)' : ''), 'err');
       try {
         const res = await busy(btn, () => api('/api/routers/save', { router: body }));
         toast('Router ' + body.name + ' disimpan', 'ok');

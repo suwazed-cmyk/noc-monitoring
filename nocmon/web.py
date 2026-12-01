@@ -604,6 +604,15 @@ def make_handler(app):
             raise ApiError("Nama router wajib diisi")
         rid = str(r.get("id") or "")
         r = {k: v for k, v in r.items() if k != "managed"}
+        port = _int(r.get("snmp_port"), 161)
+        nm = str(r.get("name", "")).strip().lower()
+        for ex in app.cfg.snapshot()["routers"]:
+            if ex["id"] == rid:
+                continue
+            if ex["host"] == host and int(ex["snmp_port"]) == port:
+                raise ApiError("IP %s sudah dipakai router %s%s" % (host, ex["name"], " (dari panel)" if ex.get("managed") else ""))
+            if ex["name"].lower() == nm:
+                raise ApiError("Nama %s sudah dipakai router lain" % ex["name"])
 
         def fn(c):
             for i, ex in enumerate(c["routers"]):

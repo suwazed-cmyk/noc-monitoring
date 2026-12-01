@@ -634,3 +634,5 @@ html[data-theme="dark"] .rcard3 .cell{background:var(--surface-2)}
 .eb-steps{margin:10px 0 2px;padding-left:20px;font-size:13px;line-height:1.6;color:var(--text-2)}
 #errBanner .eb-steps b{color:var(--text)}
 [hidden]{display:none!important}
+.form input.locked,.form input[readonly]{background:var(--surface-2);color:var(--muted);cursor:not-allowed}
+.tag.lock{background:var(--surface-2);color:var(--text-2)}

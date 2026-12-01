@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.1 — 2026-12-01
+- Tombol + Tambah Router di Ringkasan membuka daftar router dulu, sehingga router yang sudah ada terlihat
+- Router dari panel ditandai 🔒 dan nama, IP, serta community-nya dikunci; IP atau nama yang sama tidak bisa ditambahkan dua kali
+- Router baru dalam mode panel otomatis memakai community dan IP VPS panel
+
 ## 2.3.0 — 2026-12-01
 - Uji SNMP tampil sebagai pop-up: hasil jelas, penyebab paling mungkin bila gagal, tombol salin script dan uji lagi; tersedia juga di daftar router, kartu router offline, dan halaman router
 - Ringkasan: kartu router satu baris penuh tanpa teks terpotong; judul dan pilihan dalam bahasa Indonesia
