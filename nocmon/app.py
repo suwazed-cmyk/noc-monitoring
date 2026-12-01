@@ -3,7 +3,7 @@ import signal
 import sys
 import threading
 
-from . import auth
+from . import auth, panel
 from .alerts import AlertEngine, Notifier
 from .config import DB_PATH, SESS_PATH, Config
 from .db import DB
@@ -49,6 +49,10 @@ def main():
     app.pinger.start()
     app.maint = Maintenance(app.cfg, app.db)
     app.maint.start()
+    app.panel_sync = panel.Sync(app)
+    app.panel_sync.start()
+    if panel.link():
+        log.info("mode aplikasi panel Gerbangku: login & router dari panel")
 
     def _stop(signum, frame):
         log.info("sinyal %s diterima — berhenti", signum)

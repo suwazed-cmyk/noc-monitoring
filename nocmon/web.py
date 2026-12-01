@@ -13,7 +13,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import auth, queries
+from . import auth, panel, queries
 from .config import GROUPS, STATIC_DIR, normalize_router, valid_host
 from .pinger import PING_LIVE
 from .poller import LIVE
@@ -151,7 +151,11 @@ def make_handler(app):
             return c
 
         def session(self):
-            return app.sessions.get(self.cookie(COOKIE), app.cfg.snapshot()["session_hours"])
+            s = app.sessions.get(self.cookie(COOKIE), app.cfg.snapshot()["session_hours"])
+            if s:
+                return s
+            u = panel.user_of(self.headers)  # mode aplikasi panel Gerbangku
+            return panel.session_for(u) if u else None
 
         def body_json(self):
             n = _int(self.headers.get("Content-Length"), 0)
@@ -324,11 +328,12 @@ def make_handler(app):
                 "server_time": time.time(), "ping_interval": cfg["ping"]["interval"],
                 "thresholds": {k: cfg["alerts"][k] for k in ("cpu_thr", "ram_thr", "util_thr", "loss_thr",
                                                              "latency_thr", "temp_thr")},
-                "groups": list(GROUPS), "initial_password": bool(app.cfg.initial_password)})
+                "groups": list(GROUPS), "initial_password": bool(app.cfg.initial_password) and not s.get("panel"),
+                "panel": bool(s.get("panel")), "panel_mode": bool(panel.link()), "panel_sync": app.panel_sync.last})
 
     def _router_pub(r, admin):
         d = {k: r[k] for k in ("id", "name", "site", "host", "snmp_port", "enabled", "poll_interval", "wan_ifs",
-                               "store_dynamic", "ping", "notes")}
+                               "store_dynamic", "ping", "notes", "managed", "snmp_src")}
         if admin:
             d["community"] = r["community"]
         return d
@@ -598,10 +603,14 @@ def make_handler(app):
         if not str(r.get("name", "")).strip():
             raise ApiError("Nama router wajib diisi")
         rid = str(r.get("id") or "")
+        r = {k: v for k, v in r.items() if k != "managed"}
 
         def fn(c):
             for i, ex in enumerate(c["routers"]):
                 if ex["id"] == rid:
+                    if ex.get("managed"):
+                        # Nama, alamat, dan community router dari panel diatur panel
+                        r.update({k: ex[k] for k in ("name", "host", "community", "snmp_src")})
                     c["routers"][i] = normalize_router(r, ex)
                     return c["routers"][i]["id"]
             if rid:
@@ -616,6 +625,10 @@ def make_handler(app):
     def p_router_delete(h, s, d):
         rid = str(d.get("id", ""))
         purge = bool(d.get("purge"))
+
+        ex = app.cfg.router(rid)
+        if ex and ex.get("managed"):
+            raise ApiError("Router ini diambil dari panel. Hapus router di panel, NOC ikut menghapusnya.")
 
         def fn(c):
             n = len(c["routers"])

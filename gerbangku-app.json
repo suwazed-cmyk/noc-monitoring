@@ -1,0 +1,7 @@
+{
+  "id": "noc",
+  "name": "NOC Monitor",
+  "panelLogin": true,
+  "install": "install.sh --addon",
+  "public": ["/healthz"]
+}

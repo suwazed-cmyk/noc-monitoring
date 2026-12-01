@@ -29,6 +29,7 @@ def local_tz_min():
 ROUTER_DEFAULTS = {
     "id": "", "name": "", "site": "", "host": "", "community": "public", "snmp_port": 161,
     "enabled": True, "poll_interval": 0, "wan_ifs": [], "store_dynamic": False, "ping": True, "notes": "",
+    "managed": "", "snmp_src": "",
 }
 
 DEFAULTS = {
@@ -53,6 +54,7 @@ DEFAULTS = {
         "rule_util": True, "util_thr": 90,
         "rule_ping": True, "loss_thr": 20, "latency_thr": 150,
     },
+    "panel": {"community": ""},
     "routers": [],
     "iface_meta": {},
     "users": [],
@@ -140,6 +142,8 @@ def normalize_router(r, existing=None):
     out["store_dynamic"] = _bool(out["store_dynamic"])
     out["ping"] = _bool(out["ping"])
     out["notes"] = _str(out["notes"], 500)
+    out["managed"] = _str(out["managed"], 20)
+    out["snmp_src"] = _str(out["snmp_src"], 64)
     return out
 
 
@@ -213,6 +217,9 @@ def normalize(cfg):
     a["loss_thr"] = _int(al.get("loss_thr"), 1, 100, 20)
     a["latency_thr"] = _int(al.get("latency_thr"), 1, 10000, 150)
     out["alerts"] = a
+
+    pn = out["panel"] if isinstance(out["panel"], dict) else {}
+    out["panel"] = {"community": re.sub(r"[^A-Za-z0-9_\-]", "", _str(pn.get("community"), 32))}
 
     routers, ids = [], set()
     for r in out["routers"] or []:

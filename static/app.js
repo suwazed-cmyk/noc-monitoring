@@ -119,8 +119,8 @@
       opt.body = JSON.stringify(body);
     }
     let r;
-    try { r = await fetch(path, opt); } catch (e) { throw new Error('Tidak dapat terhubung ke server panel'); }
-    if (r.status === 401) { location.href = '/login'; throw new Error('Sesi berakhir'); }
+    try { r = await fetch(path.replace(/^\//, ''), opt); } catch (e) { throw new Error('Tidak dapat terhubung ke server panel'); }
+    if (r.status === 401) { location.href = S.me && S.me.panel ? './' : 'login'; throw new Error('Sesi berakhir'); }
     let j = null;
     try { j = await r.json(); } catch (e) { /* bukan json */ }
     if (!r.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
@@ -1388,14 +1388,16 @@
   async function tabRouters(p, arg) {
     const list = await api('/api/routers');
     const ov = S.ovw ? Object.fromEntries(S.ovw.routers.map(r => [r.id, r])) : {};
+    const ps = S.me.panel_mode ? S.me.panel_sync || {} : null;
     p.innerHTML = '<h3>Router MikroTik</h3><p class="lead">Tambah, ubah, atau hapus perangkat yang dipantau. Poller berjalan paralel — satu thread per router.</p>' +
+      (ps ? '<div class="banner ' + (ps.ok === false ? 'warn' : '') + '" style="margin-bottom:12px">Router bertanda <b>panel</b> diambil otomatis dari panel (tiap menit) dan ikut terhapus bila dihapus di panel.' + (ps.ok === false ? ' Sinkron terakhir gagal: ' + esc(ps.error || '') : '') + ' Tempel <b>script SNMP</b> dari tombol Edit ke tiap router.</div>' : '') +
       '<div style="margin-bottom:12px"><button class="btn primary" id="rAdd">+ Tambah Router</button></div>' +
       (list.length ? '<div style="overflow-x:auto"><table class="ltable"><thead><tr><th>Nama</th><th>Host</th><th>Site</th><th>Status</th><th></th></tr></thead><tbody>' +
         list.map(r => {
           const o = ov[r.id];
           const stt = !r.enabled ? '<span class="muted">nonaktif</span>' : o ? (o.ok ? '<span class="lvl-ok">online</span>' : '<span class="lvl-bad">offline</span>') : '—';
-          return '<tr><td><b>' + esc(r.name) + '</b></td><td class="mono">' + esc(r.host) + ':' + r.snmp_port + '</td><td>' + esc(r.site || '—') + '</td><td>' + stt + '</td>' +
-            '<td class="act"><button class="btn sm" data-ed="' + esc(r.id) + '">Edit</button> <button class="btn sm ghost" data-del="' + esc(r.id) + '" style="color:var(--bad)">Hapus</button></td></tr>';
+          return '<tr><td><b>' + esc(r.name) + '</b>' + (r.managed ? ' <span class="tag" title="Diambil otomatis dari panel">panel</span>' : '') + '</td><td class="mono">' + esc(r.host) + ':' + r.snmp_port + '</td><td>' + esc(r.site || '—') + '</td><td>' + stt + '</td>' +
+            '<td class="act"><button class="btn sm" data-ed="' + esc(r.id) + '">Edit</button>' + (r.managed ? '' : ' <button class="btn sm ghost" data-del="' + esc(r.id) + '" style="color:var(--bad)">Hapus</button>') + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<div class="empty">Belum ada router.</div>');
     $('#rAdd', p).onclick = () => routerForm(p, null);
     $$('[data-ed]', p).forEach(b => b.onclick = () => routerForm(p, list.find(r => r.id === b.dataset.ed)));
@@ -1416,12 +1418,13 @@
     if (!isNew) {
       try { const lv = await api('/api/live?rid=' + enc(r.id)); ifs = (lv.interfaces || []).filter(f => !f.dynamic).map(f => ({ idx: f.idx, name: f.name })); } catch (e) { /* abaikan */ }
     }
-    p.innerHTML = '<h3>' + (isNew ? 'Tambah router' : 'Edit router · ' + esc(r.name)) + '</h3><p class="lead">Pastikan SNMP aktif di MikroTik: <span class="mono">/snmp set enabled=yes</span> dan community mengizinkan IP VPS ini.</p>' +
+    const ro = r.managed ? ' readonly title="Diatur panel"' : '';
+    p.innerHTML = '<h3>' + (isNew ? 'Tambah router' : 'Edit router · ' + esc(r.name)) + '</h3><p class="lead">' + (r.managed ? 'Router ini diambil dari panel: nama, alamat, dan community diatur panel.' : 'Pastikan SNMP aktif di MikroTik dan community mengizinkan IP VPS ini (lihat script di bawah).') + '</p>' +
       '<form class="form" id="rForm" autocomplete="off"><div class="row">' +
-      inp('Nama router', 'name', r.name, 'text', 'required maxlength="60" placeholder="cth. NANGAHALE-CORE"') +
+      inp('Nama router', 'name', r.name, 'text', 'required maxlength="60" placeholder="cth. NANGAHALE-CORE"' + ro) +
       inp('Site / lokasi', 'site', r.site, 'text', 'maxlength="60" placeholder="cth. Nangahale"') +
-      inp('IP / host SNMP', 'host', r.host, 'text', 'required placeholder="10.99.0.2"', 'IP tunnel WireGuard/ZeroTier atau IP publik') +
-      inp('Community SNMP', 'community', r.community, 'text', 'maxlength="64"') +
+      inp('IP / host SNMP', 'host', r.host, 'text', 'required placeholder="10.99.0.2"' + ro, 'IP tunnel WireGuard/ZeroTier atau IP publik') +
+      inp('Community SNMP', 'community', r.community, 'text', 'maxlength="64"' + ro) +
       inp('Port SNMP', 'snmp_port', r.snmp_port, 'number', 'min="1" max="65535"') +
       inp('Interval polling (dtk)', 'poll_interval', r.poll_interval || '', 'number', 'min="0" max="3600" placeholder="global"', 'Kosong/0 = ikut interval global') +
       '</div>' +
@@ -1430,9 +1433,17 @@
       '<label>Interface WAN (sumber angka Total, alert down &amp; utilisasi)</label><div class="wanpick" id="wanPick">' + wanPickHtml(ifs, r.wan_ifs) + '</div>' +
       '<div class="hint">Belum ada daftar? Klik “Uji SNMP” untuk memuat interface. Bila kosong, panel menebak otomatis (nama mengandung WAN/ISP/Starlink atau ether1).</div>' +
       '<div><label>Catatan</label><textarea name="notes" maxlength="500" style="font-family:inherit">' + esc(r.notes || '') + '</textarea></div>' +
+      '<fieldset><legend>Script MikroTik (SNMP)</legend><div class="row">' +
+      inp('IP VPS menurut router', 'snmp_src', r.snmp_src || '', 'text', 'maxlength="64" placeholder="cth. 10.20.255.1"' + ro, 'Alamat VPS ini yang terlihat dari router (IP tunnel VPS atau IP publik VPS)') +
+      '</div><textarea class="mono" id="snmpScript" readonly rows="4" style="width:100%;font-size:12px"></textarea>' +
+      '<div class="hint">Tempel di Terminal MikroTik. Aman ditempel ulang: community yang sama diperbarui, bukan digandakan.</div>' +
+      '<div class="actions" style="position:static"><button type="button" class="btn" id="rCopy">Salin script</button></div></fieldset>' +
       '<div id="testRes"></div>' +
       '<div class="actions"><button type="button" class="btn" id="rBack">← Kembali</button><button type="button" class="btn" id="rTest">Uji SNMP</button><button type="submit" class="btn primary">Simpan</button></div></form>';
     const fm = $('#rForm', p);
+    const upd = () => { $('#snmpScript', p).value = snmpScript(fm.community.value.trim() || 'public', fm.snmp_src.value.trim()); };
+    fm.community.oninput = upd; fm.snmp_src.oninput = upd; upd();
+    $('#rCopy', p).onclick = async () => { try { await navigator.clipboard.writeText($('#snmpScript', p).value); toast('Script disalin', 'ok', 1500); } catch (e) { $('#snmpScript', p).select(); toast('Salin manual (Ctrl+C)', 'err'); } };
     $('#rBack', p).onclick = () => tabRouters(p);
     $('#rTest', p).onclick = e => busy(e.target, async () => {
       const body = { host: fm.host.value.trim(), community: fm.community.value.trim(), snmp_port: +fm.snmp_port.value || 161, id: r.id };
@@ -1450,7 +1461,7 @@
       const body = {
         id: isNew ? '' : r.id, name: fm.name.value.trim(), site: fm.site.value.trim(), host: fm.host.value.trim(), community: fm.community.value.trim(),
         snmp_port: +fm.snmp_port.value || 161, poll_interval: +fm.poll_interval.value || 0, enabled: fm.enabled.checked, ping: fm.ping.checked,
-        store_dynamic: fm.store_dynamic.checked, notes: fm.notes.value, wan_ifs: $$('#wanPick input:checked', p).map(x => x.value),
+        store_dynamic: fm.store_dynamic.checked, notes: fm.notes.value, snmp_src: fm.snmp_src.value.trim(), wan_ifs: $$('#wanPick input:checked', p).map(x => x.value),
       };
       const btn = fm.querySelector('[type=submit]');
       try {
@@ -1460,6 +1471,12 @@
         if (isNew) { $('#dlgSettings').close(); go(res.id); } else tabRouters(p);
       } catch (e) { toast(e.message, 'err'); }
     };
+  }
+  function snmpScript(com, src) {
+    const q = v => '"' + String(v).replace(/["\\$]/g, '\\$&') + '"';
+    const addr = src ? (src.includes('/') ? src : src + '/32') : '<IP-VPS>/32';
+    const opt = 'addresses=' + addr + ' read-access=yes write-access=no';
+    return ':if ([:len [/snmp community find name=' + q(com) + ']] = 0) do={/snmp community add name=' + q(com) + ' ' + opt + '} else={/snmp community set [find name=' + q(com) + '] ' + opt + '}\n/snmp set enabled=yes';
   }
   function wanPickHtml(ifs, sel) {
     sel = (sel || []).map(String);
@@ -1621,7 +1638,7 @@
   async function tabBackup(p) {
     p.innerHTML = '<h3>Backup &amp; Restore</h3><p class="lead">Unduh seluruh konfigurasi (router, alert, pengguna, label interface) sebagai <span class="mono">config.json</span>. Riwayat trafik (history.db) tidak termasuk.</p>' +
       '<div class="banner warn">File backup berisi community SNMP, token Telegram, dan hash sandi. Simpan di tempat aman.</div>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px"><a class="btn primary" href="/api/backup" download>⬇ Download backup config.json</a></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px"><a class="btn primary" href="api/backup" download>⬇ Download backup config.json</a></div>' +
       '<fieldset class="form" style="border:1px solid var(--border);border-radius:12px;padding:12px 14px"><legend style="font-weight:650;padding:0 6px">Restore</legend>' +
       '<p class="sm muted" style="margin-top:0">Pilih file backup JSON. Konfigurasi saat ini akan <b>diganti</b>. Bila backup tidak berisi pengguna, pengguna saat ini dipertahankan. Format config versi 1 (single host) juga diterima.</p>' +
       '<input type="file" id="rsFile" accept=".json,application/json" style="min-height:auto;padding:8px"><div id="rsInfo" class="sm" style="margin:8px 0"></div>' +
@@ -1695,13 +1712,14 @@
   async function tabAccount(p) {
     p.innerHTML = '<h3>Akun</h3><p class="lead">Masuk sebagai <b>' + esc(S.me.user) + '</b> · role <span class="tag ' + (isAdmin() ? 'wan' : '') + '">' + esc(S.me.role) + '</span> · NOC Monitor v' + esc(S.me.version) + '</p>' +
       (isAdmin() ? '' : '<div class="banner warn">Akun viewer bersifat hanya-baca. Hubungi admin untuk mengubah konfigurasi.</div>') +
-      '<form class="form" id="pwForm" autocomplete="off"><fieldset><legend>Ganti sandi</legend><div class="row">' +
+      (S.me.panel ? '<div class="banner">Anda masuk lewat panel. Untuk keluar, logout dari panel.</div>' : '<form class="form" id="pwForm" autocomplete="off"><fieldset><legend>Ganti sandi</legend><div class="row">' +
       inp('Sandi lama', 'old', '', 'password', 'required autocomplete="current-password"') +
       inp('Sandi baru', 'new', '', 'password', 'required minlength="8" autocomplete="new-password"') +
       inp('Ulangi sandi baru', 'new2', '', 'password', 'required minlength="8" autocomplete="new-password"') +
       '</div><div class="hint">Mengganti sandi akan memutus sesi login Anda di perangkat lain.</div>' +
       '<div class="actions" style="position:static"><button type="submit" class="btn primary">Ganti sandi</button></div></fieldset></form>' +
-      '<button class="btn" id="btnLogout" style="color:var(--bad)">Keluar (logout)</button>';
+      '<button class="btn" id="btnLogout" style="color:var(--bad)">Keluar (logout)</button>');
+    if (S.me.panel) return;
     const fm = $('#pwForm', p);
     fm.onsubmit = async ev => {
       ev.preventDefault();
@@ -1711,7 +1729,7 @@
         toast('Sandi berhasil diganti', 'ok'); fm.reset(); $('#pwBanner').hidden = true;
       } catch (e) { toast(e.message, 'err'); }
     };
-    $('#btnLogout', p).onclick = async () => { try { await api('/api/logout', {}); } catch (e) { /* abaikan */ } location.href = '/login'; };
+    $('#btnLogout', p).onclick = async () => { try { await api('/api/logout', {}); } catch (e) { /* abaikan */ } location.href = 'login'; };
   }
 
   // =====================================================================

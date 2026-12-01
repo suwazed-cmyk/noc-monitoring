@@ -15,3 +15,6 @@ INITIAL_PASSWORD.txt
 # Editor / OS
 .DS_Store
 *.swp
+
+# Penghubung panel Gerbangku (ditulis panel saat dipasang)
+data/

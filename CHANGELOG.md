@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.0 — 2026-12-01
+- Bisa dipasang sebagai aplikasi panel Gerbangku (`install.sh --addon`): login cukup di panel, hanya mendengar di 127.0.0.1
+- Router dari panel ditambah otomatis (lewat IP VPN) dan ikut terhapus bila dihapus di panel
+- Script SNMP MikroTik siap tempel di form router (community dan IP VPS terisi)
+- Alamat halaman relatif, sehingga bisa dibuka di bawah path panel (misalnya `/noc/`)
+
 ## 2.1.1 — 2026-11-30
 - Tampilan identik di semua perangkat: layout desktop (1280 px) dipakai juga di HP & tablet,
   browser memperkecilnya agar pas layar (bisa pinch-zoom). Mode kartu/tumpuk khusus HP dihapus.
