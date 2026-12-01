@@ -9,7 +9,7 @@
 <title>NOC Monitor</title>
 <link rel="icon" href="static/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="static/app.css?v=220a">
+<link rel="stylesheet" href="static/app.css?v=230">
 <script src="static/theme.js"></script>
 </head>
 <body>
@@ -146,7 +146,7 @@
 
   <!-- ===================== OVERVIEW ===================== -->
   <section id="viewOverview" hidden>
-    <div class="rhead"><div class="rhead-main"><h1>All Routers Overview</h1><div class="rmeta" id="ovMeta"></div></div>
+    <div class="rhead"><div class="rhead-main"><h1>Ringkasan Semua Router</h1><div class="rmeta" id="ovMeta"></div></div>
       <div class="rhead-side"><button class="btn primary admin-only" id="btnAddRouter">+ Tambah Router</button></div></div>
     <div class="kpis hero" id="ovKpis"></div>
     <div class="rgrid" id="ovGrid"></div>
@@ -188,6 +188,14 @@
   </form>
 </dialog>
 
+<dialog class="modal" id="dlgTest" aria-labelledby="tsTitle">
+  <form method="dialog">
+    <div class="ts-head"><span class="ts-ic" id="tsIc"></span><div><h3 id="tsTitle">Uji SNMP</h3><div class="muted sm" id="tsSub"></div></div></div>
+    <div id="tsBody"></div>
+    <div class="dlg-actions"><button type="button" class="btn ghost" id="tsCopy" hidden>Salin script SNMP</button><button type="button" class="btn ghost" id="tsRetry">Uji lagi</button><button value="ok" class="btn primary">Tutup</button></div>
+  </form>
+</dialog>
+
 <dialog class="modal" id="dlgConfirm">
   <form method="dialog">
     <h3 id="cfTitle">Konfirmasi</h3><p id="cfMsg"></p>
@@ -196,6 +204,6 @@
   </form>
 </dialog>
 
-<script src="static/app.js?v=220b"></script>
+<script src="static/app.js?v=230"></script>
 </body>
 </html>

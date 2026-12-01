@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.0 — 2026-12-01
+- Uji SNMP tampil sebagai pop-up: hasil jelas, penyebab paling mungkin bila gagal, tombol salin script dan uji lagi; tersedia juga di daftar router, kartu router offline, dan halaman router
+- Ringkasan: kartu router satu baris penuh tanpa teks terpotong; judul dan pilihan dalam bahasa Indonesia
+- Halaman router: status berwarna, Puncak RX/TX terbaca jelas; router yang belum pernah terhubung menampilkan langkah perbaikan, bukan kartu kosong
+- Rapi-rapi: status router berbentuk lencana, Diagnostik tanpa kotak bertumpuk
+
 ## 2.2.0 — 2026-12-01
 - Bisa dipasang sebagai aplikasi panel Gerbangku (`install.sh --addon`): login cukup di panel, hanya mendengar di 127.0.0.1
 - Router dari panel ditambah otomatis (lewat IP VPN) dan ikut terhapus bila dihapus di panel

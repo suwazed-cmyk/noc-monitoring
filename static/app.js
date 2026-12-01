@@ -518,7 +518,7 @@
   }
   function fillRouterSel() {
     const sel = $('#routerSel');
-    const opts = ['<option value="overview">◎ All Routers Overview</option>'];
+    const opts = ['<option value="overview">Semua router (ringkasan)</option>'];
     for (const r of S.routers) opts.push('<option value="' + esc(r.id) + '">' + esc(r.name) + (r.site ? ' · ' + esc(r.site) : '') + (r.enabled ? '' : ' (nonaktif)') + '</option>');
     sel.innerHTML = opts.join('');
     sel.value = S.routers.some(r => r.id === S.rid) ? S.rid : 'overview';
@@ -665,14 +665,26 @@
 
   function renderHeader(st) {
     const s = st.sys || {};
-    $('#rName').innerHTML = esc(st.name) + ' <span class="tag ' + (st.ok ? '' : 'crit') + '">' + (st.ok ? 'ONLINE' : (st.pending && !st.last_ok ? 'MENUNGGU' : 'OFFLINE')) + '</span>';
+    const wait = !st.ok && st.pending && !st.last_ok;
+    $('#rName').innerHTML = esc(st.name) + ' <span class="tag ' + (st.ok ? 'ok' : wait ? 'warn' : 'crit') + '">' + (st.ok ? 'ONLINE' : wait ? 'MENUNGGU' : 'OFFLINE') + '</span>';
     const parts = [hostMeta(st.host, st.site)];
     if (s.board) parts.push('<span class="sep">•</span><span>' + esc(s.board) + '</span>');
     if (s.version) parts.push('<span class="sep">•</span><span>RouterOS ' + esc(s.version) + '</span>');
     if (s.name && s.name !== st.name) parts.push('<span class="sep">•</span><span>identity: ' + esc(s.name) + '</span>');
     $('#rMeta').innerHTML = parts.join('');
     const eb = $('#errBanner');
-    if (!st.ok && st.error) { eb.hidden = false; eb.textContent = st.error + (st.last_ok ? ' · data terakhir ' + ago(st.last_ok) : ''); } else eb.hidden = true;
+    if (!st.ok && st.error) {
+      eb.hidden = false;
+      eb.innerHTML = '<div class="errbox"><div class="msg"><b>' + (st.last_ok ? 'Router tidak terjangkau.' : 'Router belum pernah terhubung.') + '</b> ' + esc(st.error) + (st.last_ok ? ' · data terakhir ' + ago(st.last_ok) : '') + '</div>' +
+        (isAdmin() ? '<button class="btn sm" id="ebTest">Uji SNMP</button><button class="btn sm" id="ebEdit">Script SNMP &amp; pengaturan</button>' : '') + '</div>' +
+        (!st.last_ok ? '<ol class="eb-steps"><li>Tempel <b>script SNMP</b> router ini (tombol di kanan) di Terminal MikroTik.</li><li>Pastikan router terjangkau dari VPS (VPN tersambung, IP <span class="mono">' + esc(st.host) + '</span> benar).</li><li>Klik <b>Uji SNMP</b>. Grafik dan interface muncul otomatis setelah polling pertama berhasil.</li></ol>' : '');
+      const r = (S.routers || []).find(x => x.id === S.rid);
+      if ($('#ebTest')) $('#ebTest').onclick = () => snmpTest({ id: S.rid, host: st.host, snmp_port: r ? r.snmp_port : 161, name: st.name, community: r && r.community, snmp_src: r && r.snmp_src });
+      if ($('#ebEdit')) $('#ebEdit').onclick = () => openSettings('routers', S.rid);
+    } else eb.hidden = true;
+    // Router yang belum pernah terhubung: sembunyikan kartu & grafik kosong
+    const never = !st.ok && !st.last_ok && !st.pending;
+    ['#kpis', '#stats', '#chartPanel', '#ifPanel', '#usagePanel'].forEach(q => { const el = $(q); if (el) el.hidden = never; });
     $('#rSide').innerHTML = isAdmin() ? '<button class="btn sm" id="btnEditRouter">Edit router</button>' : '';
     const be = $('#btnEditRouter');
     if (be) be.onclick = () => openSettings('routers', S.rid);
@@ -724,7 +736,7 @@
         (w.speed ? '<b class="' + lvl(uIn) + '">' + fmtPct(uIn) + '</b> · ' : '') + wl, 'k-rx', '<div class="kspark">' + spark(sp[0], null, 160, 30, true) + '</div>'),
       kpi('<i class="kdot tx"></i>Upload', bpsHtml(w.rout, 'tx'),
         (w.speed ? '<b class="' + lvl(uOut) + '">' + fmtPct(uOut) + '</b> · ' : '') + wl, 'k-tx', '<div class="kspark tx">' + spark(null, sp[1], 160, 30, true) + '</div>'),
-      kpi('Peak', '<span class="rx">' + esc(shortBps(h.peak_in) || '—') + '</span><small>/</small><span class="tx">' + esc(shortBps(h.peak_out) || '—') + '</span>',
+      kpi('Puncak', '<span class="pk"><span class="rx">' + esc(fmtBps(h.peak_in)) + '<small>RX</small></span><span class="tx">' + esc(fmtBps(h.peak_out)) + '<small>TX</small></span></span>',
         rl + ' · RX / TX'),
       kpi('95th percentile', bpsHtml(h.p95), 'RX ' + esc(shortBps(h.p95_in) || '—') + ' · TX ' + esc(shortBps(h.p95_out) || '—') + ' · ' + rl),
     ].join('');
@@ -1264,7 +1276,7 @@
       kpi('Router online', '<span class="' + (t.offline ? 'lvl-bad' : 'lvl-ok') + '">' + t.online + '</span><small>/ ' + (t.online + t.offline) + '</small>', t.offline ? t.offline + ' router offline' : 'semua online'),
       kpi('<i class="kdot rx"></i>Total download', bpsHtml(t.rin, 'rx'), 'WAN semua router'),
       kpi('<i class="kdot tx"></i>Total upload', bpsHtml(t.rout, 'tx'), 'WAN semua router'),
-      kpi('Alert aktif', '<span class="' + (t.open ? 'lvl-bad' : 'lvl-ok') + '">' + t.open + '</span>', (t.open ? 'butuh perhatian' : 'tidak ada gangguan') + ' · upstream ' + fmtMs(ar)),
+      kpi('Alert aktif', '<span class="' + (t.open ? 'lvl-bad' : 'lvl-ok') + '">' + t.open + '</span>', t.open ? 'butuh perhatian' : 'tidak ada gangguan'),
     ].join('');
     setAlertBadge(t.open);
     if (!o.routers.length) {
@@ -1315,21 +1327,25 @@
           '<span>IF <b>' + r.ifs_up + '/' + r.ifs_total + '</b></span>' +
           (isNum(s.temp) ? '<span>Suhu <b class="' + (s.temp >= 50 ? 'lvl-warn' : '') + '">' + s.temp.toFixed(0) + '°C</b></span>' : '') +
           '<span>Uptime <b>' + durS(s.uptime) + '</b></span></div></div>' +
-          (r.ok ? '<div class="row3"><div class="cell tp rx"><div class="tp-h"><span class="k">Download WAN</span><span class="dir">↓ Traffic masuk</span></div><div class="v">' + fmtBps(w.rin) + '</div>' + area(w.spark_in) +
+          (r.ok ? '<div class="row3"><div class="cell tp rx"><div class="tp-h"><span class="k">↓ Download WAN</span></div><div class="v">' + fmtBps(w.rin) + '</div>' + area(w.spark_in) +
             '<div class="foot"><span>Puncak <b>' + fmtBps(pk(w.spark_in)) + '</b></span><span>Rata-rata <b>' + fmtBps(av(w.spark_in)) + '</b></span></div></div>' +
-            '<div class="cell tp tx"><div class="tp-h"><span class="k">Upload WAN</span><span class="dir">↑ Traffic keluar</span></div><div class="v">' + fmtBps(w.rout) + '</div>' + area(w.spark_out, true) +
+            '<div class="cell tp tx"><div class="tp-h"><span class="k">↑ Upload WAN</span></div><div class="v">' + fmtBps(w.rout) + '</div>' + area(w.spark_out, true) +
             '<div class="foot"><span>Puncak <b>' + fmtBps(pk(w.spark_out)) + '</b></span><span>Rata-rata <b>' + fmtBps(av(w.spark_out)) + '</b></span></div></div>' +
             '<div class="cell usr"><div class="k">PPPoE</div><div class="v pppoe">' + (isNum(s.pppoe) ? s.pppoe : '—') + '</div><div class="s">Sesi aktif</div></div>' +
             '<div class="cell usr"><div class="k">Hotspot</div><div class="v hotspot">' + (isNum(s.hotspot) ? s.hotspot : '—') + '</div><div class="s">User online</div></div>' +
             '<div class="cell dnw">' + donut + '<div class="dt"><span class="cpu"><i></i>CPU <b class="' + useCls(s.cpu) + '">' + fmtPct(s.cpu) + '</b></span><span class="ram"><i></i>RAM <b class="' + useCls(s.mem) + '">' + fmtPct(s.mem) + '</b></span></div></div></div>'
-            : '<div class="banner ' + (state === 'warn' || state === 'off' ? 'warn' : 'err') + '" style="margin:0">' + esc(!r.enabled ? 'Router dinonaktifkan' : r.error || 'Menunggu polling pertama…') + (r.last_ok ? ' · terakhir online ' + ago(r.last_ok) : '') + '</div>') +
+            : '<div class="down-row"><div class="banner ' + (state === 'warn' || state === 'off' ? 'warn' : 'err') + '">' + esc(!r.enabled ? 'Router dinonaktifkan' : r.error || 'Menunggu polling pertama…') + (r.last_ok ? ' · terakhir online ' + ago(r.last_ok) : '') + '</div>' +
+              (isAdmin() && state === 'bad' ? '<button class="btn sm" data-test="' + esc(r.id) + '">Uji SNMP</button>' : '') + '</div>') +
           '</div>';
       }).join('');
     }
     $('#ovPing').innerHTML = pingRows(up);
     updateLiveBadge();
   }
-  $('#ovGrid').addEventListener('click', e => { if (e.target.closest('[data-copy]')) return; const c = e.target.closest('[data-rid]'); if (c) go(c.dataset.rid); });
+  $('#ovGrid').addEventListener('click', e => {
+    if (e.target.closest('[data-copy]')) return;
+    const tb = e.target.closest('[data-test]');
+    if (tb) { const r = (S.routers || []).find(x => x.id === tb.dataset.test); if (r) snmpTest(r); return; } const c = e.target.closest('[data-rid]'); if (c) go(c.dataset.rid); });
   $('#ovGrid').addEventListener('keydown', e => { if (e.key === 'Enter') { const c = e.target.closest('[data-rid]'); if (c) go(c.dataset.rid); } });
   async function loadOvIncidents() {
     const r = await api('/api/incidents?limit=60' + (S.ovIncState === 'open' ? '&state=open' : ''));
@@ -1395,12 +1411,13 @@
       (list.length ? '<div style="overflow-x:auto"><table class="ltable"><thead><tr><th>Nama</th><th>Host</th><th>Site</th><th>Status</th><th></th></tr></thead><tbody>' +
         list.map(r => {
           const o = ov[r.id];
-          const stt = !r.enabled ? '<span class="muted">nonaktif</span>' : o ? (o.ok ? '<span class="lvl-ok">online</span>' : '<span class="lvl-bad">offline</span>') : '—';
+          const stt = !r.enabled ? '<span class="st off"><i></i>nonaktif</span>' : o ? (o.ok ? '<span class="st ok"><i></i>online</span>' : '<span class="st bad"><i></i>offline</span>') : '—';
           return '<tr><td><b>' + esc(r.name) + '</b>' + (r.managed ? ' <span class="tag" title="Diambil otomatis dari panel">panel</span>' : '') + '</td><td class="mono">' + esc(r.host) + ':' + r.snmp_port + '</td><td>' + esc(r.site || '—') + '</td><td>' + stt + '</td>' +
-            '<td class="act"><button class="btn sm" data-ed="' + esc(r.id) + '">Edit</button>' + (r.managed ? '' : ' <button class="btn sm ghost" data-del="' + esc(r.id) + '" style="color:var(--bad)">Hapus</button>') + '</td></tr>';
+            '<td class="act"><button class="btn sm ghost" data-tst="' + esc(r.id) + '">Uji</button> <button class="btn sm" data-ed="' + esc(r.id) + '">Edit</button>' + (r.managed ? '' : ' <button class="btn sm ghost" data-del="' + esc(r.id) + '" style="color:var(--bad)">Hapus</button>') + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<div class="empty">Belum ada router.</div>');
     $('#rAdd', p).onclick = () => routerForm(p, null);
     $$('[data-ed]', p).forEach(b => b.onclick = () => routerForm(p, list.find(r => r.id === b.dataset.ed)));
+    $$('[data-tst]', p).forEach(b => b.onclick = () => snmpTest(list.find(r => r.id === b.dataset.tst)));
     $$('[data-del]', p).forEach(b => b.onclick = async () => {
       const r = list.find(x => x.id === b.dataset.del);
       const c = await confirmDlg('Hapus router', 'Hapus ' + r.name + ' (' + r.host + ') dari pemantauan?', 'Hapus', 'Hapus juga seluruh riwayat trafik router ini dari database');
@@ -1439,24 +1456,20 @@
       '<label>Interface WAN (sumber angka Total, alert down &amp; utilisasi)</label><div class="wanpick" id="wanPick">' + wanPickHtml(ifs, r.wan_ifs) + '</div>' +
       '<div class="hint">Belum ada daftar? Klik “Uji SNMP” untuk memuat interface. Bila kosong, panel menebak otomatis (nama mengandung WAN/ISP/Starlink atau ether1).</div>' +
       '<div><label>Catatan</label><textarea name="notes" maxlength="500" style="font-family:inherit">' + esc(r.notes || '') + '</textarea></div>' +
-      '<div id="testRes"></div>' +
       '<div class="actions"><button type="button" class="btn" id="rBack">← Kembali</button><button type="button" class="btn" id="rTest">Uji SNMP</button><button type="submit" class="btn primary">Simpan</button></div></form>';
     const fm = $('#rForm', p);
     const upd = () => { $('#snmpScript', p).value = snmpScript(fm.community.value.trim() || 'public', fm.snmp_src.value.trim()); };
     fm.community.oninput = upd; fm.snmp_src.oninput = upd; upd();
     $('#rCopy', p).onclick = async () => { try { await navigator.clipboard.writeText($('#snmpScript', p).value); toast('Script disalin', 'ok', 1500); } catch (e) { $('#snmpScript', p).select(); toast('Salin manual (Ctrl+C)', 'err'); } };
     $('#rBack', p).onclick = () => tabRouters(p);
-    $('#rTest', p).onclick = e => busy(e.target, async () => {
-      const body = { host: fm.host.value.trim(), community: fm.community.value.trim(), snmp_port: +fm.snmp_port.value || 161, id: r.id };
-      const res = await api('/api/routers/test', body).catch(err => ({ ok: false, error: err.message }));
-      const box = $('#testRes', p);
-      if (res.ok) {
-        box.innerHTML = '<div class="testres ok">✓ Terhubung dalam ' + res.ms + ' ms · <b>' + esc(res.name) + '</b> · ' + esc(res.descr || '') + (res.version ? ' · ROS ' + esc(res.version) : '') + ' · ' + res.interfaces + ' interface · uptime ' + fmtDur(res.uptime) + '</div>';
+    $('#rTest', p).onclick = () => {
+      if (!fm.host.value.trim()) { fm.host.focus(); return toast('Isi IP / host router dulu', 'err'); }
+      snmpTest({ id: r.id, name: fm.name.value.trim() || r.name, host: fm.host.value.trim(), community: fm.community.value.trim(), snmp_port: +fm.snmp_port.value || 161, snmp_src: fm.snmp_src.value.trim() }, res => {
         if (!fm.name.value.trim()) fm.name.value = res.name || '';
         const cur = $$('#wanPick input:checked', p).map(x => x.value);
         $('#wanPick', p).innerHTML = wanPickHtml(res.ifs, cur.length ? cur : r.wan_ifs);
-      } else box.innerHTML = '<div class="testres err">✗ Gagal: ' + esc(res.error) + ' — cek IP, community, firewall/UDP 161, dan daftar addresses di /snmp community.</div>';
-    });
+      });
+    };
     fm.onsubmit = async ev => {
       ev.preventDefault();
       const body = {
@@ -1472,6 +1485,54 @@
         if (isNew) { $('#dlgSettings').close(); go(res.id); } else tabRouters(p);
       } catch (e) { toast(e.message, 'err'); }
     };
+  }
+  // Pop-up Uji SNMP: hasil jelas + penyebab paling mungkin bila gagal
+  function snmpTest(r, onOk) {
+    if (!r) return;
+    const d = $('#dlgTest');
+    const ic = $('#tsIc'), body = $('#tsBody'), cp = $('#tsCopy');
+    const target = r.host + ':' + (r.snmp_port || 161);
+    const run = async () => {
+      ic.className = 'ts-ic run'; ic.textContent = '';
+      $('#tsTitle').textContent = 'Menguji SNMP…';
+      $('#tsSub').textContent = (r.name ? r.name + ' · ' : '') + target;
+      body.innerHTML = '<p class="muted" style="margin:4px 0 0">Menghubungi router lewat UDP ' + (r.snmp_port || 161) + '…</p>';
+      cp.hidden = true; $('#tsRetry').disabled = true;
+      const body2 = { host: r.host, snmp_port: r.snmp_port || 161, id: r.id || '' };
+      if (r.community) body2.community = r.community;
+      const res = await api('/api/routers/test', body2).catch(err => ({ ok: false, error: err.message }));
+      $('#tsRetry').disabled = false;
+      if (res.ok) {
+        ic.className = 'ts-ic ok'; ic.textContent = '✓';
+        $('#tsTitle').textContent = 'SNMP terhubung';
+        $('#tsSub').textContent = target + ' · ' + res.ms + ' ms';
+        const row = (k, v) => v ? '<dt>' + k + '</dt><dd>' + v + '</dd>' : '';
+        body.innerHTML = '<dl class="ts-kv">' + row('Identity', esc(res.name || '—')) + row('Perangkat', esc(res.descr || '')) + row('RouterOS', esc(res.version || '')) +
+          row('Interface', res.interfaces + ' terdeteksi') + row('Uptime', fmtDur(res.uptime)) + '</dl>';
+        if (onOk) onOk(res);
+      } else {
+        ic.className = 'ts-ic bad'; ic.textContent = '!';
+        $('#tsTitle').textContent = 'SNMP gagal';
+        $('#tsSub').textContent = target + (isNum(res.ms) ? ' · ' + res.ms + ' ms' : '');
+        const e = String(res.error || 'tidak diketahui');
+        const why = /timeout/i.test(e) ? [
+          'Script SNMP belum ditempel di router, atau <b>community</b> di NOC tidak sama dengan di router.',
+          'IP VPS di <code>addresses</code> community salah. Router harus mengizinkan IP VPS ini' + (r.snmp_src ? ' (<code>' + esc(r.snmp_src) + '</code>)' : '') + '.',
+          'SNMP mati di router: <code>/snmp set enabled=yes</code>.',
+          'UDP ' + (r.snmp_port || 161) + ' diblokir firewall router (chain input) atau router sedang offline / VPN putus.',
+        ] : /resolve|valid|host/i.test(e) ? ['IP / host router salah atau tidak bisa di-resolve. Periksa kolom IP / host SNMP.']
+          : ['Periksa IP, community, dan port SNMP router.'];
+        body.innerHTML = '<div class="ts-err">' + esc(e) + '</div><div class="muted sm" style="margin-bottom:6px">Penyebab yang paling mungkin:</div><ul class="ts-why">' + why.map(x => '<li>' + x + '</li>').join('') + '</ul>';
+        cp.hidden = !isAdmin();
+      }
+    };
+    cp.onclick = async () => {
+      const t = snmpScript(r.community || 'public', r.snmp_src || '');
+      try { await navigator.clipboard.writeText(t); toast('Script SNMP disalin', 'ok', 1500); } catch (err) { toast('Salin gagal, buka Edit router untuk menyalin manual', 'err'); }
+    };
+    $('#tsRetry').onclick = run;
+    if (!d.open) d.showModal();
+    run();
   }
   function snmpScript(com, src) {
     const q = v => '"' + String(v).replace(/["\\$]/g, '\\$&') + '"';
@@ -1676,7 +1737,7 @@
       const mb = b => isNum(b) ? (b / 1048576).toFixed(1) + ' MB' : '—';
       const kv = (k, v) => '<div><div class="k">' + k + '</div><div class="v">' + v + '</div></div>';
       const wm = Object.entries(d.watermarks).map(([k, v]) => k.replace('wm_', '') + ': ' + (v ? fmtShortDT(+v) : '—')).join(' · ');
-      p.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3>System Diagnostics</h3><button class="btn sm" id="dgRef">Refresh</button></div>' +
+      p.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3>Diagnostik sistem</h3><button class="btn sm" id="dgRef">Muat ulang</button></div>' +
         '<p class="lead">Status internal aplikasi (otomatis diperbarui tiap 5 dtk).</p>' +
         '<div class="kv">' + kv('Versi aplikasi', esc(d.version)) + kv('Python', esc(d.python)) + kv('SQLite', esc(d.sqlite)) + kv('Platform', esc(d.platform)) +
         kv('Uptime proses', fmtDur(d.uptime)) + kv('Memori (RSS)', mb(d.rss)) + kv('Thread aktif', d.threads_total) + kv('Sesi login', d.sessions) +
