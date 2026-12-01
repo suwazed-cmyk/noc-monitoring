@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.0 — 2026-12-01
+- Cukup hidupkan SNMP di MikroTik (`/snmp set enabled=yes`): NOC otomatis memakai community bawaan public (hanya-baca) bila community yang diatur tidak menjawab
+- Script SNMP menjadi pilihan "batasi SNMP hanya untuk VPS ini (lebih aman)"
+- Router baru dari panel memakai community public secara bawaan; pop-up Uji SNMP menampilkan community yang dipakai
+
 ## 2.3.4 — 2026-12-01
 - Tombol salin berfungsi juga lewat http (tanpa HTTPS) dan di dalam pop-up
 - Notifikasi selalu tampil di atas pop-up dan dialog, tidak lagi tertutup

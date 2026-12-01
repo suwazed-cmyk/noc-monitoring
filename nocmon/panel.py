@@ -119,7 +119,7 @@ class Sync(threading.Thread):
 
         def fn(c):
             if not c["panel"]["community"]:
-                c["panel"]["community"] = "noc-" + secrets.token_hex(5)
+                c["panel"]["community"] = "public"  # bawaan MikroTik; cukup /snmp set enabled=yes
             com = c["panel"]["community"]
             keep = []
             for r in c["routers"]:

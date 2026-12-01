@@ -78,6 +78,7 @@ class Collector:
     def __init__(self, rid, host, community, port, timeout, retries):
         self.rid = rid
         self.args = (host, community, port, timeout, retries)
+        self.base_com = community
         self.ex = ThreadPoolExecutor(max_workers=6, thread_name_prefix="snmp-%s" % rid)
         self.meta_ts = 0
         self.names, self.aliases, self.types, self.speed32 = {}, {}, {}, {}
@@ -159,8 +160,20 @@ class Collector:
     def poll(self):
         t_start = time.time()
         # 1) scalar sistem — sekaligus cek router hidup (gagal cepat bila tidak terjangkau)
-        with self.snmp() as s:
-            sc = s.get_many([O[k] for k in SCALARS])
+        try:
+            with self.snmp() as s:
+                sc = s.get_many([O[k] for k in SCALARS])
+        except SnmpTimeout:
+            # Cadangan: community bawaan MikroTik "public" (cukup /snmp set enabled=yes di router),
+            # atau kembali ke community yang diatur bila sebelumnya memakai cadangan.
+            h, c, p, t, r = self.args
+            alt = "public" if c == self.base_com else self.base_com
+            if alt == c:
+                raise
+            with Snmp(h, alt, p, t, 0) as s:
+                sc = s.get_many([O[k] for k in SCALARS])
+            self.args = (h, alt, p, t, r)
+            log.info("[%s] SNMP memakai community %s", self.rid, "bawaan (public)" if alt == "public" else "yang diatur")
         sv = {k: sc.get(O[k]) for k in SCALARS}
         if sv["sysName"] is None and sv["sysUpTime"] is None and sv["sysDescr"] is None:
             raise SnmpError("agent tidak mengembalikan data sistem")
@@ -313,6 +326,7 @@ class RouterPoller(threading.Thread):
                     data = col.poll()
                     state = self._process(cfg, r, data, prev, spark)
                     state["last_ok"] = last_ok = int(time.time())
+                    state["community_used"] = "public" if col.args[1] == "public" else "custom"
                     LIVE[rid] = state
                     prev = data
                     if fails and alerts:

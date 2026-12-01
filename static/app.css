@@ -638,3 +638,8 @@ html[data-theme="dark"] .rcard3 .cell{background:var(--surface-2)}
 .tag.lock{background:var(--surface-2);color:var(--text-2)}
 .toasts[popover]{inset:auto 16px 16px auto;margin:0;border:0;padding:0;background:transparent;overflow:visible;color:inherit}
 .toasts[popover]:not(:popover-open){display:none}
+.snmp-on{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);margin-bottom:10px}
+.snmp-on code{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:1px 6px}
+.snmp-adv{border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin-bottom:12px}
+.snmp-adv summary{cursor:pointer;font-weight:600;font-size:13px;color:var(--text-2)}
+.snmp-adv[open] summary{margin-bottom:8px}

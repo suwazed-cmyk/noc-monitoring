@@ -17,7 +17,7 @@ from . import auth, panel, queries
 from .config import GROUPS, STATIC_DIR, normalize_router, valid_host
 from .pinger import PING_LIVE
 from .poller import LIVE
-from .snmp import Snmp, SnmpError
+from .snmp import Snmp, SnmpError, SnmpTimeout
 from .util import START_TS, VERSION, health_snapshot, log, recent_logs
 
 MAX_BODY = 4 * 1024 * 1024
@@ -665,13 +665,24 @@ def make_handler(app):
             r = app.cfg.router(str(d["id"]))
             com = r["community"] if r else ""
         t0 = time.time()
+        com = com or "public"
+        used = com
         try:
-            with Snmp(host, com or "public", port, 2.5, 1) as sn:
-                v = sn.get_many(["1.3.6.1.2.1.1.5.0", "1.3.6.1.2.1.1.1.0", "1.3.6.1.2.1.1.3.0",
-                                 "1.3.6.1.4.1.14988.1.1.4.4.0"])
+            try:
+                with Snmp(host, com, port, 2.5, 1) as sn:
+                    v = sn.get_many(["1.3.6.1.2.1.1.5.0", "1.3.6.1.2.1.1.1.0", "1.3.6.1.2.1.1.3.0",
+                                     "1.3.6.1.4.1.14988.1.1.4.4.0"])
+            except SnmpTimeout:
+                if com == "public":
+                    raise
+                used = "public"  # cadangan: community bawaan MikroTik
+                with Snmp(host, used, port, 2.5, 0) as sn:
+                    v = sn.get_many(["1.3.6.1.2.1.1.5.0", "1.3.6.1.2.1.1.1.0", "1.3.6.1.2.1.1.3.0",
+                                     "1.3.6.1.4.1.14988.1.1.4.4.0"])
+            with Snmp(host, used, port, 2.5, 1) as sn:
                 ifs = sn.walk("1.3.6.1.2.1.31.1.1.1.1", limit=2000)
             vals = list(v.values())
-            h.json({"ok": True, "ms": int((time.time() - t0) * 1000), "name": vals[0], "descr": vals[1],
+            h.json({"ok": True, "community": used, "fallback": used != com, "ms": int((time.time() - t0) * 1000), "name": vals[0], "descr": vals[1],
                     "uptime": (vals[2] or 0) // 100, "version": vals[3], "interfaces": len(ifs),
                     "ifs": [{"idx": k, "name": str(n)} for k, n in sorted(ifs.items(), key=lambda x: int(x[0]))
                             if not str(n).startswith("<")][:200]})

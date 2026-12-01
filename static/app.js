@@ -698,8 +698,8 @@
     if (!st.ok && st.error) {
       eb.hidden = false;
       eb.innerHTML = '<div class="errbox"><div class="msg"><b>' + (st.last_ok ? 'Router tidak terjangkau.' : 'Router belum pernah terhubung.') + '</b> ' + esc(st.error) + (st.last_ok ? ' · data terakhir ' + ago(st.last_ok) : '') + '</div>' +
-        (isAdmin() ? '<button class="btn sm" id="ebTest">Uji SNMP</button><button class="btn sm" id="ebEdit">Script SNMP &amp; pengaturan</button>' : '') + '</div>' +
-        (!st.last_ok ? '<ol class="eb-steps"><li>Tempel <b>script SNMP</b> router ini (tombol di kanan) di Terminal MikroTik.</li><li>Pastikan router terjangkau dari VPS (VPN tersambung, IP <span class="mono">' + esc(st.host) + '</span> benar).</li><li>Klik <b>Uji SNMP</b>. Grafik dan interface muncul otomatis setelah polling pertama berhasil.</li></ol>' : '');
+        (isAdmin() ? '<button class="btn sm" id="ebTest">Uji SNMP</button><button class="btn sm" id="ebEdit">Pengaturan router</button>' : '') + '</div>' +
+        (!st.last_ok ? '<ol class="eb-steps"><li>Hidupkan SNMP di MikroTik: <code class="mono">/snmp set enabled=yes</code> (community bawaan <b>public</b> sudah cukup).</li><li>Pastikan router terjangkau dari VPS (VPN tersambung, IP <span class="mono">' + esc(st.host) + '</span> benar).</li><li>Klik <b>Uji SNMP</b>. Grafik dan interface muncul otomatis setelah polling pertama berhasil.</li></ol>' : '');
       const r = (S.routers || []).find(x => x.id === S.rid);
       if ($('#ebTest')) $('#ebTest').onclick = () => snmpTest({ id: S.rid, host: st.host, snmp_port: r ? r.snmp_port : 161, name: st.name, community: r && r.community, snmp_src: r && r.snmp_src });
       if ($('#ebEdit')) $('#ebEdit').onclick = () => openSettings('routers', S.rid);
@@ -1428,7 +1428,7 @@
     const ov = S.ovw ? Object.fromEntries(S.ovw.routers.map(r => [r.id, r])) : {};
     const ps = S.me.panel_mode ? S.me.panel_sync || {} : null;
     p.innerHTML = '<h3>Router MikroTik</h3><p class="lead">Tambah, ubah, atau hapus perangkat yang dipantau. Poller berjalan paralel — satu thread per router.</p>' +
-      (ps ? '<div class="banner ' + (ps.ok === false ? 'warn' : '') + '" style="margin-bottom:12px">Router bertanda <b>panel</b> diambil otomatis dari panel (tiap menit) dan ikut terhapus bila dihapus di panel.' + (ps.ok === false ? ' Sinkron terakhir gagal: ' + esc(ps.error || '') : '') + ' Tempel <b>script SNMP</b> dari tombol Edit ke tiap router.</div>' : '') +
+      (ps ? '<div class="banner ' + (ps.ok === false ? 'warn' : '') + '" style="margin-bottom:12px">Router bertanda <b>panel</b> diambil otomatis dari panel (tiap menit) dan ikut terhapus bila dihapus di panel.' + (ps.ok === false ? ' Sinkron terakhir gagal: ' + esc(ps.error || '') : '') + ' Cukup hidupkan SNMP di tiap router: <code class="mono">/snmp set enabled=yes</code>.</div>' : '') +
       '<div style="margin-bottom:12px"><button class="btn primary" id="rAdd">+ Tambah Router</button></div>' +
       (list.length ? '<div style="overflow-x:auto"><table class="ltable"><thead><tr><th>Nama</th><th>Host</th><th>Site</th><th>Status</th><th></th></tr></thead><tbody>' +
         list.map(r => {
@@ -1459,13 +1459,16 @@
       try { const lv = await api('/api/live?rid=' + enc(r.id)); ifs = (lv.interfaces || []).filter(f => !f.dynamic).map(f => ({ idx: f.idx, name: f.name })); } catch (e) { /* abaikan */ }
     }
     const ro = r.managed ? ' readonly class="locked" title="Dikunci: diatur panel"' : '';
-    p.innerHTML = '<h3>' + (isNew ? 'Tambah router' : 'Edit router · ' + esc(r.name)) + '</h3><p class="lead">' + (r.managed ? 'Router ini diambil dari panel: nama, alamat, dan community diatur panel.' : 'Pastikan SNMP aktif di MikroTik dan community mengizinkan IP VPS ini (lihat script di bawah).') + '</p>' +
+    p.innerHTML = '<h3>' + (isNew ? 'Tambah router' : 'Edit router · ' + esc(r.name)) + '</h3><p class="lead">' + (r.managed ? 'Router ini diambil dari panel: nama, alamat, dan community diatur panel.' : 'Cukup hidupkan SNMP di MikroTik, lalu klik Uji SNMP.') + '</p>' +
       '<form class="form" id="rForm" autocomplete="off">' +
-      '<fieldset><legend>Script MikroTik (SNMP)</legend><div class="row">' +
+      '<div class="snmp-on"><div><b>Hidupkan SNMP di MikroTik</b> (cukup sekali): <code class="mono">/snmp set enabled=yes</code></div>' +
+      '<button type="button" class="btn sm" id="rCopyOn">Salin</button>' +
+      '<div class="hint" style="flex-basis:100%;margin:0">NOC memakai community bawaan MikroTik <b>public</b> (hanya-baca). Jika community public diubah atau dihapus, pakai script di bawah.</div></div>' +
+      '<details class="snmp-adv"' + (r.community && r.community !== 'public' ? ' open' : '') + '><summary>Opsional: batasi SNMP hanya untuk VPS ini (lebih aman)</summary><div class="row">' +
       inp('IP VPS menurut router', 'snmp_src', r.snmp_src || '', 'text', 'maxlength="64" placeholder="cth. 10.20.255.1"' + ro, 'Alamat VPS ini yang terlihat dari router (IP tunnel VPS atau IP publik VPS)') +
       '</div><textarea class="mono" id="snmpScript" readonly rows="4" style="width:100%;font-size:12px"></textarea>' +
-      '<div class="hint">Tempel di Terminal MikroTik. Aman ditempel ulang: community yang sama diperbarui, bukan digandakan.</div>' +
-      '<div class="actions" style="position:static"><button type="button" class="btn" id="rCopy">Salin script</button></div></fieldset>' +
+      '<div class="hint">Tempel di Terminal MikroTik. Community di atas hanya bisa dibaca dari IP VPS ini. Aman ditempel ulang.</div>' +
+      '<div class="actions" style="position:static"><button type="button" class="btn" id="rCopy">Salin script</button></div></details>' +
       '<div class="row">' +
       inp('Nama router', 'name', r.name, 'text', 'required maxlength="60" placeholder="cth. NANGAHALE-CORE"' + ro) +
       inp('Site / lokasi', 'site', r.site, 'text', 'maxlength="60" placeholder="cth. Nangahale"') +
@@ -1483,6 +1486,7 @@
     const fm = $('#rForm', p);
     const upd = () => { $('#snmpScript', p).value = snmpScript(fm.community.value.trim() || 'public', fm.snmp_src.value.trim()); };
     fm.community.oninput = upd; fm.snmp_src.oninput = upd; upd();
+    $('#rCopyOn', p).onclick = () => copyText('/snmp set enabled=yes', 'Perintah disalin');
     $('#rCopy', p).onclick = async () => { const ok = await copyRaw($('#snmpScript', p).value); if (!ok) $('#snmpScript', p).select(); toast(ok ? 'Script SNMP disalin' : 'Gagal menyalin. Teks sudah dipilih, tekan Ctrl+C.', ok ? 'ok' : 'err'); };
     $('#rBack', p).onclick = () => tabRouters(p);
     $('#rTest', p).onclick = () => {
@@ -1532,7 +1536,7 @@
         $('#tsTitle').textContent = 'SNMP terhubung';
         $('#tsSub').textContent = target + ' · ' + res.ms + ' ms';
         const row = (k, v) => v ? '<dt>' + k + '</dt><dd>' + v + '</dd>' : '';
-        body.innerHTML = '<dl class="ts-kv">' + row('Identity', esc(res.name || '—')) + row('Perangkat', esc(res.descr || '')) + row('RouterOS', esc(res.version || '')) +
+        body.innerHTML = '<dl class="ts-kv">' + row('Identity', esc(res.name || '—')) + row('Community', esc(res.community || '') + (res.fallback ? ' <span class="muted">(bawaan MikroTik)</span>' : '')) + row('Perangkat', esc(res.descr || '')) + row('RouterOS', esc(res.version || '')) +
           row('Interface', res.interfaces + ' terdeteksi') + row('Uptime', fmtDur(res.uptime)) + '</dl>';
         if (onOk) onOk(res);
       } else {
@@ -1541,9 +1545,8 @@
         $('#tsSub').textContent = target + (isNum(res.ms) ? ' · ' + res.ms + ' ms' : '');
         const e = String(res.error || 'tidak diketahui');
         const why = /timeout/i.test(e) ? [
-          'Script SNMP belum ditempel di router, atau <b>community</b> di NOC tidak sama dengan di router.',
-          'IP VPS di <code>addresses</code> community salah. Router harus mengizinkan IP VPS ini' + (r.snmp_src ? ' (<code>' + esc(r.snmp_src) + '</code>)' : '') + '.',
-          'SNMP mati di router: <code>/snmp set enabled=yes</code>.',
+          'SNMP belum dihidupkan di router: tempel <code>/snmp set enabled=yes</code> di Terminal MikroTik.',
+          'Community <b>public</b> di router sudah diubah, dihapus, atau dibatasi ke IP lain. Tempel <b>script SNMP</b> (tombol di bawah) agar community dan IP VPS ini diizinkan.',
           'UDP ' + (r.snmp_port || 161) + ' diblokir firewall router (chain input) atau router sedang offline / VPN putus.',
         ] : /resolve|valid|host/i.test(e) ? ['IP / host router salah atau tidak bisa di-resolve. Periksa kolom IP / host SNMP.']
           : ['Periksa IP, community, dan port SNMP router.'];
