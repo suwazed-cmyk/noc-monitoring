@@ -1,0 +1,1745 @@
+/* NOC Monitor — frontend (vanilla JS, tanpa library eksternal) */
+'use strict';
+(function () {
+  // =====================================================================
+  // Util dasar
+  // =====================================================================
+  const $ = (s, el) => (el || document).querySelector(s);
+  const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
+  const LS = {
+    get(k, d) { try { const v = localStorage.getItem('noc.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('noc.' + k, JSON.stringify(v)); } catch (e) { /* storage tidak tersedia */ } },
+  };
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const enc = encodeURIComponent;
+  const isNum = v => typeof v === 'number' && isFinite(v);
+
+  const GROUP_LABEL = { wan: 'WAN', ethernet: 'Ethernet/SFP', vlan: 'VLAN', bridge: 'Bridge', pppoe: 'PPPoE', tunnel: 'Tunnel/VPN', wireless: 'Wireless', other: 'Lainnya' };
+  const RANGE_LABEL = { 900: '15 menit', 3600: '1 jam', 21600: '6 jam', 86400: '24 jam', 604800: '7 hari', 2592000: '30 hari' };
+  const ICON = {
+    star: '<svg viewBox="0 0 24 24"><path d="m12 17.3 6.2 3.7-1.6-7 5.4-4.7-7.1-.6L12 2 9.1 8.7 2 9.3l5.4 4.7-1.6 7z"/></svg>',
+    copy: '<svg viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1Zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Zm0 16H8V7h11v14Z"/></svg>',
+    check: '<svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>',
+    edit: '<svg viewBox="0 0 24 24"><path d="M3 17.2V21h3.8L17.8 10l-3.8-3.8L3 17.2ZM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8L20.7 7Z"/></svg>',
+    eye: '<svg viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.7 7.6 1 12c1.7 4.4 6 7.5 11 7.5s9.3-3.1 11-7.5c-1.7-4.4-6-7.5-11-7.5Zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10Zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/></svg>',
+    eyeOff: '<svg viewBox="0 0 24 24"><path d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92A11.8 11.8 0 0 0 23 12c-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7ZM2 4.27l2.28 2.28.46.46A11.8 11.8 0 0 0 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27ZM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65a3 3 0 0 0 3 3c.22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53a5 5 0 0 1-5-5c0-.79.2-1.53.53-2.2Zm4.31-.78 3.15 3.15.02-.16a3 3 0 0 0-3-3c-.05 0-.1 0-.17.02Z"/></svg>',
+  };
+
+  // ---------- format ----------
+  function bpsParts(v) {
+    if (!isNum(v)) return ['—', ''];
+    const a = Math.abs(v);
+    if (a >= 1e9) return [(v / 1e9).toFixed(a >= 1e11 ? 0 : 2), 'Gbps'];
+    if (a >= 1e6) return [(v / 1e6).toFixed(a >= 1e8 ? 0 : a >= 1e7 ? 1 : 2), 'Mbps'];
+    if (a >= 1e3) return [(v / 1e3).toFixed(a >= 1e5 ? 0 : 1), 'Kbps'];
+    return [Math.round(v).toString(), 'bps'];
+  }
+  const fmtBps = v => { const p = bpsParts(v); return p[1] ? p[0] + ' ' + p[1] : p[0]; };
+  const bpsHtml = (v, cls) => { const p = bpsParts(v); return '<span class="' + (cls || '') + '">' + p[0] + (p[1] ? '<small>' + p[1] + '</small>' : '') + '</span>'; };
+  function shortBps(v) {
+    if (!isNum(v)) return '';
+    const a = Math.abs(v);
+    if (a >= 1e9) return +(v / 1e9).toFixed(1) + 'G';
+    if (a >= 1e6) return +(v / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M';
+    if (a >= 1e3) return +(v / 1e3).toFixed(0) + 'K';
+    return Math.round(v) + '';
+  }
+  function fmtBytes(n) {
+    if (!isNum(n)) return '—';
+    const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+    let i = 0;
+    while (Math.abs(n) >= 1000 && i < u.length - 1) { n /= 1000; i++; }
+    return n.toFixed(n >= 100 || i === 0 ? 0 : n >= 10 ? 1 : 2) + ' ' + u[i];
+  }
+  function fmtDur(sec) {
+    if (!isNum(sec)) return '—';
+    sec = Math.max(0, Math.floor(sec));
+    const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    if (d) return d + ' hari ' + h + ' jam';
+    if (h) return h + ' jam ' + m + ' mnt';
+    if (m) return m + ' mnt ' + s + ' dtk';
+    return s + ' dtk';
+  }
+  const fmtPct = (v, d) => isNum(v) ? v.toFixed(d == null ? 0 : d) + '%' : '—';
+  const fmtMs = v => isNum(v) ? (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + ' ms' : '—';
+  const pad = n => String(n).padStart(2, '0');
+  const DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  function fmtDT(ts, withSec) {
+    const d = new Date(ts * 1000);
+    return DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() + ' ' +
+      pad(d.getHours()) + ':' + pad(d.getMinutes()) + (withSec === false ? '' : ':' + pad(d.getSeconds()));
+  }
+  function fmtShortDT(ts) {
+    const d = new Date(ts * 1000), now = new Date();
+    const same = d.toDateString() === now.toDateString();
+    return (same ? '' : d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ') + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  const nowSec = () => (Date.now() + S.skew) / 1000;
+  function ago(ts) {
+    if (!ts) return '—';
+    const s = Math.max(0, nowSec() - ts);
+    if (s < 60) return Math.floor(s) + ' dtk lalu';
+    if (s < 3600) return Math.floor(s / 60) + ' mnt lalu';
+    if (s < 86400) return Math.floor(s / 3600) + ' jam lalu';
+    return Math.floor(s / 86400) + ' hari lalu';
+  }
+  // Hijau <60%, Kuning 60–85%, Merah >85%
+  const lvl = p => !isNum(p) ? 'lvl-na' : p > 85 ? 'lvl-bad' : p >= 60 ? 'lvl-warn' : 'lvl-ok';
+  const latLvl = ms => isNum(ms) ? lvl(ms / (S.th.latency_thr || 150) * 100) : 'lvl-na';
+  const lossLvl = l => !isNum(l) ? 'lvl-na' : l >= (S.th.loss_thr || 20) ? 'lvl-bad' : l > 0 ? 'lvl-warn' : 'lvl-ok';
+  const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+  // =====================================================================
+  // State
+  // =====================================================================
+  const S = {
+    me: null, routers: [], rid: LS.get('rid', 'overview'),
+    range: LS.get('range', 3600), zoom: null,
+    tab: LS.get('tab', 'traffic'), src: 'wan', style: LS.get('style', 'area'),
+    show95: LS.get('show95', true), showPeak: LS.get('showPeak', false),
+    pingTarget: '', sysView: 'health',
+    live: null, hist: null, extra: null, ping: null, ovw: null,
+    f: Object.assign({ q: '', status: 'all', group: 'all', sort: 'traffic' }, LS.get('filters', {})),
+    incState: LS.get('incState', 'open'), ovIncState: LS.get('ovIncState', 'open'),
+    ifLimit: 150, skew: 0, th: {}, srcKey: '', chartSeq: 0, openAlerts: 0,
+  };
+  S.f.q = '';
+  if (S.style === 'mirror') { S.style = 'bar'; LS.set('style', 'bar'); } // gaya mirror diganti batang
+  const isAdmin = () => S.me && S.me.role === 'admin';
+
+  // =====================================================================
+  // API client
+  // =====================================================================
+  async function api(path, body) {
+    const opt = { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', cache: 'no-store', headers: {} };
+    if (body !== undefined) {
+      opt.headers['Content-Type'] = 'application/json';
+      opt.headers['X-CSRF-Token'] = S.me ? S.me.csrf : '';
+      opt.body = JSON.stringify(body);
+    }
+    let r;
+    try { r = await fetch(path, opt); } catch (e) { throw new Error('Tidak dapat terhubung ke server panel'); }
+    if (r.status === 401) { location.href = '/login'; throw new Error('Sesi berakhir'); }
+    let j = null;
+    try { j = await r.json(); } catch (e) { /* bukan json */ }
+    if (!r.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
+    if (j && j.server_time) S.skew = j.server_time * 1000 - Date.now();
+    return j;
+  }
+
+  // =====================================================================
+  // Toast, confirm, copy
+  // =====================================================================
+  function toast(msg, type, ms) {
+    const el = document.createElement('div');
+    el.className = 'toast ' + (type || 'info');
+    el.setAttribute('role', type === 'err' ? 'alert' : 'status');
+    el.textContent = msg;
+    $('#toasts').appendChild(el);
+    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 220); }, ms || (type === 'err' ? 5500 : 3000));
+  }
+  function confirmDlg(title, msg, yes, extraLabel) {
+    return new Promise(res => {
+      const d = $('#dlgConfirm');
+      $('#cfTitle').textContent = title;
+      $('#cfMsg').textContent = msg;
+      $('#cfYes').textContent = yes || 'Ya';
+      $('#cfExtraWrap').hidden = !extraLabel;
+      $('#cfExtra').checked = false;
+      $('#cfExtraLbl').textContent = extraLabel || '';
+      d.returnValue = '';
+      d.onclose = () => res({ ok: d.returnValue === 'yes', extra: $('#cfExtra').checked });
+      d.showModal();
+    });
+  }
+  async function copyText(t) {
+    let ok = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(t); ok = true; }
+    } catch (e) { ok = false; }
+    if (!ok) {
+      const ta = document.createElement('textarea');
+      ta.value = t; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '-1000px';
+      document.body.appendChild(ta); ta.select();
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      ta.remove();
+    }
+    toast(ok ? 'Disalin: ' + t : 'Gagal menyalin', ok ? 'ok' : 'err', 1800);
+  }
+  const copyBtn = (t, title) => '<button class="copy" type="button" data-copy="' + esc(t) + '" title="' + esc(title || 'Salin') + '" aria-label="Salin">' + ICON.copy + '</button>';
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-copy]');
+    if (b) { e.stopPropagation(); e.preventDefault(); copyText(b.getAttribute('data-copy'));
+      if (!b.dataset.busy) { b.dataset.busy = '1'; const old = b.innerHTML; b.innerHTML = ICON.check; b.classList.add('copied');
+        setTimeout(() => { b.innerHTML = old; b.classList.remove('copied'); delete b.dataset.busy; }, 1000); } }
+    const c = e.target.closest('[data-close]');
+    if (c) { const d = c.closest('dialog'); if (d) d.close(); }
+  });
+
+  // =====================================================================
+  // Chart engine (Canvas): crosshair tooltip, drag-to-zoom, mirror, garis 95th, sumbu kanan
+  // =====================================================================
+  const X_STEPS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800, 1209600, 2592000];
+  function niceStep(x) {
+    if (!(x > 0)) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(x)));
+    const f = x / p;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+  }
+  function fmtTick(t, step) {
+    const d = new Date(t * 1000);
+    if (step >= 86400 || (d.getHours() === 0 && d.getMinutes() === 0 && step >= 3600)) return d.getDate() + ' ' + MONTHS[d.getMonth()];
+    return pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function bsearch(pts, t) {
+    let lo = 0, hi = pts.length - 1;
+    if (hi < 0) return -1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (pts[mid][0] < t) lo = mid + 1; else hi = mid; }
+    if (lo > 0 && Math.abs(pts[lo - 1][0] - t) <= Math.abs(pts[lo][0] - t)) return lo - 1;
+    return lo;
+  }
+
+  class TChart {
+    constructor(wrap, opt) {
+      this.wrap = wrap; this.opt = opt || {};
+      this.cv = $('canvas', wrap); this.tip = $('.tip', wrap); this.selEl = $('.selbox', wrap); this.emptyEl = $('.chart-empty', wrap);
+      this.base = document.createElement('canvas');
+      this.d = null; this.g = null; this.hx = null; this.drag = null; this.raf = 0;
+      if (window.ResizeObserver) new ResizeObserver(() => this.render()).observe(wrap);
+      else window.addEventListener('resize', () => this.render());
+      const cv = this.cv;
+      cv.addEventListener('pointerdown', e => {
+        const x = this.lx(e);
+        if (e.pointerType === 'mouse' && e.button === 0 && this.g) { this.drag = { x0: x, x1: x }; }
+        this.hover(x);
+      });
+      cv.addEventListener('pointermove', e => {
+        const x = this.lx(e);
+        if (this.drag) { this.drag.x1 = x; this.showSel(); }
+        this.hover(x);
+      });
+      window.addEventListener('pointerup', () => this.endDrag());
+      cv.addEventListener('pointerleave', e => { if (!this.drag && e.pointerType === 'mouse') this.hover(null); });
+      cv.addEventListener('pointercancel', () => { this.drag = null; this.selEl.hidden = true; this.hover(null); });
+      cv.addEventListener('dblclick', () => this.opt.onReset && this.opt.onReset());
+      document.addEventListener('pointerdown', e => { if (!wrap.contains(e.target)) this.hover(null); });
+    }
+    lx(e) { const r = this.cv.getBoundingClientRect(); return e.clientX - r.left; }
+    showSel() {
+      const g = this.g; if (!g || !this.drag) return;
+      const a = Math.max(g.L, Math.min(this.drag.x0, this.drag.x1)), b = Math.min(g.L + g.W, Math.max(this.drag.x0, this.drag.x1));
+      this.selEl.hidden = b - a < 3;
+      this.selEl.style.left = a + 'px'; this.selEl.style.width = (b - a) + 'px';
+    }
+    endDrag() {
+      const d = this.drag, g = this.g;
+      this.drag = null; this.selEl.hidden = true;
+      if (!d || !g) return;
+      if (Math.abs(d.x1 - d.x0) > 8) {
+        const a = Math.max(g.L, Math.min(d.x0, d.x1)), b = Math.min(g.L + g.W, Math.max(d.x0, d.x1));
+        const t0 = g.t0 + (a - g.L) / g.kx, t1 = g.t0 + (b - g.L) / g.kx;
+        if (t1 - t0 >= 60 && this.opt.onZoom) this.opt.onZoom(Math.floor(t0), Math.ceil(t1));
+      }
+    }
+    hover(x) {
+      this.hx = x;
+      if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.paint(); });
+    }
+    set(d) { this.d = d; this.render(); }
+    render() {
+      const cv = this.cv, w = cv.clientWidth, h = cv.clientHeight;
+      if (!w || !h) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      for (const c of [cv, this.base]) {
+        if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+      }
+      this.dpr = dpr; this.w = w; this.h = h;
+      const g = this.base.getContext('2d');
+      g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+      const d = this.d;
+      const has = d && d.series.some(s => !s.hidden && s.pts.some(p => p[1] != null));
+      this.emptyEl.hidden = !!has;
+      if (!has) { this.emptyEl.textContent = (d && d.emptyText) || 'Memuat data…'; this.g = null; this.paint(); return; }
+      const C = { grid: cssVar('--grid'), axis: cssVar('--axis'), muted: cssVar('--muted'), surface: cssVar('--surface') };
+      const font = getComputedStyle(document.body).fontFamily;
+      const hasR = d.series.some(s => s.axis === 'right' && !s.hidden && s.pts.length);
+      const narrow = w < 520;
+      const L = narrow ? 44 : 56, R = hasR ? (narrow ? 32 : 42) : 10, T = 10, B = 24;
+      const W = Math.max(10, w - L - R), H = Math.max(10, h - T - B);
+      let pmax = 0, nmax = 0;
+      for (const s of d.series) {
+        if (s.axis === 'right' || s.hidden) continue;
+        for (const p of s.pts) { const v = p[1]; if (v == null) continue; if (s.neg) nmax = Math.max(nmax, v); else pmax = Math.max(pmax, v); }
+      }
+      for (const l of d.lines || []) { if (l.axis === 'right' || !isNum(l.v)) continue; if (l.neg) nmax = Math.max(nmax, l.v); else pmax = Math.max(pmax, l.v); }
+      if (d.mirror) {
+        if (!pmax && !nmax) pmax = nmax = 1;
+        pmax = pmax || nmax * 0.25; nmax = nmax || pmax * 0.25;
+      } else { nmax = 0; if (!pmax) pmax = d.yMin || 1; }
+      let top, bot, step;
+      if (d.yFixed) { top = d.yFixed; bot = 0; step = niceStep(top / 4); }
+      else {
+        step = niceStep((pmax + nmax) * 1.08 / (H < 200 ? 4 : 5));
+        top = Math.ceil(pmax * 1.04 / step) * step; bot = d.mirror ? Math.ceil(nmax * 1.04 / step) * step : 0;
+        if (top <= 0) top = step;
+      }
+      const ky = H / (top + bot), y0 = T + top * ky;
+      const Y = v => y0 - v * ky;
+      const t0 = d.t0, t1 = d.t1, kx = W / Math.max(1, t1 - t0);
+      const X = t => L + (t - t0) * kx;
+      g.font = '11px ' + font; g.lineWidth = 1;
+      g.textAlign = 'right'; g.textBaseline = 'middle';
+      for (let v = -bot; v <= top + step * 1e-6; v += step) {
+        const yy = Math.round(Y(v)) + 0.5;
+        g.strokeStyle = (Math.abs(v) < step * 1e-6 && d.mirror) ? C.axis : C.grid;
+        g.beginPath(); g.moveTo(L, yy); g.lineTo(L + W, yy); g.stroke();
+        g.fillStyle = C.muted; g.fillText(d.yfmt(Math.abs(v)), L - 6, yy);
+      }
+      const xstep = X_STEPS.find(s => (t1 - t0) / s <= W / (narrow ? 70 : 90)) || 2592000;
+      const off = -new Date().getTimezoneOffset() * 60;
+      g.textAlign = 'center'; g.textBaseline = 'top';
+      for (let tt = Math.ceil((t0 + off) / xstep) * xstep - off; tt <= t1; tt += xstep) {
+        const xx = Math.round(X(tt)) + 0.5;
+        g.strokeStyle = C.grid; g.beginPath(); g.moveTo(xx, T); g.lineTo(xx, T + H); g.stroke();
+        g.fillStyle = C.muted; g.fillText(fmtTick(tt, xstep), xx, T + H + 6);
+      }
+      let RY = null;
+      if (hasR) {
+        let rmax = d.rFixed || 0;
+        if (!rmax) {
+          for (const s of d.series) if (s.axis === 'right' && !s.hidden) for (const p of s.pts) if (p[1] != null) rmax = Math.max(rmax, p[1]);
+          const rs = niceStep(rmax * 1.1 / 4 || 1); rmax = Math.ceil(rmax * 1.1 / rs) * rs || 1;
+        }
+        RY = v => T + H - v * (H / rmax);
+        g.textAlign = 'left'; g.textBaseline = 'middle';
+        for (let i = 0; i <= 4; i++) { const v = rmax * i / 4; g.fillStyle = C.muted; g.fillText((d.rfmt || String)(v), L + W + 6, RY(v)); }
+      }
+      g.strokeStyle = C.axis; g.beginPath(); g.moveTo(L, T + H + 0.5); g.lineTo(L + W, T + H + 0.5); g.stroke();
+      g.save(); g.beginPath(); g.rect(L, T - 2, W, H + 4); g.clip();
+      const gap = (d.step || 60) * 2.6;
+      for (const s of d.series) {
+        if (s.hidden || !s.pts.length) continue;
+        const sign = s.neg ? -1 : 1;
+        const yf = s.axis === 'right' ? (v => RY(v)) : (v => Y(sign * v));
+        const baseY = s.axis === 'right' ? RY(0) : Y(0);
+        if (s.type === 'bar') {
+          const slot = Math.max(1.5, (d.step || 60) * kx * 0.8);
+          const bw = Math.max(1, slot * (s.barW || 1));
+          g.fillStyle = s.color; g.globalAlpha = s.barAlpha != null ? s.barAlpha : 0.5;
+          for (const p of s.pts) { if (!(p[1] > 0)) continue; const yy = yf(p[1]); g.fillRect(X(p[0]) + (s.barDx || 0) * slot - bw / 2, yy, bw, baseY - yy); }
+          g.globalAlpha = 1; continue;
+        }
+        const segs = []; let cur = [], prevT = null;
+        for (const p of s.pts) {
+          if (p[1] == null) { if (cur.length) segs.push(cur); cur = []; prevT = null; continue; }
+          if (prevT != null && p[0] - prevT > gap) { segs.push(cur); cur = []; }
+          cur.push([X(p[0]), yf(p[1])]); prevT = p[0];
+        }
+        if (cur.length) segs.push(cur);
+        for (const sg of segs) {
+          if (s.fill) {
+            g.beginPath(); g.moveTo(sg[0][0], baseY);
+            for (const q of sg) g.lineTo(q[0], q[1]);
+            g.lineTo(sg[sg.length - 1][0], baseY); g.closePath();
+            const gr = g.createLinearGradient(0, s.neg ? T + H : T, 0, baseY);
+            gr.addColorStop(0, s.fillColor || s.color); gr.addColorStop(1, 'rgba(0,0,0,0)');
+            g.fillStyle = gr; g.fill();
+          }
+          g.beginPath();
+          if (sg.length === 1) { g.arc(sg[0][0], sg[0][1], 1.6, 0, Math.PI * 2); g.fillStyle = s.color; g.fill(); continue; }
+          sg.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]));
+          g.strokeStyle = s.color; g.lineWidth = s.width || 1.7; g.lineJoin = 'round'; g.lineCap = 'round';
+          g.setLineDash(s.dash || []); g.globalAlpha = s.alpha || 1; g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+        }
+      }
+      for (const l of d.lines || []) {
+        if (!isNum(l.v)) continue;
+        const yy = Math.round(l.axis === 'right' ? RY(l.v) : Y(l.neg ? -l.v : l.v)) + 0.5;
+        g.strokeStyle = l.color; g.lineWidth = 1.3; g.setLineDash([6, 4]);
+        g.beginPath(); g.moveTo(L, yy); g.lineTo(L + W, yy); g.stroke(); g.setLineDash([]);
+        g.font = '600 11px ' + font; g.textAlign = 'right'; g.textBaseline = l.neg ? 'top' : 'bottom';
+        const tw = g.measureText(l.label).width;
+        g.fillStyle = C.surface; g.globalAlpha = 0.85; g.fillRect(L + W - tw - 8, l.neg ? yy + 2 : yy - 16, tw + 6, 14); g.globalAlpha = 1;
+        g.fillStyle = l.color; g.fillText(l.label, L + W - 5, yy + (l.neg ? 3 : -3));
+      }
+      g.restore();
+      this.g = { L, T, W, H, X, Y, RY, kx, t0, t1 };
+      this.paint();
+    }
+    nearest(px) {
+      const g = this.g, d = this.d;
+      if (!g || px == null || px < g.L - 4 || px > g.L + g.W + 4) return null;
+      const t = g.t0 + (Math.max(g.L, Math.min(g.L + g.W, px)) - g.L) / g.kx;
+      let ref = null;
+      for (const s of d.series) if (!s.hidden && (!ref || s.pts.length > ref.pts.length)) ref = s;
+      if (!ref || !ref.pts.length) return null;
+      const i = bsearch(ref.pts, t);
+      const T0 = ref.pts[i][0];
+      if (Math.abs(T0 - t) > (d.step || 60) * 3) return null;
+      const rows = [];
+      for (const s of d.series) {
+        if (s.hidden || s.noTip) continue;
+        const j = bsearch(s.pts, T0);
+        const p = j >= 0 ? s.pts[j] : null;
+        const v = p && Math.abs(p[0] - T0) <= (d.step || 60) / 2 ? p[1] : null;
+        let y = null;
+        if (v != null) y = s.axis === 'right' ? g.RY(v) : g.Y((s.neg ? -1 : 1) * v);
+        rows.push({ s, v, y });
+      }
+      return { t: T0, rows };
+    }
+    paint() {
+      const cv = this.cv, c = cv.getContext('2d');
+      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height);
+      if (this.base.width) c.drawImage(this.base, 0, 0);
+      const hit = this.g ? this.nearest(this.hx) : null;
+      if (!hit) { this.tip.hidden = true; return; }
+      const g = this.g;
+      c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      const xx = Math.round(g.X(hit.t)) + 0.5;
+      c.strokeStyle = cssVar('--axis'); c.lineWidth = 1; c.setLineDash([3, 3]);
+      c.beginPath(); c.moveTo(xx, g.T); c.lineTo(xx, g.T + g.H); c.stroke(); c.setLineDash([]);
+      const surf = cssVar('--surface');
+      let html = '<div class="t">' + fmtDT(hit.t) + '</div>';
+      for (const r of hit.rows) {
+        if (r.y != null) { c.beginPath(); c.arc(xx, r.y, 3.6, 0, Math.PI * 2); c.fillStyle = surf; c.fill(); c.lineWidth = 2; c.strokeStyle = r.s.color; c.stroke(); }
+        let cmp = '';
+        if (isNum(r.s.p95) && r.s.p95 > 0 && isNum(r.v)) {
+          const pc = r.v / r.s.p95 * 100;
+          cmp = '<span class="cmp">' + (pc >= 100 ? '▲ ' : '') + pc.toFixed(0) + '% p95</span>';
+        }
+        html += '<div class="row"><span class="k"><i style="background:' + r.s.color + '"></i>' + esc(r.s.name) + '</span><span><b>' +
+          (r.v == null ? '—' : esc((r.s.fmt || String)(r.v))) + '</b>' + cmp + '</span></div>';
+      }
+      if (this.d.tipExtra) html += this.d.tipExtra(hit.t) || '';
+      const tip = this.tip;
+      tip.innerHTML = html; tip.hidden = false;
+      const tw = tip.offsetWidth, th = tip.offsetHeight;
+      let left = xx + 14;
+      if (left + tw > this.w - 4) left = xx - 14 - tw;
+      if (left < 2) left = Math.max(2, Math.min(this.w - tw - 2, xx - tw / 2));
+      let top = g.T + 4;
+      const ys = hit.rows.filter(r => r.y != null).map(r => r.y);
+      if (ys.length && this.w >= 520) top = Math.max(g.T, Math.min(g.T + g.H - th, Math.min.apply(null, ys) - th / 2));
+      tip.style.left = left + 'px'; tip.style.top = top + 'px';
+    }
+    toPNG(title, sub) {
+      if (!this.base.width) return;
+      const dpr = this.dpr, head = 44;
+      const c = document.createElement('canvas');
+      c.width = this.base.width + 24 * dpr; c.height = this.base.height + (head + 12) * dpr;
+      const x = c.getContext('2d');
+      x.fillStyle = cssVar('--surface'); x.fillRect(0, 0, c.width, c.height);
+      x.drawImage(this.base, 12 * dpr, head * dpr);
+      x.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const font = getComputedStyle(document.body).fontFamily;
+      x.fillStyle = cssVar('--text'); x.font = '700 14px ' + font; x.fillText(title, 14, 20);
+      x.fillStyle = cssVar('--muted'); x.font = '12px ' + font; x.fillText(sub || '', 14, 37);
+      return c;
+    }
+  }
+
+  // =====================================================================
+  // Sparkline SVG
+  // =====================================================================
+  function spark(a, b, w, h, rel) {
+    w = w || 104; h = h || 26;
+    const n = Math.max(a ? a.length : 0, b ? b.length : 0);
+    if (n < 2) return '<svg class="spark" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '"></svg>';
+    let mx = 1, mn = 0;
+    const all = (a || []).concat(b || []);
+    for (const v of all) if (v > mx) mx = v;
+    if (rel && all.length) {
+      // skala relatif (min–maks) agar tren kecil tetap terlihat di kartu KPI
+      mn = Math.min.apply(null, all);
+      const pad = (mx - mn) * 0.25 || mx * 0.05 || 1;
+      mn = Math.max(0, mn - pad); mx = mx + pad;
+    }
+    const pt = (arr) => arr.map((v, i) => (i * (w - 2) / (n - 1) + 1).toFixed(1) + ',' + (h - 1 - ((v - mn) / (mx - mn)) * (h - 3)).toFixed(1)).join(' ');
+    let out = '<svg class="spark" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">';
+    if (a && a.length > 1) {
+      const p = pt(a);
+      out += '<polygon class="a" points="1,' + (h - 1) + ' ' + p + ' ' + ((a.length - 1) * (w - 2) / (n - 1) + 1).toFixed(1) + ',' + (h - 1) + '"/>';
+      out += '<polyline class="li" points="' + p + '"/>';
+    }
+    if (b && b.length > 1) out += '<polyline class="lo" points="' + pt(b) + '"/>';
+    return out + '</svg>';
+  }
+  function sparkLine(arr, w, h, cls) {
+    w = w || 120; h = h || 22;
+    const v = (arr || []).map(x => isNum(x) ? x : null);
+    const ok = v.filter(x => x != null);
+    if (ok.length < 2) return '';
+    const mx = Math.max.apply(null, ok) || 1, n = v.length;
+    let d = '', pen = false;
+    v.forEach((x, i) => {
+      if (x == null) { pen = false; return; }
+      const X = (i * (w - 2) / (n - 1) + 1).toFixed(1), Y = (h - 1 - x / mx * (h - 3)).toFixed(1);
+      d += (pen ? 'L' : 'M') + X + ' ' + Y; pen = true;
+    });
+    return '<svg class="spark ' + (cls || '') + '" width="100%" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none"><path d="' + d +
+      '" fill="none" stroke="var(--primary)" stroke-width="1.4" vector-effect="non-scaling-stroke"/></svg>';
+  }
+
+  // =====================================================================
+  // Scheduler (job polling)
+  // =====================================================================
+  const jobs = {};
+  function job(name, ms, fn) { jobs[name] = { ms, fn, next: 0, busy: false }; }
+  function clearJobs() { for (const k of Object.keys(jobs)) if (k !== 'clock') delete jobs[k]; }
+  function kick(name) { if (jobs[name]) { jobs[name].next = 0; tick(); } }
+  async function tick() {
+    const now = Date.now();
+    for (const k of Object.keys(jobs)) {
+      const j = jobs[k];
+      if (!j || j.busy || now < j.next) continue;
+      j.busy = true;
+      try { await j.fn(); } catch (e) { if (k !== 'clock') console.warn(k, e); }
+      finally {
+        j.busy = false;
+        const ms = typeof j.ms === 'function' ? j.ms() : j.ms;
+        j.next = Date.now() + (document.hidden ? Math.max(ms, 30000) : ms);
+      }
+    }
+  }
+  setInterval(tick, 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) for (const k in jobs) jobs[k].next = 0; });
+
+  // =====================================================================
+  // Navigasi & topbar
+  // =====================================================================
+  function rangeQS() {
+    return S.zoom ? 'start=' + S.zoom[0] + '&end=' + S.zoom[1] : 'range=' + S.range;
+  }
+  function rangeText() {
+    if (S.zoom) return fmtShortDT(S.zoom[0]) + ' – ' + fmtShortDT(S.zoom[1]);
+    return RANGE_LABEL[S.range] || Math.round(S.range / 3600) + ' jam';
+  }
+  function fillRouterSel() {
+    const sel = $('#routerSel');
+    const opts = ['<option value="overview">◎ All Routers Overview</option>'];
+    for (const r of S.routers) opts.push('<option value="' + esc(r.id) + '">' + esc(r.name) + (r.site ? ' · ' + esc(r.site) : '') + (r.enabled ? '' : ' (nonaktif)') + '</option>');
+    sel.innerHTML = opts.join('');
+    sel.value = S.routers.some(r => r.id === S.rid) ? S.rid : 'overview';
+  }
+  async function loadRouters() {
+    S.routers = await api('/api/routers');
+    fillRouterSel();
+  }
+  function go(rid, push) {
+    if (rid !== 'overview' && !S.routers.some(r => r.id === rid)) rid = 'overview';
+    const changed = rid !== S.rid;
+    S.rid = rid; LS.set('rid', rid);
+    if (changed) { S.zoom = null; S.src = 'wan'; S.live = null; S.hist = null; S.srcKey = ''; S.pingTarget = ''; S.ifLimit = 150; }
+    $('#routerSel').value = rid;
+    const h = rid === 'overview' ? '#/overview' : '#/r/' + rid;
+    if (push !== false && location.hash !== h) history.replaceState(null, '', h);
+    clearJobs();
+    window.scrollTo({ top: 0 });
+    if (rid === 'overview') showOverview(); else showRouter();
+  }
+  $('#routerSel').addEventListener('change', e => go(e.target.value));
+  $('#brandLink').addEventListener('click', e => { e.preventDefault(); go('overview'); });
+  window.addEventListener('hashchange', () => {
+    const m = location.hash.match(/^#\/r\/([\w-]+)/);
+    go(m ? m[1] : 'overview', false);
+  });
+  $$('#ranges button').forEach(b => b.addEventListener('click', () => {
+    S.range = +b.dataset.r; S.zoom = null; LS.set('range', S.range); markRange();
+    if (S.rid !== 'overview') { kick('chart'); }
+  }));
+  function markRange() { $$('#ranges button').forEach(b => b.classList.toggle('on', !S.zoom && +b.dataset.r === S.range)); $('#btnZoomReset').hidden = !S.zoom; }
+  $('#btnTheme').addEventListener('click', () => {
+    const t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', t);
+    try { localStorage.setItem('noc.theme', t); } catch (e) { /* abaikan */ }
+    $('meta[name=theme-color]').setAttribute('content', t === 'dark' ? '#0E1626' : '#2563EB');
+    if (chart) chart.render();
+    if (S.rid !== 'overview') renderUsage();
+  });
+  $('#btnSettings').addEventListener('click', () => openSettings());
+  $('#btnAlerts').addEventListener('click', () => {
+    S.ovIncState = 'open'; LS.set('ovIncState', 'open');
+    if (S.rid !== 'overview') go('overview');
+    setTimeout(() => { const el = $('#ovIncList'); if (el) el.closest('.panel').scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 600);
+  });
+  $('#pwBannerLink').addEventListener('click', e => { e.preventDefault(); openSettings('account'); });
+
+  function setLive(state, text) {
+    const dot = $('#liveDot');
+    dot.className = 'pulse ' + (state || '');
+    $('#liveTxt').textContent = text;
+  }
+  function updateLiveBadge() {
+    if (S.rid === 'overview') {
+      const o = S.ovw;
+      if (!o) return setLive('', 'Memuat…');
+      const t = o.totals, all = t.online + t.offline;
+      setLive(t.offline ? (t.online ? 'warn' : 'bad') : 'ok', t.online + '/' + all + ' router online');
+      return;
+    }
+    const st = S.live;
+    if (!st) return setLive('', 'Memuat…');
+    if (st.ok) setLive('ok', 'Live · ' + st.poll_ms + ' ms · ' + ago(st.last_poll));
+    else if (st.pending && !st.last_ok) setLive('warn', 'Menunggu polling…');
+    else setLive('bad', 'Offline · ' + (st.last_ok ? 'terakhir ' + ago(st.last_ok) : 'belum pernah terhubung'));
+  }
+  function setAlertBadge(n) {
+    S.openAlerts = n;
+    const b = $('#alertBadge');
+    b.hidden = !n; b.textContent = n > 99 ? '99+' : n;
+  }
+  job('clock', 1000, async () => updateLiveBadge());
+
+  // =====================================================================
+  // ROUTER VIEW
+  // =====================================================================
+  let chart = null;
+  function ensureChart() {
+    if (chart) return;
+    chart = new TChart($('#chartWrap'), {
+      onZoom: (a, b) => { S.zoom = [a, b]; markRange(); kick('chart'); },
+      onReset: () => { if (S.zoom) { S.zoom = null; markRange(); kick('chart'); } },
+    });
+  }
+  $('#btnZoomReset').addEventListener('click', () => { S.zoom = null; markRange(); kick('chart'); });
+
+  function showRouter() {
+    $('#viewOverview').hidden = true; $('#viewRouter').hidden = false;
+    ensureChart();
+    markRange(); markChartCtl();
+    renderSkeleton();
+    job('live', () => Math.max(2000, ((S.live && S.live.interval) || (S.me && S.me.poll_interval) || 5) * 1000), loadLive);
+    job('chart', () => {
+      if (S.zoom) return 3600000;
+      return S.range <= 3600 ? Math.max(5000, ((S.live && S.live.interval) || 5) * 1000) : S.range <= 86400 ? 30000 : 120000;
+    }, loadChart);
+    job('inc', 15000, loadIncidents);
+    job('ping', () => Math.max(5000, ((S.me && S.me.ping_interval) || 10) * 1000), loadPing);
+    job('usage', 60000, loadUsage);
+    tick();
+  }
+
+  function renderSkeleton() {
+    const r = S.routers.find(x => x.id === S.rid);
+    $('#rName').innerHTML = r ? esc(r.name) : '<span class="skel skel-line" style="width:180px"></span>';
+    $('#rMeta').innerHTML = r ? hostMeta(r.host, r.site) : '';
+    $('#rSide').innerHTML = '';
+    $('#errBanner').hidden = true;
+    $('#kpis').innerHTML = Array.from({ length: 4 }, () => '<div class="kpi"><span class="skel skel-line" style="width:50%"></span><span class="skel skel-v"></span><span class="skel skel-line" style="width:70%"></span></div>').join('');
+    $('#stats').innerHTML = Array.from({ length: 6 }, () => '<div class="stat"><span class="skel skel-line" style="width:55%"></span><span class="skel skel-v" style="width:60%"></span></div>').join('');
+    $('#ifRows').innerHTML = Array.from({ length: 6 }, () => '<tr><td colspan="11"><span class="skel skel-line"></span></td></tr>').join('');
+    $('#incList').innerHTML = '<span class="skel skel-line"></span>';
+    $('#pingList').innerHTML = '<span class="skel skel-line"></span>';
+    $('#usageBody').innerHTML = '<span class="skel skel-line"></span>';
+    if (chart) chart.set(null);
+  }
+  const hostMeta = (host, site) => (site ? '<span>' + esc(site) + '</span><span class="sep">•</span>' : '') +
+    '<span class="mono">' + esc(host) + '</span>' + copyBtn(host, 'Salin IP router');
+
+  const metaOverlay = {}; // idx -> {t, b}: meta hasil simpan dialog, diterapkan ulang ke data live sampai server mengonfirmasi
+  function applyMetaOverlay(st) {
+    for (const f of (st.interfaces || [])) {
+      const o = metaOverlay[f.idx];
+      if (!o) continue;
+      if (Date.now() - o.t > 20000) { delete metaOverlay[f.idx]; continue; }
+      Object.assign(f, { alias: o.b.alias, group_set: o.b.group, critical: o.b.critical, favorite: o.b.favorite, hidden: o.b.hidden, quota_gb: o.b.quota_gb });
+      if (o.b.group) f.group = o.b.group;
+    }
+  }
+  async function loadLive() {
+    const rid = S.rid;
+    const st = await api('/api/live?rid=' + enc(rid));
+    if (rid !== S.rid) return;
+    const first = !S.live;
+    applyMetaOverlay(st);
+    S.live = st;
+    renderHeader(st);
+    renderKpis();
+    renderIfaces();
+    buildSrcSel();
+    updateLiveBadge();
+    if (first) kick('chart');
+  }
+
+  function renderHeader(st) {
+    const s = st.sys || {};
+    $('#rName').innerHTML = esc(st.name) + ' <span class="tag ' + (st.ok ? '' : 'crit') + '">' + (st.ok ? 'ONLINE' : (st.pending && !st.last_ok ? 'MENUNGGU' : 'OFFLINE')) + '</span>';
+    const parts = [hostMeta(st.host, st.site)];
+    if (s.board) parts.push('<span class="sep">•</span><span>' + esc(s.board) + '</span>');
+    if (s.version) parts.push('<span class="sep">•</span><span>RouterOS ' + esc(s.version) + '</span>');
+    if (s.name && s.name !== st.name) parts.push('<span class="sep">•</span><span>identity: ' + esc(s.name) + '</span>');
+    $('#rMeta').innerHTML = parts.join('');
+    const eb = $('#errBanner');
+    if (!st.ok && st.error) { eb.hidden = false; eb.textContent = st.error + (st.last_ok ? ' · data terakhir ' + ago(st.last_ok) : ''); } else eb.hidden = true;
+    $('#rSide').innerHTML = isAdmin() ? '<button class="btn sm" id="btnEditRouter">Edit router</button>' : '';
+    const be = $('#btnEditRouter');
+    if (be) be.onclick = () => openSettings('routers', S.rid);
+  }
+
+  function kpi(label, value, sub, cls, extra) {
+    return '<div class="kpi ' + (cls || '') + '"><div class="l">' + label + '</div><div class="v">' + value + '</div>' + (extra || '') + '<div class="s">' + (sub || '&nbsp;') + '</div></div>';
+  }
+  function gaugeKpi(label, pct, sub) {
+    return kpi(label, '<span class="' + lvl(pct) + '">' + fmtPct(pct) + '</span>', sub, '',
+      '<div class="gauge"><i class="' + lvl(pct) + '" style="width:' + (isNum(pct) ? Math.min(100, pct) : 0) + '%"></i></div>');
+  }
+  function srcName() {
+    if (S.src === 'wan') return 'WAN';
+    const f = S.live && (S.live.interfaces || []).find(x => x.idx === S.src);
+    return f ? (f.alias || f.name) : 'if' + S.src;
+  }
+  function wanLabel() {
+    const st = S.live; if (!st || !st.wan) return 'WAN';
+    const ifs = (st.wan.ifs || []).map(i => (st.interfaces || []).find(f => f.idx === i)).filter(Boolean);
+    if (!ifs.length) return 'WAN belum diatur';
+    return (ifs.length === 1 ? (ifs[0].alias || ifs[0].name) : ifs.length + ' WAN') + (st.wan.auto ? ' (auto)' : '');
+  }
+  // jumlah sparkline interface WAN → tren mini di kartu Download/Upload
+  function wanSpark() {
+    const st = S.live; if (!st || !st.wan) return [[], []];
+    const ifs = (st.wan.ifs || []).map(i => (st.interfaces || []).find(f => f.idx === i)).filter(f => f && f.spark_in);
+    if (!ifs.length) return [[], []];
+    const n = Math.max.apply(null, ifs.map(f => f.spark_in.length));
+    const sum = key => Array.from({ length: n }, (_, i) => ifs.reduce((a, f) => a + (f[key][i - (n - f[key].length)] || 0), 0));
+    return [sum('spark_in'), sum('spark_out')];
+  }
+  function stat(label, value, sub, pct) {
+    return '<div class="stat"><div class="l">' + label + '</div><div class="v">' + value + '</div>' +
+      (pct !== undefined ? '<div class="gauge"><i class="' + lvl(pct) + '" style="width:' + (isNum(pct) ? Math.min(100, pct) : 0) + '%"></i></div>' : '') +
+      '<div class="s">' + (sub || '&nbsp;') + '</div></div>';
+  }
+  function renderKpis() {
+    const st = S.live; if (!st) return;
+    const s = st.sys || {}, w = st.wan || {}, h = S.hist && S.hist.stats ? S.hist.stats : {};
+    const wl = esc(wanLabel());
+    const uIn = w.speed && isNum(w.rin) ? w.rin / (w.speed * 1e6) * 100 : null;
+    const uOut = w.speed && isNum(w.rout) ? w.rout / (w.speed * 1e6) * 100 : null;
+    const sp = wanSpark();
+    const rl = esc(rangeText()) + (S.src !== 'wan' ? ' · ' + esc(srcName()) : '');
+    // Baris 1 — 4 kartu utama (seimbang di semua ukuran layar: 4 / 2 kolom)
+    $('#kpis').innerHTML = [
+      kpi('<i class="kdot rx"></i>Download', bpsHtml(w.rin, 'rx'),
+        (w.speed ? '<b class="' + lvl(uIn) + '">' + fmtPct(uIn) + '</b> · ' : '') + wl, 'k-rx', '<div class="kspark">' + spark(sp[0], null, 160, 30, true) + '</div>'),
+      kpi('<i class="kdot tx"></i>Upload', bpsHtml(w.rout, 'tx'),
+        (w.speed ? '<b class="' + lvl(uOut) + '">' + fmtPct(uOut) + '</b> · ' : '') + wl, 'k-tx', '<div class="kspark tx">' + spark(null, sp[1], 160, 30, true) + '</div>'),
+      kpi('Peak', '<span class="rx">' + esc(shortBps(h.peak_in) || '—') + '</span><small>/</small><span class="tx">' + esc(shortBps(h.peak_out) || '—') + '</span>',
+        rl + ' · RX / TX'),
+      kpi('95th percentile', bpsHtml(h.p95), 'RX ' + esc(shortBps(h.p95_in) || '—') + ' · TX ' + esc(shortBps(h.p95_out) || '—') + ' · ' + rl),
+    ].join('');
+    // Baris 2 — 6 metrik ringkas dalam satu strip (6 / 3 / 2 kolom)
+    const mp = s.mem_total ? s.mem_used / s.mem_total * 100 : null;
+    const dp = s.disk_total ? s.disk_used / s.disk_total * 100 : null;
+    const p = st.ping;
+    const tempTxt = isNum(s.temp) ? s.temp.toFixed(0) + '°C' : '';
+    $('#stats').innerHTML = [
+      stat('CPU', '<span class="' + lvl(s.cpu) + '">' + fmtPct(s.cpu) + '</span>', [s.cores ? s.cores + ' core' : '', tempTxt].filter(Boolean).join(' · ') || '—', s.cpu),
+      stat('Memori', '<span class="' + lvl(mp) + '">' + fmtPct(mp) + '</span>', s.mem_total ? fmtBytes(s.mem_used) + ' / ' + fmtBytes(s.mem_total) : '—', mp),
+      stat('Storage', '<span class="' + lvl(dp) + '">' + fmtPct(dp) + '</span>', s.disk_total ? fmtBytes(s.disk_used) + ' / ' + fmtBytes(s.disk_total) : '—', dp),
+      stat('Latency', p ? '<span class="' + latLvl(p.rtt) + '">' + fmtMs(p.rtt) + '</span>' : '—',
+        p ? '<span class="' + lossLvl(p.loss) + '">loss ' + fmtPct(p.loss) + '</span> · jitter ' + fmtMs(p.jitter) : 'ping nonaktif'),
+      stat('PPPoE · Hotspot', (isNum(s.pppoe) ? s.pppoe : '—') + '<small> / </small>' + (isNum(s.hotspot) ? s.hotspot : '—'),
+        'sesi aktif' + (isNum(s.ppp) && s.ppp !== s.pppoe ? ' · PPP ' + s.ppp : '')),
+      stat('Uptime', isNum(s.uptime) ? fmtDur(s.uptime) : '—', [isNum(s.volt) ? s.volt.toFixed(1) + ' V' : '', st.ok ? 'poll ' + st.poll_ms + ' ms' : 'offline'].filter(Boolean).join(' · ')),
+    ].join('');
+  }
+
+  // ---------- grafik ----------
+  function markChartCtl() {
+    $$('#chartTabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
+    $$('#styleSeg button').forEach(b => b.classList.toggle('on', b.dataset.s === S.style));
+    $('#styleSeg').hidden = S.tab !== 'traffic';
+    $('#tg95').classList.toggle('on', S.show95); $('#tgPeak').classList.toggle('on', S.showPeak);
+    $('#tg95').hidden = S.tab === 'system';
+    $('#tgPeak').hidden = S.tab !== 'traffic';
+  }
+  $$('#chartTabs button').forEach(b => b.addEventListener('click', () => { S.tab = b.dataset.tab; LS.set('tab', S.tab); S.srcKey = ''; markChartCtl(); buildSrcSel(); kick('chart'); }));
+  $$('#styleSeg button').forEach(b => b.addEventListener('click', () => { S.style = b.dataset.s; LS.set('style', S.style); markChartCtl(); drawChart(); }));
+  $('#tg95').addEventListener('click', () => { S.show95 = !S.show95; LS.set('show95', S.show95); markChartCtl(); drawChart(); });
+  $('#tgPeak').addEventListener('click', () => { S.showPeak = !S.showPeak; LS.set('showPeak', S.showPeak); markChartCtl(); drawChart(); });
+  $('#srcSel').addEventListener('change', e => {
+    const v = e.target.value;
+    if (S.tab === 'traffic') { S.src = v; kick('usage'); renderIfaces(); }
+    else if (S.tab === 'latency') S.pingTarget = v;
+    else S.sysView = v;
+    kick('chart');
+  });
+
+  function buildSrcSel() {
+    const sel = $('#srcSel');
+    let opts, val;
+    if (S.tab === 'traffic') {
+      const ifs = (S.live && S.live.interfaces || []).filter(f => !f.dynamic || f.idx === S.src);
+      ifs.sort((a, b) => (b.favorite - a.favorite) || (b.wan - a.wan) || a.name.localeCompare(b.name, 'id', { numeric: true }));
+      opts = [['wan', 'WAN · total (' + wanLabel() + ')']].concat(ifs.map(f => [f.idx, (f.favorite ? '★ ' : '') + (f.alias ? f.alias + ' (' + f.name + ')' : f.name)]));
+      val = S.src;
+    } else if (S.tab === 'latency') {
+      const t = (S.ping && S.ping.targets) || [];
+      opts = t.map(x => [x.key, (x.key.startsWith('r:') ? 'Router · ' : 'Upstream · ') + x.name + ' (' + x.host + ')']);
+      if (!opts.length) opts = [['r:' + S.rid, 'Router ini']];
+      if (!S.pingTarget || !opts.some(o => o[0] === S.pingTarget)) S.pingTarget = opts[0][0];
+      val = S.pingTarget;
+    } else {
+      opts = [['health', 'CPU · Memori · Suhu'], ['sessions', 'Sesi PPPoE & Hotspot'], ['avail', 'Ketersediaan & waktu polling']];
+      val = S.sysView;
+    }
+    const key = S.tab + '|' + opts.map(o => o[0] + o[1]).join('|');
+    if (key !== S.srcKey) {
+      sel.innerHTML = opts.map(o => '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>').join('');
+      S.srcKey = key;
+    }
+    if (!opts.some(o => o[0] === val)) { val = opts[0][0]; if (S.tab === 'traffic') S.src = val; }
+    sel.value = val;
+  }
+
+  async function loadChart() {
+    if (S.rid === 'overview') return;
+    const rid = S.rid, seq = ++S.chartSeq, q = rangeQS();
+    const tasks = [api('/api/history?rid=' + enc(rid) + '&ifs=' + enc(S.src) + '&' + q)];
+    if (S.tab === 'latency') { if (!S.ping) await loadPing(); buildSrcSel(); tasks.push(api('/api/pinghist?target=' + enc(S.pingTarget) + '&' + q)); }
+    if (S.tab === 'system') tasks.push(api('/api/syshist?rid=' + enc(rid) + '&' + q));
+    const res = await Promise.all(tasks);
+    if (seq !== S.chartSeq || rid !== S.rid) return;
+    S.hist = res[0]; S.extra = res[1] || null;
+    renderKpis();
+    drawChart();
+  }
+
+  // legenda minimalis: deretan statistik sejajar, dipisah garis tipis
+  function legend(items) {
+    $('#chartLegend').className = 'chart-legend';
+    $('#chartLegend').innerHTML = items.map(i => '<div class="lg"><div class="k"><i style="background:' + i.c + '"></i>' + esc(i.k) + '</div><div class="v">' + i.v + '</div></div>').join('');
+  }
+  // legenda trafik: tabel 2 baris (RX/TX) × 4 kolom (Avg, Peak, 95th, Volume)
+  function legendTraffic(st, rx, tx) {
+    const row = (name, c, a, p, q, v) => '<div class="lt-n"><i style="background:' + c + '"></i>' + name + '</div><div>' + a + '</div><div>' + p + '</div><div>' + q + '</div><div>' + v + '</div>';
+    $('#chartLegend').className = 'chart-legend lt';
+    $('#chartLegend').innerHTML = '<div class="lt-h"></div><div class="lt-h">Rata-rata</div><div class="lt-h">Peak</div><div class="lt-h">95th</div><div class="lt-h">Volume</div>' +
+      row('Download', rx, fmtBps(st.avg_in), fmtBps(st.peak_in), fmtBps(st.p95_in), fmtBytes(st.bytes_in)) +
+      row('Upload', tx, fmtBps(st.avg_out), fmtBps(st.peak_out), fmtBps(st.p95_out), fmtBytes(st.bytes_out));
+  }
+  function drawChart() {
+    if (!chart) return;
+    const rx = cssVar('--rx'), tx = cssVar('--tx'), p95c = cssVar('--p95'), bad = cssVar('--bad'), prim = cssVar('--primary');
+    if (S.tab === 'traffic') {
+      const h = S.hist; if (!h) return chart.set(null);
+      const st = h.stats || {}, pts = h.points || [];
+      const bar = S.style === 'bar', area = S.style === 'area';
+      const series = [
+        Object.assign({ name: 'Download (RX)', color: rx, fillColor: cssVar('--rx-fill'), fill: area, pts: pts.map(p => [p[0], p[1]]), fmt: fmtBps, p95: st.p95_in }, bar ? { type: 'bar', barDx: -0.25, barW: 0.5, barAlpha: 0.9 } : {}),
+        Object.assign({ name: 'Upload (TX)', color: tx, fillColor: cssVar('--tx-fill'), fill: area, pts: pts.map(p => [p[0], p[2]]), fmt: fmtBps, p95: st.p95_out }, bar ? { type: 'bar', barDx: 0.25, barW: 0.5, barAlpha: 0.9 } : {}),
+      ];
+      if (S.showPeak) {
+        series.push({ name: 'Peak RX', color: rx, dash: [2, 3], width: 1.1, alpha: 0.85, pts: pts.map(p => [p[0], p[3]]), fmt: fmtBps });
+        series.push({ name: 'Peak TX', color: tx, dash: [2, 3], width: 1.1, alpha: 0.85, pts: pts.map(p => [p[0], p[4]]), fmt: fmtBps });
+      }
+      const lines = [];
+      if (S.show95) {
+        if (isNum(st.p95_in)) lines.push({ v: st.p95_in, color: p95c, label: '95th RX ' + fmtBps(st.p95_in) });
+        if (isNum(st.p95_out)) lines.push({ v: st.p95_out, color: p95c, label: '95th TX ' + fmtBps(st.p95_out) });
+      }
+      const empty = !S.live || S.live.ok || pts.length ? (h.ifs && h.ifs.length ? 'Riwayat belum terkumpul untuk rentang ini — tunggu beberapa polling…' : 'Interface WAN belum ditandai. Klik ✎ pada interface WAN di tabel lalu centang “Interface WAN”, atau pilih interface lain di atas.') : 'Router offline — belum ada data.';
+      chart.set({ t0: h.start, t1: h.end, step: h.step, series, yfmt: shortBps, lines, emptyText: empty });
+      $('#chartTitle').textContent = 'Trafik · ' + (S.src === 'wan' ? 'WAN total (' + wanLabel() + ')' : srcName());
+      $('#chartSub').textContent = rangeText() + ' · resolusi ' + fmtStep(h.step) + (bar ? ' · mode batang' : '') + ' · drag untuk zoom';
+      legendTraffic(st, rx, tx);
+    } else if (S.tab === 'latency') {
+      const h = S.extra; if (!h) return chart.set(null);
+      const pts = h.points || [], st = h.stats || {};
+      const thr = S.th.latency_thr || 150;
+      const series = [
+        { name: 'RTT rata-rata', color: prim, fillColor: cssVar('--primary-100'), fill: true, pts: pts.map(p => [p[0], p[1]]), fmt: fmtMs, p95: st.rtt_p95 },
+        { name: 'RTT maks', color: cssVar('--peak'), dash: [3, 3], width: 1.1, pts: pts.map(p => [p[0], p[2]]), fmt: fmtMs },
+        { name: 'Jitter', color: '#8B5CF6', width: 1.3, pts: pts.map(p => [p[0], p[3]]), fmt: fmtMs },
+        { name: 'Packet loss', color: bad, type: 'bar', axis: 'right', pts: pts.map(p => [p[0], p[4]]), fmt: v => fmtPct(v, 1) },
+      ];
+      const lines = [{ v: thr, color: bad, label: 'Ambang ' + thr + ' ms' }];
+      if (S.show95 && isNum(st.rtt_p95)) lines.push({ v: st.rtt_p95, color: p95c, label: '95th ' + fmtMs(st.rtt_p95) });
+      chart.set({ t0: h.start, t1: h.end, step: h.step, series, yfmt: v => Math.round(v) + '', rfmt: v => Math.round(v) + '%', rFixed: 100, lines, emptyText: 'Belum ada data ping untuk rentang ini.' });
+      const tg = (S.ping && S.ping.targets || []).find(x => x.key === S.pingTarget);
+      $('#chartTitle').textContent = 'Latensi & Packet Loss · ' + (tg ? tg.name + ' (' + tg.host + ')' : S.pingTarget);
+      $('#chartSub').textContent = rangeText() + ' · resolusi ' + fmtStep(h.step) + ' · sumbu kanan = loss %';
+      legend([
+        { k: 'RTT avg', c: prim, v: fmtMs(st.rtt_avg) }, { k: 'RTT 95th', c: p95c, v: fmtMs(st.rtt_p95) },
+        { k: 'Loss avg', c: bad, v: fmtPct(st.loss_avg, 2) }, { k: 'Ambang', c: bad, v: thr + ' ms' },
+      ]);
+    } else {
+      const h = S.extra; if (!h) return chart.set(null);
+      const pts = h.points || [];
+      const col = i => pts.map(p => [p[0], p[i]]);
+      let series, opt;
+      if (S.sysView === 'sessions') {
+        series = [
+          { name: 'PPPoE aktif', color: prim, fill: true, fillColor: cssVar('--primary-100'), pts: col(5), fmt: v => Math.round(v) + ' sesi' },
+          { name: 'Hotspot aktif', color: rx, width: 1.6, pts: col(6), fmt: v => Math.round(v) + ' user' },
+        ];
+        opt = { yfmt: v => Math.round(v) + '', yMin: 5 };
+      } else if (S.sysView === 'avail') {
+        series = [
+          { name: 'Ketersediaan', color: cssVar('--ok'), fill: true, fillColor: cssVar('--ok-bg'), pts: col(7), fmt: v => fmtPct(v, 1) },
+        ];
+        opt = { yfmt: v => Math.round(v) + '%', yFixed: 100 };
+      } else {
+        series = [
+          { name: 'CPU', color: prim, fill: true, fillColor: cssVar('--primary-100'), pts: col(1), fmt: v => fmtPct(v, 1) },
+          { name: 'CPU maks', color: prim, dash: [2, 3], width: 1, alpha: 0.7, pts: col(2), fmt: v => fmtPct(v, 0) },
+          { name: 'Memori', color: '#8B5CF6', width: 1.7, pts: col(3), fmt: v => fmtPct(v, 1) },
+          { name: 'Storage', color: cssVar('--peak'), width: 1.2, dash: [5, 3], pts: col(9), fmt: v => fmtPct(v, 1) },
+          { name: 'Suhu', color: '#F97316', width: 1.5, axis: 'right', pts: col(4), fmt: v => v.toFixed(1) + '°C' },
+        ];
+        opt = { yfmt: v => Math.round(v) + '%', yFixed: 100, rfmt: v => Math.round(v) + '°' };
+      }
+      const lines = S.sysView === 'health' ? [{ v: S.th.cpu_thr || 85, color: bad, label: 'Ambang CPU/RAM ' + (S.th.cpu_thr || 85) + '%' }] : [];
+      chart.set(Object.assign({ t0: h.start, t1: h.end, step: h.step, series, lines, emptyText: 'Belum ada data sistem untuk rentang ini.' }, opt));
+      $('#chartTitle').textContent = 'Sistem · ' + ({ health: 'CPU, Memori, Storage & Suhu', sessions: 'Sesi PPPoE & Hotspot', avail: 'Ketersediaan SNMP' })[S.sysView];
+      $('#chartSub').textContent = rangeText() + ' · resolusi ' + fmtStep(h.step);
+      const st = h.stats || {};
+      legend([
+        { k: 'Ketersediaan', c: cssVar('--ok'), v: fmtPct(st.avail, 2) }, { k: 'CPU avg', c: prim, v: fmtPct(st.cpu_avg, 1) },
+        { k: 'CPU peak', c: prim, v: fmtPct(st.cpu_peak, 0) },
+      ]);
+    }
+  }
+  const fmtStep = s => s >= 86400 ? s / 86400 + ' hari' : s >= 3600 ? s / 3600 + ' jam' : s >= 60 ? s / 60 + ' mnt' : s + ' dtk';
+
+  function download(name, blob) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  const fileStamp = () => { const d = new Date(); return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()); };
+  const slug = s => String(s || '').replace(/[^\w.-]+/g, '_').slice(0, 40);
+  $('#btnCsv').addEventListener('click', () => {
+    const iso = t => { const d = new Date(t * 1000); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); };
+    let rows, head;
+    if (S.tab === 'traffic') {
+      if (!S.hist) return;
+      head = ['waktu', 'unix', 'rx_avg_bps', 'tx_avg_bps', 'rx_peak_bps', 'tx_peak_bps'];
+      rows = S.hist.points.map(p => [iso(p[0]), p[0], p[1], p[2], p[3], p[4]]);
+    } else if (S.tab === 'latency') {
+      if (!S.extra) return;
+      head = ['waktu', 'unix', 'rtt_ms', 'rtt_max_ms', 'jitter_ms', 'loss_pct'];
+      rows = S.extra.points.map(p => [iso(p[0]), p[0], p[1], p[2], p[3], p[4]]);
+    } else {
+      if (!S.extra) return;
+      head = ['waktu', 'unix'].concat(S.extra.fields.slice(1));
+      rows = S.extra.points.map(p => [iso(p[0])].concat(p));
+    }
+    const csv = [head].concat(rows).map(r => r.map(v => v == null ? '' : String(v).includes(',') ? '"' + v + '"' : v).join(',')).join('\r\n');
+    download('noc-' + slug(S.live ? S.live.name : S.rid) + '-' + S.tab + '-' + fileStamp() + '.csv', new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+    toast('CSV diekspor (' + rows.length + ' baris)', 'ok');
+  });
+  $('#btnPng').addEventListener('click', () => {
+    const c = chart && chart.toPNG(($('#chartTitle').textContent || '') + ' — ' + (S.live ? S.live.name : ''), $('#chartSub').textContent + ' · ' + fmtDT(nowSec()));
+    if (!c) return toast('Grafik belum siap', 'warn');
+    c.toBlob(b => { download('noc-' + slug(S.live ? S.live.name : S.rid) + '-' + S.tab + '-' + fileStamp() + '.png', b); toast('PNG disimpan', 'ok'); });
+  });
+
+  // ---------- tabel interface ----------
+  function ifActive(f) { return (f.rin || 0) + (f.rout || 0) > 10000; }
+  function ifFiltered() {
+    const st = S.live; if (!st) return { all: [], rows: [] };
+    const all = st.interfaces || [];
+    const q = S.f.q.trim().toLowerCase();
+    let rows = all.filter(f => {
+      if (S.f.group === 'hidden') { if (!f.hidden) return false; }
+      else if (f.hidden) return false;
+      if (S.f.status === 'up' && !f.up) return false;
+      if (S.f.status === 'down' && f.up) return false;
+      if (S.f.status === 'active' && !ifActive(f)) return false;
+      if (S.f.group === 'fav' && !f.favorite) return false;
+      else if (S.f.group === 'crit' && !(f.critical || f.wan)) return false;
+      else if (!['all', 'fav', 'crit', 'hidden'].includes(S.f.group) && f.group !== S.f.group) return false;
+      if (q && !((f.name + ' ' + (f.alias || '') + ' ' + (f.snmp_alias || '') + ' ' + f.idx).toLowerCase().includes(q))) return false;
+      return true;
+    });
+    const tr = f => (f.rin || 0) + (f.rout || 0);
+    const er = f => (f.ein || 0) + (f.eout || 0) + (f.din || 0) + (f.dout || 0) + ((f.err_in || 0) + (f.err_out || 0) + (f.drop_in || 0) + (f.drop_out || 0)) / 1e9;
+    const cmp = {
+      traffic: (a, b) => tr(b) - tr(a),
+      util: (a, b) => (b.util || 0) - (a.util || 0),
+      name: (a, b) => (a.alias || a.name).localeCompare(b.alias || b.name, 'id', { numeric: true }),
+      index: (a, b) => (+a.idx) - (+b.idx),
+      errors: (a, b) => er(b) - er(a),
+      custom: (a, b) => (((a.ord || 1e9)) - ((b.ord || 1e9))) || ((+a.idx) - (+b.idx)),
+    }[S.f.sort] || ((a, b) => 0);
+    if (S.f.sort === 'custom') rows.sort(cmp); // urutan kustom murni: tanpa pin favorit/WAN
+    else rows.sort((a, b) => (b.favorite - a.favorite) || (b.wan - a.wan) || cmp(a, b));
+    return { all, rows };
+  }
+  function renderChips(all) {
+    const g = { fav: 0, crit: 0, hidden: 0 };
+    for (const f of all) {
+      g[f.group] = (g[f.group] || 0) + 1;
+      if (f.favorite) g.fav++;
+      if (f.critical || f.wan) g.crit++;
+      if (f.hidden) g.hidden++;
+    }
+    document.querySelectorAll('#statusSeg [data-st]').forEach(b => b.classList.toggle('on', b.dataset.st === S.f.status));
+    const groups = [['all', 'Semua grup'], ['fav', '★ Favorit'], ['crit', 'Kritis/WAN'], ['hidden', 'Tersembunyi']]
+      .concat(Object.keys(GROUP_LABEL).map(k => [k, GROUP_LABEL[k]]));
+    const sel = $('#groupSel');
+    sel.innerHTML = groups.filter(([v]) => v === 'all' || v === 'fav' || v === 'crit' || g[v] || S.f.group === v)
+      .map(([v, l]) => '<option value="' + v + '">' + l + '</option>').join('');
+    sel.value = [...sel.options].some(o => o.value === S.f.group) ? S.f.group : 'all';
+  }
+  $('#statusSeg').addEventListener('click', e => { const b = e.target.closest('[data-st]'); if (!b) return; S.f.status = b.dataset.st; saveFilters(); renderIfaces(); });
+  $('#groupSel').addEventListener('change', e => { S.f.group = e.target.value; saveFilters(); renderIfaces(); });
+  $('#ifSearch').addEventListener('input', e => { S.f.q = e.target.value; S.ifLimit = 150; renderIfaces(); });
+  $('#ifSort').addEventListener('change', e => { S.f.sort = e.target.value; saveFilters(); renderIfaces(); });
+  function saveFilters() { LS.set('filters', { status: S.f.status, group: S.f.group, sort: S.f.sort }); }
+
+  function errCell(f) {
+    const tot = (f.err_in || 0) + (f.err_out || 0), drp = (f.drop_in || 0) + (f.drop_out || 0);
+    const dE = (f.ein || 0) + (f.eout || 0), dD = (f.din || 0) + (f.dout || 0);
+    if (f.err_in == null && f.drop_in == null) return '<span class="errs">—</span>';
+    return '<span class="errs">' + '<span' + (dE ? ' class="hot"' : '') + ' title="Error RX/TX: ' + (f.err_in || 0) + ' / ' + (f.err_out || 0) + '">E ' + tot.toLocaleString('id-ID') + (dE ? ' (+' + dE + ')' : '') + '</span> · ' +
+      '<span' + (dD ? ' class="hot"' : '') + ' title="Discard RX/TX: ' + (f.drop_in || 0) + ' / ' + (f.drop_out || 0) + '">D ' + drp.toLocaleString('id-ID') + (dD ? ' (+' + dD + ')' : '') + '</span></span>';
+  }
+  function renderIfaces() {
+    const st = S.live; if (!st) return;
+    if (S.draggingIf) return; // jangan gambar ulang di tengah seretan — merusak drag yang sedang berjalan
+    if (S.f.group === 'hidden' && !(st.interfaces || []).some(f => f.hidden)) { S.f.group = 'all'; saveFilters(); }
+    const { all, rows } = ifFiltered();
+    renderChips(all);
+    $('#ifSort').value = S.f.sort;
+    const nonDyn = all.filter(f => !f.dynamic);
+    const vis = nonDyn.filter(f => !f.hidden);
+    $('#ifCount').textContent = vis.filter(f => f.up).length + '/' + vis.length + ' up' + (all.length > nonDyn.length ? ' · ' + (all.length - nonDyn.length) + ' dinamis' : '');
+    const admin = isAdmin();
+    const shown = rows.slice(0, S.ifLimit);
+    if (!shown.length) {
+      $('#ifRows').innerHTML = '<tr><td colspan="11"><div class="empty">' + (all.length ? 'Tidak ada interface yang cocok dengan filter.' : 'Belum ada data interface.') + '</div></td></tr>';
+    } else {
+      $('#ifRows').innerHTML = shown.map(f => {
+        const disp = f.alias || f.name;
+        const second = [f.alias ? f.name : '', f.snmp_alias && f.snmp_alias !== f.alias ? f.snmp_alias : ''].filter(Boolean).join(' · ');
+        const stCls = !f.admin ? 'off' : f.up ? '' : 'down';
+        const stTxt = !f.admin ? 'Disabled' : f.up ? 'Up' : 'Down';
+        const u = f.util;
+        const tags = (f.wan ? '<span class="tag wan">WAN</span>' : '') + (f.critical ? '<span class="tag crit">KRITIS</span>' : '');
+        const sel = (S.src === f.idx) ? ' sel' : '';
+        const grip = (admin && S.f.sort === 'custom') ? '<span class="drag-h" title="Seret untuk mengubah urutan" role="button" aria-label="Seret untuk mengubah urutan"><svg viewBox="0 0 10 16" width="10" height="16" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="3" r="1.3"/><circle cx="7.5" cy="3" r="1.3"/><circle cx="2.5" cy="8" r="1.3"/><circle cx="7.5" cy="8" r="1.3"/><circle cx="2.5" cy="13" r="1.3"/><circle cx="7.5" cy="13" r="1.3"/></svg></span>' : '';
+        return '<tr data-idx="' + esc(f.idx) + '" class="' + (f.up ? '' : 'is-down') + sel + '">' +
+          '<td class="c-fav">' + grip + '<button class="star' + (f.favorite ? ' on' : '') + '" data-act="fav" title="' + (admin ? 'Tandai favorit' : 'Favorit') + '" aria-label="Favorit"' + (admin ? '' : ' disabled') + '>' + ICON.star + '</button></td>' +
+          '<td class="c-name"><div class="ifname"><span class="n">' + esc(disp) + ' ' + tags + copyBtn(f.name, 'Salin nama interface') + '</span>' +
+          '<span class="a">' + (second ? esc(second) : '<span class="muted">ifIndex ' + esc(f.idx) + '</span>') + '</span></div></td>' +
+          '<td class="c-grp" data-l="Grup"><span class="tag">' + esc(GROUP_LABEL[f.group] || f.group) + '</span></td>' +
+          '<td class="c-st" data-l="Status"><span class="st ' + stCls + '"><i></i>' + stTxt + '</span></td>' +
+          '<td class="c-sp r num" data-l="Link">' + (f.speed ? (f.speed >= 1000 ? f.speed / 1000 + ' Gbps' : f.speed + ' Mbps') : '—') + '</td>' +
+          '<td class="c-rx r" data-l="Download"><span class="rate rx">' + fmtBps(f.rin) + '</span></td>' +
+          '<td class="c-tx r" data-l="Upload"><span class="rate tx">' + fmtBps(f.rout) + '</span></td>' +
+          '<td class="c-util" data-l="Utilisasi">' + (isNum(u) ? '<div class="ubar"><div class="bar"><i class="' + lvl(u) + '" style="width:' + Math.min(100, Math.max(1, u)) + '%"></i></div><span class="p ' + lvl(u) + '">' + u.toFixed(u < 10 ? 1 : 0) + '%</span></div>' : '<span class="muted sm">' + (f.speed ? '—' : 'link speed n/a') + '</span>') + '</td>' +
+          '<td class="c-spark" data-l="Tren">' + (f.spark_in ? spark(f.spark_in, f.spark_out) : '<span class="muted sm">—</span>') + '</td>' +
+          '<td class="c-err r" data-l="Error / Drop">' + errCell(f) + '</td>' +
+          '<td class="c-act">' + (admin ? '<button class="icon-btn row-act" data-act="edit" title="Atur alias, grup, WAN, kritis" aria-label="Edit interface">' + ICON.edit + '</button>' : '') + '</td></tr>';
+      }).join('');
+    }
+    const more = $('#ifMore');
+    if (rows.length > shown.length) {
+      more.hidden = false;
+      more.innerHTML = 'Menampilkan ' + shown.length + ' dari ' + rows.length + ' interface · <a href="#" id="ifMoreBtn">tampilkan semua</a>';
+      $('#ifMoreBtn').onclick = e => { e.preventDefault(); S.ifLimit = 100000; renderIfaces(); };
+    } else more.hidden = true;
+  }
+  // Seret & letakkan untuk urutan kustom (hanya aktif saat urutan = Kustom)
+  const ifTbody = $('#ifRows');
+  ifTbody.addEventListener('mousedown', e => {
+    const h = e.target.closest('.drag-h'); if (!h) return;
+    const tr = h.closest('tr[data-idx]'); if (tr) tr.draggable = true;
+  });
+  document.addEventListener('mouseup', () => { ifTbody.querySelectorAll('tr[draggable="true"]').forEach(t => { t.draggable = false; }); });
+  ifTbody.addEventListener('dragstart', e => {
+    const tr = e.target.closest('tr[data-idx]'); if (!tr || !tr.draggable) return;
+    S.draggingIf = tr.dataset.idx;
+    tr.classList.add('dragging');
+    try { e.dataTransfer.setData('text/plain', tr.dataset.idx); e.dataTransfer.effectAllowed = 'move'; } catch (err) {}
+  });
+  ifTbody.addEventListener('dragover', e => {
+    if (!S.draggingIf) return;
+    const tr = e.target.closest('tr[data-idx]');
+    if (!tr || tr.dataset.idx === S.draggingIf) return;
+    e.preventDefault();
+    const r = tr.getBoundingClientRect(), after = (e.clientY - r.top) > r.height / 2;
+    ifTbody.querySelectorAll('tr.drop-above, tr.drop-below').forEach(t => { if (t !== tr) t.classList.remove('drop-above', 'drop-below'); });
+    tr.classList.toggle('drop-below', after); tr.classList.toggle('drop-above', !after);
+    tr.dataset.dropAfter = after ? '1' : '';
+  });
+  ifTbody.addEventListener('drop', async e => {
+    if (!S.draggingIf) return;
+    e.preventDefault();
+    const tr = e.target.closest('tr[data-idx]');
+    const dragIdx = S.draggingIf, after = tr && tr.dataset.dropAfter === '1';
+    const targetIdx = tr ? tr.dataset.idx : null;
+    S.draggingIf = null;
+    ifTbody.querySelectorAll('tr.dragging, tr.drop-above, tr.drop-below').forEach(t => t.classList.remove('dragging', 'drop-above', 'drop-below'));
+    if (!targetIdx || targetIdx === dragIdx || !isAdmin()) { renderIfaces(); return; }
+    const cmpOrd = (a, b) => (((a.ord || 1e9)) - ((b.ord || 1e9))) || ((+a.idx) - (+b.idx));
+    const list = (S.live.interfaces || []).slice().sort(cmpOrd);
+    const from = list.findIndex(f => f.idx === dragIdx);
+    if (from < 0) { renderIfaces(); return; }
+    const [moved] = list.splice(from, 1);
+    let to = list.findIndex(f => f.idx === targetIdx);
+    if (to < 0) { renderIfaces(); return; }
+    if (after) to += 1;
+    list.splice(to, 0, moved);
+    list.forEach((f, i) => { f.ord = (i + 1) * 10; });
+    renderIfaces();
+    try { await api('/api/iface_order', { rid: S.rid, order: list.map(f => f.idx) }); toast('Urutan interface disimpan', 'ok', 1500); }
+    catch (err) { toast(err.message, 'err'); kick('live'); }
+  });
+  ifTbody.addEventListener('dragend', () => {
+    S.draggingIf = null;
+    ifTbody.querySelectorAll('tr.dragging, tr.drop-above, tr.drop-below').forEach(t => t.classList.remove('dragging', 'drop-above', 'drop-below'));
+    renderIfaces();
+  });
+  $('#ifRows').addEventListener('click', async e => {
+    const tr = e.target.closest('tr[data-idx]'); if (!tr) return;
+    const idx = tr.dataset.idx;
+    const f = (S.live.interfaces || []).find(x => x.idx === idx); if (!f) return;
+    const act = e.target.closest('[data-act]');
+    if (act) {
+      e.stopPropagation();
+      if (act.dataset.act === 'fav' && isAdmin()) {
+        try { await api('/api/iface_meta', { rid: S.rid, idx, favorite: !f.favorite }); f.favorite = !f.favorite; renderIfaces(); toast(f.favorite ? 'Ditandai favorit' : 'Favorit dihapus', 'ok', 1500); }
+        catch (err) { toast(err.message, 'err'); }
+      } else if (act.dataset.act === 'edit') openIfaceDlg(f);
+      return;
+    }
+    if (e.target.closest('[data-copy]')) return;
+    if (S.tab !== 'traffic') { S.tab = 'traffic'; LS.set('tab', S.tab); markChartCtl(); }
+    S.src = (S.src === idx) ? 'wan' : idx; S.srcKey = '';
+    buildSrcSel(); renderIfaces(); kick('chart'); kick('usage');
+    if (window.innerWidth < 768 || $('#chartPanel').getBoundingClientRect().top < 0) $('#chartPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  function openIfaceDlg(f) {
+    const d = $('#dlgIface'), fm = $('#ifaceForm');
+    $('#ifaceTitle').textContent = f.name;
+    $('#ifaceSub').textContent = 'ifIndex ' + f.idx + (f.snmp_alias ? ' · comment: ' + f.snmp_alias : '') + (f.speed ? ' · ' + f.speed + ' Mbps' : '');
+    fm.group.innerHTML = '<option value="">Otomatis (' + esc(GROUP_LABEL[f.group] || f.group) + ')</option>' + Object.keys(GROUP_LABEL).map(k => '<option value="' + k + '">' + GROUP_LABEL[k] + '</option>').join('');
+    fm.alias.value = f.alias || '';
+    fm.group.value = f.group_set || '';
+    fm.quota_gb.value = f.quota_gb || 0;
+    fm.wan.checked = !!(f.wan && !(S.live.wan && S.live.wan.auto));
+    fm.critical.checked = !!f.critical;
+    fm.favorite.checked = !!f.favorite;
+    fm.hidden.checked = !!f.hidden;
+    d.returnValue = '';
+    fm.onsubmit = async ev => {
+      ev.preventDefault();
+      const body = { rid: S.rid, idx: f.idx, alias: fm.alias.value.trim(), group: fm.group.value, quota_gb: +fm.quota_gb.value || 0, wan: fm.wan.checked, critical: fm.critical.checked, favorite: fm.favorite.checked, hidden: fm.hidden.checked };
+      try {
+        await api('/api/iface_meta', body);
+        d.close(); toast('Interface ' + f.name + ' disimpan', 'ok');
+        // Terapkan seketika ke data live lokal — tanpa menunggu siklus polling berikutnya
+        metaOverlay[f.idx] = { t: Date.now(), b: body };
+        if (S.live) { applyMetaOverlay(S.live); renderIfaces(); }
+        S.srcKey = ''; kick('live'); kick('chart'); kick('usage');
+      } catch (err) { toast(err.message, 'err'); }
+    };
+    d.showModal();
+  }
+
+  // ---------- insiden ----------
+  function incHtml(items, showRouter) {
+    if (!items.length) return '<div class="empty ok-state"><span class="okring">✓</span><b>' + (S.incState === 'open' ? 'Semua normal' : 'Belum ada kejadian') + '</b><span>' + (S.incState === 'open' ? 'Tidak ada alert aktif' : 'Riwayat insiden masih kosong') + '</span></div>';
+    return items.map(i => {
+      const open = i.state === 'open';
+      const dur = (open ? nowSec() : i.resolved_ts) - i.ts;
+      return '<div class="inc sev-' + esc(i.severity) + (open ? '' : ' resolved') + '"><div class="bar"></div><div><div class="tt">' + esc(i.title) + '</div>' +
+        '<div class="mm">' + (showRouter ? '<span>' + esc(i.router) + '</span>' : '') + (i.message ? '<span>' + esc(i.message) + '</span>' : '') +
+        '<span>' + (open ? 'berlangsung ' : 'durasi ') + fmtDur(dur) + '</span></div></div>' +
+        '<div class="rt"><span class="pill ' + (open ? 'open' : 'res') + '">' + (open ? 'AKTIF' : 'SELESAI') + '</span><div style="margin-top:4px">' + fmtShortDT(i.ts) + '</div></div></div>';
+    }).join('');
+  }
+  async function loadIncidents() {
+    const rid = S.rid;
+    const r = await api('/api/incidents?rid=' + enc(rid) + '&limit=60' + (S.incState === 'open' ? '&state=open' : ''));
+    if (rid !== S.rid) return;
+    $('#incList').innerHTML = incHtml(r.items, false);
+    $$('#incSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === S.incState));
+    setAlertBadge(r.open);
+  }
+  $('#incSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.incState = b.dataset.v; LS.set('incState', S.incState); kick('inc'); });
+  $('#btnIncClear').addEventListener('click', async () => {
+    const c = await confirmDlg('Bersihkan log', 'Hapus semua insiden yang sudah selesai (semua router)?', 'Hapus');
+    if (!c.ok) return;
+    try { const r = await api('/api/incidents/clear', {}); toast(r.deleted + ' insiden dihapus', 'ok'); kick('inc'); kick('ovinc'); } catch (e) { toast(e.message, 'err'); }
+  });
+
+  // ---------- ping ----------
+  function pingRows(list) {
+    if (!list.length) return '<div class="empty">Belum ada target ping. Atur di Pengaturan › Polling &amp; Data.</div>';
+    return list.map(p => '<div class="pg"><div class="nm">' + esc(p.name) + '<div class="h"><span class="mono">' + esc(p.host) + '</span>' + copyBtn(p.host, 'Salin IP') + (p.method ? ' · ' + esc(p.method) : '') + '</div></div>' +
+      '<div class="m ' + latLvl(p.rtt) + '"><small>RTT</small>' + fmtMs(p.rtt) + '</div>' +
+      '<div class="m jit"><small>Jitter</small>' + fmtMs(p.jitter) + '</div>' +
+      '<div class="m ' + lossLvl(p.loss) + '"><small>Loss</small>' + fmtPct(p.loss, p.loss % 1 ? 1 : 0) + '</div>' +
+      '<div class="spk">' + sparkLine(p.spark, 240, 22) + '</div></div>').join('');
+  }
+  async function loadPing() {
+    const rid = S.rid;
+    const r = await api('/api/ping?rid=' + enc(rid === 'overview' ? '' : rid));
+    if (rid !== S.rid) return;
+    S.ping = r;
+    $('#pingList').innerHTML = pingRows(r.targets);
+    $('#pingMode').textContent = r.mode ? 'metode: ' + r.mode : '';
+    if (S.tab === 'latency') buildSrcSel();
+  }
+
+  // ---------- kuota ----------
+  let usageData = null;
+  async function loadUsage() {
+    const rid = S.rid, src = S.src;
+    const r = await api('/api/usage?rid=' + enc(rid) + '&ifs=' + enc(src));
+    if (rid !== S.rid || src !== S.src) return;
+    usageData = r; renderUsage();
+  }
+  function renderUsage() {
+    const r = usageData; if (!r) return;
+    $('#usageSrc').textContent = '· ' + srcName();
+    if (!r.ifs || !r.ifs.length) { $('#usageBody').innerHTML = '<div class="empty">Tandai interface WAN untuk menghitung kuota.</div>'; return; }
+    const t = r.today || { bin: 0, bout: 0 }, m = r.month || { bin: 0, bout: 0 };
+    let quota = '';
+    if (r.quota_gb > 0) {
+      const used = (m.bin + m.bout) / 1e9, pct = used / r.quota_gb * 100;
+      quota = '<div style="margin:2px 0 10px"><div class="sm" style="display:flex;justify-content:space-between"><span>Kuota bulan ini</span><b class="num ' + lvl(pct) + '">' + used.toFixed(1) + ' / ' + r.quota_gb + ' GB (' + pct.toFixed(0) + '%)</b></div><div class="gauge"><i class="' + lvl(pct) + '" style="width:' + Math.min(100, pct) + '%"></i></div></div>';
+    }
+    const months = r.monthly.slice(-6).reverse();
+    $('#usageBody').innerHTML = '<div class="usage-top">' +
+      '<div class="ubox"><div class="k">Hari ini</div><div class="v"><span class="rx" style="color:var(--rx)">↓ ' + fmtBytes(t.bin) + '</span><span style="color:var(--tx)">↑ ' + fmtBytes(t.bout) + '</span></div></div>' +
+      '<div class="ubox"><div class="k">Bulan ini</div><div class="v"><span style="color:var(--rx)">↓ ' + fmtBytes(m.bin) + '</span><span style="color:var(--tx)">↑ ' + fmtBytes(m.bout) + '</span></div></div></div>' + quota +
+      '<canvas class="ucanvas" id="ucv"></canvas>' +
+      '<table class="utable"><thead><tr><th>Bulan</th><th>Download</th><th>Upload</th><th>Total</th></tr></thead><tbody>' +
+      (months.length ? months.map(x => '<tr><td>' + x.month + '</td><td>' + fmtBytes(x.bin) + '</td><td>' + fmtBytes(x.bout) + '</td><td><b>' + fmtBytes(x.bin + x.bout) + '</b></td></tr>').join('') : '<tr><td colspan="4" class="muted">Belum ada data</td></tr>') +
+      '</tbody></table>';
+    drawUsageBars($('#ucv'), r.daily.slice(-30));
+  }
+  function drawUsageBars(cv, days) {
+    const w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (!w) return;
+    cv.width = w * dpr; cv.height = h * dpr;
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const font = getComputedStyle(document.body).fontFamily;
+    g.font = '10px ' + font;
+    if (!days.length) { g.fillStyle = cssVar('--muted'); g.fillText('Belum ada data harian', 6, 16); return; }
+    const mx = Math.max.apply(null, days.map(d => Math.max(d.bin, d.bout))) || 1;
+    const B = 16, T = 14, H = h - B - T, n = days.length, bw = Math.min(26, (w - 4) / Math.max(n, 7));
+    g.fillStyle = cssVar('--muted'); g.textAlign = 'left'; g.fillText('Harian 30 hari · maks ' + fmtBytes(mx), 2, 10);
+    const rx = cssVar('--rx'), tx = cssVar('--tx');
+    days.forEach((d, i) => {
+      const x = 2 + i * bw, hb = d.bin / mx * H, ho = d.bout / mx * H, half = Math.max(1, bw / 2 - 1);
+      g.fillStyle = rx; g.fillRect(x, T + H - hb, half, hb);
+      g.fillStyle = tx; g.fillRect(x + half, T + H - ho, half, ho);
+      if (n <= 31 && (i % Math.ceil(n / 8) === 0 || i === n - 1)) { g.fillStyle = cssVar('--muted'); g.textAlign = 'center'; g.fillText(d.day.slice(8) + '/' + d.day.slice(5, 7), x + bw / 2, h - 3); }
+    });
+  }
+
+  // =====================================================================
+  // OVERVIEW
+  // =====================================================================
+  function showOverview() {
+    $('#viewRouter').hidden = true; $('#viewOverview').hidden = false;
+    markRange();
+    if (!S.ovw) {
+      $('#ovKpis').innerHTML = Array.from({ length: 4 }, () => '<div class="kpi"><span class="skel skel-line" style="width:60%"></span><span class="skel skel-v"></span></div>').join('');
+      $('#ovGrid').innerHTML = Array.from({ length: 3 }, () => '<div class="rcard" style="height:190px"><span class="skel skel-block"></span></div>').join('');
+    }
+    job('ovw', 5000, loadOverview);
+    job('ovinc', 15000, loadOvIncidents);
+    tick();
+  }
+  async function loadOverview() {
+    const o = await api('/api/overview');
+    if (S.rid !== 'overview') return;
+    S.ovw = o;
+    const t = o.totals;
+    $('#ovMeta').innerHTML = '<span>' + o.routers.length + ' router terdaftar</span><span class="sep">•</span><span>diperbarui ' + new Date().toLocaleTimeString('id-ID') + '</span>';
+    const up = o.upstream || [];
+    const avgRtt = up.filter(p => isNum(p.rtt));
+    const ar = avgRtt.length ? avgRtt.reduce((a, p) => a + p.rtt, 0) / avgRtt.length : null;
+    $('#ovKpis').innerHTML = [
+      kpi('Router online', '<span class="' + (t.offline ? 'lvl-bad' : 'lvl-ok') + '">' + t.online + '</span><small>/ ' + (t.online + t.offline) + '</small>', t.offline ? t.offline + ' router offline' : 'semua online'),
+      kpi('<i class="kdot rx"></i>Total download', bpsHtml(t.rin, 'rx'), 'WAN semua router'),
+      kpi('<i class="kdot tx"></i>Total upload', bpsHtml(t.rout, 'tx'), 'WAN semua router'),
+      kpi('Alert aktif', '<span class="' + (t.open ? 'lvl-bad' : 'lvl-ok') + '">' + t.open + '</span>', (t.open ? 'butuh perhatian' : 'tidak ada gangguan') + ' · upstream ' + fmtMs(ar)),
+    ].join('');
+    setAlertBadge(t.open);
+    if (!o.routers.length) {
+      $('#ovGrid').innerHTML = '<div class="panel" style="grid-column:1/-1"><div class="empty"><b>Belum ada router.</b><br>' + (isAdmin() ? 'Klik <b>+ Tambah Router</b> untuk mendaftarkan MikroTik pertama (IP, community SNMP).' : 'Minta admin menambahkan router.') + '</div></div>';
+    } else {
+      $('#ovGrid').innerHTML = o.routers.map(r => {
+        const s = r.sys || {}, w = r.wan || {}, p = r.ping;
+        const state = !r.enabled ? 'off' : r.ok ? 'ok' : r.pending ? 'warn' : 'bad';
+        const stTxt = !r.enabled ? 'NONAKTIF' : r.ok ? 'ONLINE' : r.pending ? 'MENUNGGU' : 'OFFLINE';
+        const g = (lbl, v, cls) => '<div class="gl"><span>' + lbl + '</span><b class="' + (cls || '') + '">' + v + '</b></div>';
+        const durS = v => { if (!isNum(v)) return '—'; const d = Math.floor(v / 86400), h = Math.floor(v % 86400 / 3600), m = Math.floor(v % 3600 / 60); return d ? d + 'hr ' + h + 'j' : h ? h + 'j ' + m + 'm' : m + 'm'; };
+        const pk = a => (a && a.length) ? Math.max.apply(null, a) : null;
+        const av = a => (a && a.length) ? a.reduce((x, y) => x + (y || 0), 0) / a.length : null;
+        const area = (a, tx) => {
+          const raw = (a || []).filter(x => isNum(x));
+          const gid = tx ? 'ovGt' : 'ovGr', vname = tx ? '--tx' : '--rx';
+          const head = '<svg class="achart ' + (tx ? 'tx' : 'rx') + '" viewBox="0 0 300 26"><defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(' + vname + ')" stop-opacity=".30"/><stop offset="1" style="stop-color:var(' + vname + ')" stop-opacity="0"/></linearGradient></defs>' +
+            '<g class="gl3"><line x1="0" x2="300" y1="6.5" y2="6.5"/><line x1="0" x2="300" y1="13" y2="13"/><line x1="0" x2="300" y1="19.5" y2="19.5"/></g>';
+          if (raw.length < 2) return head + '</svg>';
+          // moving average jendela 4 untuk menghaluskan garis (data mentah tetap dipakai untuk skala & Puncak)
+          const sm = raw.map((_, i) => { const s = Math.max(0, i - 3); const w = raw.slice(s, i + 1); return w.reduce((x, y) => x + y, 0) / w.length; });
+          const ymax = (Math.max.apply(null, raw) || 1) * 1.15;
+          const W = 300, H = 26;
+          const pts = sm.map((x, i) => [i * W / (sm.length - 1), H - 1 - (x / ymax) * (H - 3)]);
+          let d = 'M' + pts[0][0].toFixed(1) + ' ' + pts[0][1].toFixed(1);
+          for (let i = 0; i < pts.length - 1; i++) {
+            const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+            d += 'C' + (p1[0] + (p2[0] - p0[0]) / 6).toFixed(1) + ' ' + (p1[1] + (p2[1] - p0[1]) / 6).toFixed(1) + ' ' + (p2[0] - (p3[0] - p1[0]) / 6).toFixed(1) + ' ' + (p2[1] - (p3[1] - p1[1]) / 6).toFixed(1) + ' ' + p2[0].toFixed(1) + ' ' + p2[1].toFixed(1);
+          }
+          const last = pts[pts.length - 1];
+          return head + '<path class="af" fill="url(#' + gid + ')" d="' + d + 'L300 30 L0 30 Z"/><path class="aglow" d="' + d + '"/><path class="al" d="' + d + '"/>' +
+            '<circle class="dotp" cx="' + last[0].toFixed(1) + '" cy="' + last[1].toFixed(1) + '" r="3"/><circle class="dot" cx="' + last[0].toFixed(1) + '" cy="' + last[1].toFixed(1) + '" r="2.4"/></svg>';
+        };
+        const latCls = ms => !isNum(ms) ? '' : ms <= 50 ? 'lvl-ok' : ms <= 100 ? 'lvl-warn' : 'lvl-bad';
+        const lossCls = l => !isNum(l) ? '' : l <= 0 ? 'lvl-ok' : l <= 5 ? 'lvl-warn' : 'lvl-bad';
+        const useCls = v => !isNum(v) ? '' : v >= 90 ? 'lvl-bad' : v >= 70 ? 'lvl-warn' : '';
+        const ringDash = (pct, C) => (isNum(pct) ? Math.min(100, Math.max(0, pct)) / 100 * C : 0).toFixed(1) + ' ' + C;
+        const donut = '<svg class="dn" viewBox="0 0 52 52" width="44" height="44" aria-hidden="true"><defs><linearGradient id="ovCpu" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--cpu1)"/><stop offset="1" style="stop-color:var(--cpu2)"/></linearGradient><linearGradient id="ovRam" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--ram1)"/><stop offset="1" style="stop-color:var(--ram2)"/></linearGradient></defs>' +
+          '<circle class="dtrk" cx="26" cy="26" r="22"/><circle class="dval" cx="26" cy="26" r="22" stroke="url(#ovCpu)" stroke-dasharray="' + ringDash(s.cpu, 138.23) + '" transform="rotate(-90 26 26)"/>' +
+          '<circle class="dtrk" cx="26" cy="26" r="13"/><circle class="dval" cx="26" cy="26" r="13" stroke="url(#ovRam)" stroke-dasharray="' + ringDash(s.mem, 81.68) + '" transform="rotate(-90 26 26)"/></svg>';
+        return '<div class="rcard rcard3' + (state === 'bad' ? ' down' : '') + '" data-rid="' + esc(r.id) + '" tabindex="0" role="button" aria-label="Buka ' + esc(r.name) + '">' +
+          '<div class="hd3"><div class="ric"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div>' +
+          '<span class="nm">' + esc(r.name) + '</span>' +
+          (r.open_incidents ? '<span class="pill open">' + r.open_incidents + ' ALERT</span>' : '<span class="pill ' + (state === 'bad' ? 'open' : 'res') + '"><span class="pulse ' + (state === 'off' ? '' : state) + '"></span>' + stTxt + '</span>') +
+          '<span class="ip">' + (r.site ? esc(r.site) + ' · ' : '') + '<span class="mono">' + esc(r.host) + '</span>' + copyBtn(r.host, 'Salin IP') + '</span>' +
+          '<div class="mini"><span>Latency <b class="' + (p ? latCls(p.rtt) : '') + '">' + (p ? fmtMs(p.rtt) : '—') + '</b></span>' +
+          '<span>Loss <b class="' + (p ? lossCls(p.loss) : '') + '">' + (p ? fmtPct(p.loss) : '—') + '</b></span>' +
+          '<span>IF <b>' + r.ifs_up + '/' + r.ifs_total + '</b></span>' +
+          (isNum(s.temp) ? '<span>Suhu <b class="' + (s.temp >= 50 ? 'lvl-warn' : '') + '">' + s.temp.toFixed(0) + '°C</b></span>' : '') +
+          '<span>Uptime <b>' + durS(s.uptime) + '</b></span></div></div>' +
+          (r.ok ? '<div class="row3"><div class="cell tp rx"><div class="tp-h"><span class="k">Download WAN</span><span class="dir">↓ Traffic masuk</span></div><div class="v">' + fmtBps(w.rin) + '</div>' + area(w.spark_in) +
+            '<div class="foot"><span>Puncak <b>' + fmtBps(pk(w.spark_in)) + '</b></span><span>Rata-rata <b>' + fmtBps(av(w.spark_in)) + '</b></span></div></div>' +
+            '<div class="cell tp tx"><div class="tp-h"><span class="k">Upload WAN</span><span class="dir">↑ Traffic keluar</span></div><div class="v">' + fmtBps(w.rout) + '</div>' + area(w.spark_out, true) +
+            '<div class="foot"><span>Puncak <b>' + fmtBps(pk(w.spark_out)) + '</b></span><span>Rata-rata <b>' + fmtBps(av(w.spark_out)) + '</b></span></div></div>' +
+            '<div class="cell usr"><div class="k">PPPoE</div><div class="v pppoe">' + (isNum(s.pppoe) ? s.pppoe : '—') + '</div><div class="s">Sesi aktif</div></div>' +
+            '<div class="cell usr"><div class="k">Hotspot</div><div class="v hotspot">' + (isNum(s.hotspot) ? s.hotspot : '—') + '</div><div class="s">User online</div></div>' +
+            '<div class="cell dnw">' + donut + '<div class="dt"><span class="cpu"><i></i>CPU <b class="' + useCls(s.cpu) + '">' + fmtPct(s.cpu) + '</b></span><span class="ram"><i></i>RAM <b class="' + useCls(s.mem) + '">' + fmtPct(s.mem) + '</b></span></div></div></div>'
+            : '<div class="banner ' + (state === 'warn' || state === 'off' ? 'warn' : 'err') + '" style="margin:0">' + esc(!r.enabled ? 'Router dinonaktifkan' : r.error || 'Menunggu polling pertama…') + (r.last_ok ? ' · terakhir online ' + ago(r.last_ok) : '') + '</div>') +
+          '</div>';
+      }).join('');
+    }
+    $('#ovPing').innerHTML = pingRows(up);
+    updateLiveBadge();
+  }
+  $('#ovGrid').addEventListener('click', e => { if (e.target.closest('[data-copy]')) return; const c = e.target.closest('[data-rid]'); if (c) go(c.dataset.rid); });
+  $('#ovGrid').addEventListener('keydown', e => { if (e.key === 'Enter') { const c = e.target.closest('[data-rid]'); if (c) go(c.dataset.rid); } });
+  async function loadOvIncidents() {
+    const r = await api('/api/incidents?limit=60' + (S.ovIncState === 'open' ? '&state=open' : ''));
+    if (S.rid !== 'overview') return;
+    const keep = S.incState; S.incState = S.ovIncState;
+    let html = incHtml(r.items, true);
+    if (S.ovIncState === 'open' && !r.items.length) {
+      try {
+        const rec = await api('/api/incidents?limit=5');
+        if (S.rid !== 'overview') return;
+        if (rec.items && rec.items.length) html = '<div class="okline"><span class="okring sm">✓</span><div><b>Semua normal</b><span>Tidak ada alert aktif</span></div></div><div class="inc-sub">Kejadian terakhir</div>' + incHtml(rec.items, true);
+      } catch (e) { /* abaikan: tetap tampilkan status normal */ }
+    }
+    $('#ovIncList').innerHTML = html;
+    S.incState = keep;
+    $$('#ovIncSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === S.ovIncState));
+  }
+  $('#ovIncSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.ovIncState = b.dataset.v; LS.set('ovIncState', S.ovIncState); kick('ovinc'); });
+  $('#btnAddRouter').addEventListener('click', () => openSettings('routers', 'new'));
+
+  // =====================================================================
+  // PENGATURAN
+  // =====================================================================
+  const TABS_ADMIN = [['routers', 'Router'], ['alerts', 'Alert & Notifikasi'], ['data', 'Polling & Data'], ['users', 'Pengguna'], ['backup', 'Backup & Restore'], ['diag', 'Diagnostik'], ['account', 'Akun']];
+  const TABS_VIEWER = [['diag', 'Diagnostik'], ['account', 'Akun']];
+  let setTab = 'routers';
+  function openSettings(tab, arg) {
+    const tabs = isAdmin() ? TABS_ADMIN : TABS_VIEWER;
+    setTab = tabs.some(t => t[0] === tab) ? tab : tabs[0][0];
+    $('#setTabs').innerHTML = tabs.map(t => '<button data-t="' + t[0] + '">' + t[1] + '</button>').join('');
+    const d = $('#dlgSettings');
+    if (!d.open) d.showModal();
+    renderSetTab(arg);
+  }
+  $('#setTabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; setTab = b.dataset.t; renderSetTab(); });
+  $('#dlgSettings').addEventListener('close', () => { clearInterval(diagTimer); loadRouters().catch(() => {}); if (S.rid !== 'overview') { kick('live'); } else kick('ovw'); });
+  function renderSetTab(arg) {
+    $$('#setTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === setTab));
+    clearInterval(diagTimer);
+    const p = $('#setPane');
+    p.innerHTML = '<span class="skel skel-line"></span>';
+    p.scrollTop = 0;
+    ({ routers: tabRouters, alerts: tabAlerts, data: tabData, users: tabUsers, backup: tabBackup, diag: tabDiag, account: tabAccount })[setTab](p, arg)
+      .catch(e => { p.innerHTML = '<div class="banner err">' + esc(e.message) + '</div>'; });
+  }
+  const inp = (label, name, val, type, attrs, hint) => '<div><label>' + label + '</label><input name="' + name + '" type="' + (type || 'text') + '" value="' + esc(val == null ? '' : val) + '" autocomplete="off" spellcheck="false" ' + (attrs || '') + '>' + (hint ? '<div class="hint">' + hint + '</div>' : '') + '</div>';
+  const chk = (label, name, on) => '<label class="chk"><input type="checkbox" name="' + name + '"' + (on ? ' checked' : '') + '> ' + label + '</label>';
+  const sel = (label, name, val, opts, hint) => '<div><label>' + label + '</label><select class="select" style="width:100%" name="' + name + '" autocomplete="off">' + opts.map(o => '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(val) ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select>' + (hint ? '<div class="hint">' + hint + '</div>' : '') + '</div>';
+  const numOf = (fm, n) => { const v = fm.elements[n].value; return v === '' ? null : Number(v); };
+  async function busy(btn, fn) {
+    const t = btn.textContent; btn.disabled = true; btn.textContent = 'Memproses…';
+    try { return await fn(); } finally { btn.disabled = false; btn.textContent = t; }
+  }
+
+  // ---------- Router ----------
+  async function tabRouters(p, arg) {
+    const list = await api('/api/routers');
+    const ov = S.ovw ? Object.fromEntries(S.ovw.routers.map(r => [r.id, r])) : {};
+    p.innerHTML = '<h3>Router MikroTik</h3><p class="lead">Tambah, ubah, atau hapus perangkat yang dipantau. Poller berjalan paralel — satu thread per router.</p>' +
+      '<div style="margin-bottom:12px"><button class="btn primary" id="rAdd">+ Tambah Router</button></div>' +
+      (list.length ? '<div style="overflow-x:auto"><table class="ltable"><thead><tr><th>Nama</th><th>Host</th><th>Site</th><th>Status</th><th></th></tr></thead><tbody>' +
+        list.map(r => {
+          const o = ov[r.id];
+          const stt = !r.enabled ? '<span class="muted">nonaktif</span>' : o ? (o.ok ? '<span class="lvl-ok">online</span>' : '<span class="lvl-bad">offline</span>') : '—';
+          return '<tr><td><b>' + esc(r.name) + '</b></td><td class="mono">' + esc(r.host) + ':' + r.snmp_port + '</td><td>' + esc(r.site || '—') + '</td><td>' + stt + '</td>' +
+            '<td class="act"><button class="btn sm" data-ed="' + esc(r.id) + '">Edit</button> <button class="btn sm ghost" data-del="' + esc(r.id) + '" style="color:var(--bad)">Hapus</button></td></tr>';
+        }).join('') + '</tbody></table></div>' : '<div class="empty">Belum ada router.</div>');
+    $('#rAdd', p).onclick = () => routerForm(p, null);
+    $$('[data-ed]', p).forEach(b => b.onclick = () => routerForm(p, list.find(r => r.id === b.dataset.ed)));
+    $$('[data-del]', p).forEach(b => b.onclick = async () => {
+      const r = list.find(x => x.id === b.dataset.del);
+      const c = await confirmDlg('Hapus router', 'Hapus ' + r.name + ' (' + r.host + ') dari pemantauan?', 'Hapus', 'Hapus juga seluruh riwayat trafik router ini dari database');
+      if (!c.ok) return;
+      try { await api('/api/routers/delete', { id: r.id, purge: c.extra }); toast('Router dihapus', 'ok'); await loadRouters(); if (S.rid === r.id) S.rid = 'overview'; tabRouters(p); }
+      catch (e) { toast(e.message, 'err'); }
+    });
+    if (arg === 'new') routerForm(p, null);
+    else if (arg) { const r = list.find(x => x.id === arg); if (r) routerForm(p, r); }
+  }
+  async function routerForm(p, r) {
+    const isNew = !r;
+    r = r || { name: '', site: '', host: '', community: 'public', snmp_port: 161, enabled: true, poll_interval: 0, wan_ifs: [], store_dynamic: false, ping: true, notes: '' };
+    let ifs = [];
+    if (!isNew) {
+      try { const lv = await api('/api/live?rid=' + enc(r.id)); ifs = (lv.interfaces || []).filter(f => !f.dynamic).map(f => ({ idx: f.idx, name: f.name })); } catch (e) { /* abaikan */ }
+    }
+    p.innerHTML = '<h3>' + (isNew ? 'Tambah router' : 'Edit router · ' + esc(r.name)) + '</h3><p class="lead">Pastikan SNMP aktif di MikroTik: <span class="mono">/snmp set enabled=yes</span> dan community mengizinkan IP VPS ini.</p>' +
+      '<form class="form" id="rForm" autocomplete="off"><div class="row">' +
+      inp('Nama router', 'name', r.name, 'text', 'required maxlength="60" placeholder="cth. NANGAHALE-CORE"') +
+      inp('Site / lokasi', 'site', r.site, 'text', 'maxlength="60" placeholder="cth. Nangahale"') +
+      inp('IP / host SNMP', 'host', r.host, 'text', 'required placeholder="10.99.0.2"', 'IP tunnel WireGuard/ZeroTier atau IP publik') +
+      inp('Community SNMP', 'community', r.community, 'text', 'maxlength="64"') +
+      inp('Port SNMP', 'snmp_port', r.snmp_port, 'number', 'min="1" max="65535"') +
+      inp('Interval polling (dtk)', 'poll_interval', r.poll_interval || '', 'number', 'min="0" max="3600" placeholder="global"', 'Kosong/0 = ikut interval global') +
+      '</div>' +
+      chk('Aktif (dipantau)', 'enabled', r.enabled) + chk('Ping router ini dari VPS (latency & loss)', 'ping', r.ping) +
+      chk('Simpan riwayat interface dinamis (&lt;pppoe-…&gt;, &lt;l2tp-…&gt;) — boros disk bila sesi banyak', 'store_dynamic', r.store_dynamic) +
+      '<label>Interface WAN (sumber angka Total, alert down &amp; utilisasi)</label><div class="wanpick" id="wanPick">' + wanPickHtml(ifs, r.wan_ifs) + '</div>' +
+      '<div class="hint">Belum ada daftar? Klik “Uji SNMP” untuk memuat interface. Bila kosong, panel menebak otomatis (nama mengandung WAN/ISP/Starlink atau ether1).</div>' +
+      '<div><label>Catatan</label><textarea name="notes" maxlength="500" style="font-family:inherit">' + esc(r.notes || '') + '</textarea></div>' +
+      '<div id="testRes"></div>' +
+      '<div class="actions"><button type="button" class="btn" id="rBack">← Kembali</button><button type="button" class="btn" id="rTest">Uji SNMP</button><button type="submit" class="btn primary">Simpan</button></div></form>';
+    const fm = $('#rForm', p);
+    $('#rBack', p).onclick = () => tabRouters(p);
+    $('#rTest', p).onclick = e => busy(e.target, async () => {
+      const body = { host: fm.host.value.trim(), community: fm.community.value.trim(), snmp_port: +fm.snmp_port.value || 161, id: r.id };
+      const res = await api('/api/routers/test', body).catch(err => ({ ok: false, error: err.message }));
+      const box = $('#testRes', p);
+      if (res.ok) {
+        box.innerHTML = '<div class="testres ok">✓ Terhubung dalam ' + res.ms + ' ms · <b>' + esc(res.name) + '</b> · ' + esc(res.descr || '') + (res.version ? ' · ROS ' + esc(res.version) : '') + ' · ' + res.interfaces + ' interface · uptime ' + fmtDur(res.uptime) + '</div>';
+        if (!fm.name.value.trim()) fm.name.value = res.name || '';
+        const cur = $$('#wanPick input:checked', p).map(x => x.value);
+        $('#wanPick', p).innerHTML = wanPickHtml(res.ifs, cur.length ? cur : r.wan_ifs);
+      } else box.innerHTML = '<div class="testres err">✗ Gagal: ' + esc(res.error) + ' — cek IP, community, firewall/UDP 161, dan daftar addresses di /snmp community.</div>';
+    });
+    fm.onsubmit = async ev => {
+      ev.preventDefault();
+      const body = {
+        id: isNew ? '' : r.id, name: fm.name.value.trim(), site: fm.site.value.trim(), host: fm.host.value.trim(), community: fm.community.value.trim(),
+        snmp_port: +fm.snmp_port.value || 161, poll_interval: +fm.poll_interval.value || 0, enabled: fm.enabled.checked, ping: fm.ping.checked,
+        store_dynamic: fm.store_dynamic.checked, notes: fm.notes.value, wan_ifs: $$('#wanPick input:checked', p).map(x => x.value),
+      };
+      const btn = fm.querySelector('[type=submit]');
+      try {
+        const res = await busy(btn, () => api('/api/routers/save', { router: body }));
+        toast('Router ' + body.name + ' disimpan', 'ok');
+        await loadRouters();
+        if (isNew) { $('#dlgSettings').close(); go(res.id); } else tabRouters(p);
+      } catch (e) { toast(e.message, 'err'); }
+    };
+  }
+  function wanPickHtml(ifs, sel) {
+    sel = (sel || []).map(String);
+    const known = new Set(ifs.map(f => f.idx));
+    const extra = sel.filter(i => !known.has(i)).map(i => ({ idx: i, name: 'ifIndex ' + i }));
+    const all = ifs.concat(extra);
+    if (!all.length) return '<div class="muted sm" style="padding:8px 0">Daftar interface belum tersedia.</div>';
+    return all.map(f => '<label class="chk"><input type="checkbox" value="' + esc(f.idx) + '"' + (sel.includes(String(f.idx)) ? ' checked' : '') + '> ' + esc(f.name) + ' <span class="muted sm">#' + esc(f.idx) + '</span></label>').join('');
+  }
+
+  // ---------- Alert ----------
+  async function tabAlerts(p) {
+    const s = await api('/api/settings');
+    const a = s.alerts;
+    const rule = (lbl, key, thrs) => '<div class="rule">' + chk(lbl, key, a[key]) + '<div>' + (thrs || '') + '</div></div>';
+    const thr = (name, unit, min, max) => '<div style="display:flex;align-items:center;gap:6px"><input type="number" name="' + name + '" value="' + a[name] + '" min="' + min + '" max="' + max + '" autocomplete="off" style="min-height:34px"><span class="muted sm">' + unit + '</span></div>';
+    p.innerHTML = '<h3>Alert &amp; Notifikasi</h3><p class="lead">Notifikasi real-time ke Telegram dan/atau webhook (Discord, Slack, gateway WhatsApp). Semua insiden juga dicatat di Event Log.</p>' +
+      '<form class="form" id="aForm" autocomplete="off">' +
+      '<fieldset><legend>Telegram Bot</legend>' + chk('Aktifkan Telegram', 'telegram_enabled', a.telegram_enabled) + '<div class="row">' +
+      inp('Bot token', 'telegram_token', a.telegram_token, 'text', 'placeholder="123456:ABC-DEF…"', 'Dari @BotFather') +
+      inp('Chat ID', 'telegram_chat', a.telegram_chat, 'text', 'placeholder="-100123456789"', 'Pisahkan dengan koma untuk beberapa chat/grup') +
+      '</div><div style="margin-top:10px"><button type="button" class="btn sm" data-test="telegram">Kirim Test Alert ke Telegram</button></div></fieldset>' +
+      '<fieldset><legend>Generic Webhook</legend>' + chk('Aktifkan Webhook', 'webhook_enabled', a.webhook_enabled) + '<div class="row">' +
+      inp('URL webhook', 'webhook_url', a.webhook_url, 'url', 'placeholder="https://discord.com/api/webhooks/…"') +
+      sel('Format payload', 'webhook_format', a.webhook_format, [['discord', 'Discord ({content})'], ['slack', 'Slack ({text})'], ['json', 'JSON lengkap (generic / WA gateway)'], ['text', 'Teks sederhana ({message,text})']]) +
+      '</div><div><label>Header tambahan (JSON, opsional)</label><textarea name="webhook_headers" placeholder=\'{"Authorization":"Bearer xxxx"}\'>' + esc(a.webhook_headers) + '</textarea></div>' +
+      '<div style="margin-top:10px"><button type="button" class="btn sm" data-test="webhook">Kirim Test Alert ke Webhook</button></div></fieldset>' +
+      '<fieldset><legend>Aturan alert</legend>' +
+      rule('Router unreachable / SNMP timeout &amp; recovery (dengan durasi downtime)', 'rule_router_down') +
+      rule('Interface WAN / kritis Down &amp; Up', 'rule_iface_down') +
+      rule('CPU load melebihi', 'rule_cpu', thr('cpu_thr', '%', 1, 100)) +
+      rule('RAM melebihi', 'rule_ram', thr('ram_thr', '%', 1, 100)) +
+      rule('Suhu board melebihi', 'rule_temp', thr('temp_thr', '°C', 20, 150)) +
+      rule('Utilisasi link WAN/kritis ≥', 'rule_util', thr('util_thr', '%', 1, 100)) +
+      rule('Packet loss ≥ (ping)', 'rule_ping', thr('loss_thr', '%', 1, 100)) +
+      '<div class="rule"><span class="sm muted" style="padding-left:27px">Latency ping melebihi (aturan ping)</span><div>' + thr('latency_thr', 'ms', 1, 10000) + '</div></div>' +
+      '</fieldset>' +
+      '<fieldset><legend>Anti-spam (debounce, cooldown, flapping)</legend><div class="row">' +
+      inp('Debounce (polling berturut-turut)', 'debounce', a.debounce, 'number', 'min="1" max="20"', 'Kondisi buruk harus terjadi N× berturut-turut sebelum alert') +
+      inp('Recovery setelah (polling normal)', 'recover_debounce', a.recover_debounce, 'number', 'min="1" max="20"') +
+      inp('Cooldown (detik)', 'cooldown', a.cooldown, 'number', 'min="0" max="86400"', 'Jeda minimal notifikasi ulang untuk alert yang sama') +
+      inp('Flapping: jumlah perubahan', 'flap_count', a.flap_count, 'number', 'min="2" max="50"') +
+      inp('Flapping: jendela (detik)', 'flap_window', a.flap_window, 'number', 'min="60" max="86400"') +
+      inp('Label pengirim', 'label', a.label, 'text', 'maxlength="40"') +
+      '</div>' + chk('Kirim notifikasi recovery (kembali normal)', 'notify_recovery', a.notify_recovery) + '</fieldset>' +
+      '<div class="actions"><button type="submit" class="btn primary">Simpan pengaturan alert</button></div></form>';
+    const fm = $('#aForm', p);
+    const collect = () => {
+      const o = {};
+      for (const k of ['telegram_enabled', 'webhook_enabled', 'notify_recovery', 'rule_router_down', 'rule_iface_down', 'rule_cpu', 'rule_ram', 'rule_temp', 'rule_util', 'rule_ping']) o[k] = fm.elements[k].checked;
+      for (const k of ['telegram_token', 'telegram_chat', 'webhook_url', 'webhook_format', 'webhook_headers', 'label']) o[k] = fm.elements[k].value.trim();
+      for (const k of ['cpu_thr', 'ram_thr', 'temp_thr', 'util_thr', 'loss_thr', 'latency_thr', 'debounce', 'recover_debounce', 'cooldown', 'flap_count', 'flap_window']) o[k] = numOf(fm, k);
+      if (o.webhook_headers) { try { JSON.parse(o.webhook_headers); } catch (e) { throw new Error('Header webhook harus JSON yang valid'); } }
+      return o;
+    };
+    fm.onsubmit = async ev => {
+      ev.preventDefault();
+      try { await busy(fm.querySelector('[type=submit]'), () => api('/api/settings', { alerts: collect() })); toast('Pengaturan alert disimpan', 'ok'); await refreshMe(); }
+      catch (e) { toast(e.message, 'err'); }
+    };
+    $$('[data-test]', p).forEach(b => b.onclick = () => busy(b, async () => {
+      try {
+        await api('/api/settings', { alerts: collect() });
+        const r = await api('/api/alerts/test', { channel: b.dataset.test });
+        const x = r.results[b.dataset.test];
+        if (x && x.ok) toast('Test alert terkirim ke ' + b.dataset.test + ' ✓', 'ok'); else toast('Gagal kirim: ' + (x ? x.error : 'tidak ada kanal'), 'err', 8000);
+      } catch (e) { toast(e.message, 'err'); }
+    }));
+  }
+
+  // ---------- Polling & data ----------
+  async function tabData(p) {
+    const s = await api('/api/settings');
+    const tzOpts = [[420, 'WIB (UTC+7)'], [480, 'WITA (UTC+8)'], [540, 'WIT (UTC+9)'], [0, 'UTC'], [s.tz_offset_min, 'Saat ini: UTC' + (s.tz_offset_min >= 0 ? '+' : '') + (s.tz_offset_min / 60)]]
+      .filter((o, i, arr) => arr.findIndex(x => x[0] === o[0]) === i);
+    const tg = s.ping.targets.map(t => t.name + ' | ' + t.host).join('\n');
+    p.innerHTML = '<h3>Polling &amp; Data</h3><p class="lead">Interval polling, retensi database multi-tier, dan target ping upstream.</p><form class="form" id="dForm" autocomplete="off">' +
+      '<fieldset><legend>SNMP poller</legend><div class="row">' +
+      inp('Interval polling global (dtk)', 'poll_interval', s.poll_interval, 'number', 'min="2" max="3600"', 'Disarankan 3–5 dtk') +
+      inp('Timeout SNMP (dtk)', 'snmp_timeout', s.snmp_timeout, 'number', 'min="0.5" max="10" step="0.5"') +
+      inp('Retry SNMP', 'snmp_retries', s.snmp_retries, 'number', 'min="0" max="5"') +
+      sel('Zona waktu (kuota harian & grafik)', 'tz_offset_min', s.tz_offset_min, tzOpts) + '</div></fieldset>' +
+      '<fieldset><legend>Retensi data (downsampling otomatis)</legend><div class="row">' +
+      inp('Raw (jam)', 'raw_hours', s.retention.raw_hours, 'number', 'min="1" max="168"', 'Resolusi polling asli') +
+      inp('Roll-up 1 menit (hari)', 'm1_days', s.retention.m1_days, 'number', 'min="1" max="31"', 'AVG + MAX') +
+      inp('Roll-up 5 menit (hari)', 'm5_days', s.retention.m5_days, 'number', 'min="7" max="400"') +
+      inp('Roll-up 1 jam (hari)', 'h1_days', s.retention.h1_days, 'number', 'min="30" max="1830"') +
+      inp('Insiden selesai (hari)', 'incidents_days', s.retention.incidents_days, 'number', 'min="7" max="730"') + '</div></fieldset>' +
+      '<fieldset><legend>Latency &amp; packet loss</legend>' + chk('Aktifkan ping worker', 'ping_enabled', s.ping.enabled) + '<div class="row">' +
+      inp('Interval ping (dtk)', 'ping_interval', s.ping.interval, 'number', 'min="5" max="3600"') +
+      inp('Paket per siklus', 'ping_count', s.ping.count, 'number', 'min="1" max="20"') +
+      inp('Timeout per paket (dtk)', 'ping_timeout', s.ping.timeout, 'number', 'min="0.2" max="5" step="0.1"') + '</div>' +
+      '<div><label>Target upstream (satu per baris: <span class="mono">Nama | host</span>, TCP: <span class="mono">tcp://host:port</span>)</label><textarea name="targets" rows="5">' + esc(tg) + '</textarea>' +
+      '<div class="hint">IP router otomatis di-ping bila opsi “Ping router” aktif di pengaturan router.</div></div></fieldset>' +
+      '<fieldset><legend>Web & sesi</legend><div class="row">' +
+      inp('Port web', 'web_port', s.web_port, 'number', 'min="1" max="65535"', 'Perlu restart service') +
+      inp('Durasi sesi login (jam)', 'session_hours', s.session_hours, 'number', 'min="1" max="2160"') + '</div>' +
+      chk('Di belakang reverse proxy (percayai X-Forwarded-For untuk rate-limit login)', 'trust_proxy', s.trust_proxy) +
+      chk('Cookie Secure (aktifkan hanya bila panel diakses via HTTPS)', 'cookie_secure', s.cookie_secure) + '</fieldset>' +
+      '<div class="actions"><button type="submit" class="btn primary">Simpan</button></div></form>';
+    const fm = $('#dForm', p);
+    fm.onsubmit = async ev => {
+      ev.preventDefault();
+      const targets = fm.targets.value.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+        const parts = l.split('|').map(x => x.trim());
+        return parts.length > 1 ? { name: parts[0], host: parts[1] } : { name: parts[0], host: parts[0] };
+      });
+      const body = {
+        poll_interval: numOf(fm, 'poll_interval'), snmp_timeout: numOf(fm, 'snmp_timeout'), snmp_retries: numOf(fm, 'snmp_retries'),
+        tz_offset_min: numOf(fm, 'tz_offset_min'), web_port: numOf(fm, 'web_port'), session_hours: numOf(fm, 'session_hours'),
+        trust_proxy: fm.trust_proxy.checked, cookie_secure: fm.cookie_secure.checked,
+        retention: { raw_hours: numOf(fm, 'raw_hours'), m1_days: numOf(fm, 'm1_days'), m5_days: numOf(fm, 'm5_days'), h1_days: numOf(fm, 'h1_days'), incidents_days: numOf(fm, 'incidents_days') },
+        ping: { enabled: fm.ping_enabled.checked, interval: numOf(fm, 'ping_interval'), count: numOf(fm, 'ping_count'), timeout: numOf(fm, 'ping_timeout'), targets },
+      };
+      try {
+        const r = await busy(fm.querySelector('[type=submit]'), () => api('/api/settings', body));
+        toast(r.restart_needed ? 'Disimpan. Port web berubah — restart service: systemctl restart mikrotik-monitor' : 'Pengaturan disimpan', r.restart_needed ? 'warn' : 'ok', r.restart_needed ? 9000 : 3000);
+        await refreshMe(); tabData(p);
+      } catch (e) { toast(e.message, 'err'); }
+    };
+  }
+
+  // ---------- Users ----------
+  async function tabUsers(p) {
+    const users = await api('/api/users');
+    p.innerHTML = '<h3>Pengguna</h3><p class="lead"><b>admin</b>: konfigurasi penuh · <b>viewer</b>: hanya-baca untuk tim lapangan/NOC.</p>' +
+      '<table class="ltable"><thead><tr><th>Username</th><th>Role</th><th></th></tr></thead><tbody>' +
+      users.map(u => '<tr><td><b>' + esc(u.username) + '</b>' + (u.username === S.me.user ? ' <span class="muted sm">(Anda)</span>' : '') + '</td><td><span class="tag ' + (u.role === 'admin' ? 'wan' : '') + '">' + u.role + '</span></td>' +
+        '<td class="act"><button class="btn sm" data-ue="' + esc(u.username) + '">Edit</button> ' + (u.username !== S.me.user ? '<button class="btn sm ghost" style="color:var(--bad)" data-ud="' + esc(u.username) + '">Hapus</button>' : '') + '</td></tr>').join('') +
+      '</tbody></table>' +
+      '<form class="form" id="uForm" autocomplete="off" style="margin-top:16px"><fieldset><legend id="uLegend">Tambah pengguna</legend><div class="row">' +
+      inp('Username', 'username', '', 'text', 'required maxlength="32" pattern="[A-Za-z0-9_.\\-]{2,32}"') +
+      sel('Role', 'role', 'viewer', [['viewer', 'viewer (hanya-baca)'], ['admin', 'admin (konfigurasi penuh)']]) +
+      inp('Sandi', 'password', '', 'password', 'minlength="8" autocomplete="new-password"', 'Min 8 karakter. Saat edit: kosongkan bila tidak diubah') +
+      '</div><div class="actions" style="position:static"><button type="button" class="btn" id="uReset">Baru</button><button type="submit" class="btn primary">Simpan pengguna</button></div></fieldset></form>';
+    const fm = $('#uForm', p);
+    const reset = () => { fm.reset(); fm.username.readOnly = false; $('#uLegend', p).textContent = 'Tambah pengguna'; };
+    $('#uReset', p).onclick = reset;
+    $$('[data-ue]', p).forEach(b => b.onclick = () => {
+      const u = users.find(x => x.username === b.dataset.ue);
+      fm.username.value = u.username; fm.username.readOnly = true; fm.role.value = u.role; fm.password.value = '';
+      $('#uLegend', p).textContent = 'Edit ' + u.username; fm.scrollIntoView({ behavior: 'smooth' });
+    });
+    $$('[data-ud]', p).forEach(b => b.onclick = async () => {
+      const c = await confirmDlg('Hapus pengguna', 'Hapus akun ' + b.dataset.ud + '? Semua sesi login-nya akan diputus.', 'Hapus');
+      if (!c.ok) return;
+      try { await api('/api/users/delete', { username: b.dataset.ud }); toast('Pengguna dihapus', 'ok'); tabUsers(p); } catch (e) { toast(e.message, 'err'); }
+    });
+    fm.onsubmit = async ev => {
+      ev.preventDefault();
+      try {
+        await busy(fm.querySelector('[type=submit]'), () => api('/api/users/save', { username: fm.username.value.trim(), role: fm.role.value, password: fm.password.value }));
+        toast('Pengguna disimpan', 'ok'); tabUsers(p);
+      } catch (e) { toast(e.message, 'err'); }
+    };
+  }
+
+  // ---------- Backup ----------
+  async function tabBackup(p) {
+    p.innerHTML = '<h3>Backup &amp; Restore</h3><p class="lead">Unduh seluruh konfigurasi (router, alert, pengguna, label interface) sebagai <span class="mono">config.json</span>. Riwayat trafik (history.db) tidak termasuk.</p>' +
+      '<div class="banner warn">File backup berisi community SNMP, token Telegram, dan hash sandi. Simpan di tempat aman.</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px"><a class="btn primary" href="/api/backup" download>⬇ Download backup config.json</a></div>' +
+      '<fieldset class="form" style="border:1px solid var(--border);border-radius:12px;padding:12px 14px"><legend style="font-weight:650;padding:0 6px">Restore</legend>' +
+      '<p class="sm muted" style="margin-top:0">Pilih file backup JSON. Konfigurasi saat ini akan <b>diganti</b>. Bila backup tidak berisi pengguna, pengguna saat ini dipertahankan. Format config versi 1 (single host) juga diterima.</p>' +
+      '<input type="file" id="rsFile" accept=".json,application/json" style="min-height:auto;padding:8px"><div id="rsInfo" class="sm" style="margin:8px 0"></div>' +
+      '<button class="btn danger" id="rsBtn" disabled>Restore konfigurasi</button></fieldset>';
+    let data = null;
+    $('#rsFile', p).onchange = e => {
+      const f = e.target.files[0]; data = null; $('#rsBtn', p).disabled = true;
+      if (!f) return;
+      const rd = new FileReader();
+      rd.onload = () => {
+        try {
+          data = JSON.parse(rd.result);
+          const n = Array.isArray(data.routers) ? data.routers.length : (data.host ? 1 : 0);
+          $('#rsInfo', p).innerHTML = '✓ File valid: <b>' + n + '</b> router, <b>' + ((data.users || []).length) + '</b> pengguna.';
+          $('#rsBtn', p).disabled = false;
+        } catch (err) { $('#rsInfo', p).innerHTML = '<span class="lvl-bad">✗ Bukan file JSON valid</span>'; }
+      };
+      rd.readAsText(f);
+    };
+    $('#rsBtn', p).onclick = async () => {
+      if (!data) return;
+      const c = await confirmDlg('Restore konfigurasi', 'Ganti seluruh konfigurasi dengan isi file backup? Tindakan ini tidak bisa dibatalkan (kecuali dengan backup lain).', 'Restore');
+      if (!c.ok) return;
+      try { const r = await api('/api/restore', { config: data }); toast('Konfigurasi dipulihkan (' + r.routers + ' router)', 'ok'); await loadRouters(); await refreshMe(); }
+      catch (e) { toast(e.message, 'err'); }
+    };
+  }
+
+  // ---------- Diagnostik ----------
+  let diagTimer = 0;
+  async function tabDiag(p) {
+    const render = async () => {
+      const d = await api('/api/diag');
+      const mb = b => isNum(b) ? (b / 1048576).toFixed(1) + ' MB' : '—';
+      const kv = (k, v) => '<div><div class="k">' + k + '</div><div class="v">' + v + '</div></div>';
+      const wm = Object.entries(d.watermarks).map(([k, v]) => k.replace('wm_', '') + ': ' + (v ? fmtShortDT(+v) : '—')).join(' · ');
+      p.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3>System Diagnostics</h3><button class="btn sm" id="dgRef">Refresh</button></div>' +
+        '<p class="lead">Status internal aplikasi (otomatis diperbarui tiap 5 dtk).</p>' +
+        '<div class="kv">' + kv('Versi aplikasi', esc(d.version)) + kv('Python', esc(d.python)) + kv('SQLite', esc(d.sqlite)) + kv('Platform', esc(d.platform)) +
+        kv('Uptime proses', fmtDur(d.uptime)) + kv('Memori (RSS)', mb(d.rss)) + kv('Thread aktif', d.threads_total) + kv('Sesi login', d.sessions) +
+        kv('Ukuran database', mb(d.db.db) + ' <span class="muted sm">+ WAL ' + mb(d.db.db_wal) + '</span>') + kv('Mode ping', esc(d.ping_mode || '—')) +
+        kv('Notifikasi', 'terkirim ' + d.notifier.sent + ' · gagal ' + d.notifier.failed + ' · antri ' + d.notifier.queue) + kv('Lokasi DB', '<span class="mono sm">' + esc(d.db_path) + '</span>') + '</div>' +
+        (d.notifier.last_err ? '<div class="banner err">Error notifikasi terakhir: ' + esc(d.notifier.last_err) + '</div>' : '') +
+        '<h3 style="margin:8px 0">Thread worker</h3><div style="overflow-x:auto"><table class="ltable"><thead><tr><th>Thread</th><th>Status</th><th>Terakhir</th><th>Run / Error</th><th>Info</th></tr></thead><tbody>' +
+        d.threads.map(t => {
+          const stale = t.age != null && t.age > Math.max(60, (t.interval || 10) * 4);
+          const info = [t.router, isNum(t.poll_ms) ? t.poll_ms + ' ms' : '', t.mode, isNum(t.targets) ? t.targets + ' target' : '', isNum(t.took_ms) ? t.took_ms + ' ms' : '', isNum(t.queue) ? 'antri ' + t.queue : ''].filter(Boolean).join(' · ');
+          return '<tr><td class="mono">' + esc(t.name) + '</td><td>' + (!t.ok ? '<span class="lvl-bad">error</span>' : stale ? '<span class="lvl-warn">macet?</span>' : '<span class="lvl-ok">ok</span>') + '</td>' +
+            '<td class="num">' + (t.age != null ? t.age + ' dtk lalu' : '—') + '</td><td class="num">' + t.runs + ' / ' + t.errors + '</td><td class="sm">' + esc(info) + (t.error ? '<div class="lvl-bad">' + esc(t.error) + '</div>' : '') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        '<h3 style="margin:16px 0 8px">Isi database</h3><div class="kv">' + Object.entries(d.rows).map(([k, v]) => kv(k, isNum(v) ? v.toLocaleString('id-ID') + ' baris' : '—')).join('') + '</div>' +
+        '<div class="sm muted" style="margin:-6px 0 14px">Watermark roll-up: ' + esc(wm) + '</div>' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0"><h3>Log terakhir</h3><div class="seg sm" id="lgSeg"><button data-l="warn" class="on">Warning &amp; Error</button><button data-l="all">Semua</button></div></div>' +
+        '<div class="logs" id="lgBox"></div>';
+      const logs = d.logs;
+      const show = mode => {
+        const L = logs.filter(l => mode === 'all' || l.level === 'WARNING' || l.level === 'ERROR' || l.level === 'CRITICAL');
+        $('#lgBox', p).innerHTML = L.length ? L.map(l => '<div class="' + l.level + '">' + esc(new Date(l.ts * 1000).toLocaleString('id-ID')) + ' ' + l.level + ' ' + esc(l.src) + ': ' + esc(l.msg) + '</div>').join('') : '<div class="muted">Tidak ada log.</div>';
+        $$('#lgSeg button', p).forEach(b => b.classList.toggle('on', b.dataset.l === mode));
+      };
+      let mode = tabDiag.mode || 'warn';
+      show(mode);
+      $$('#lgSeg button', p).forEach(b => b.onclick = () => { tabDiag.mode = b.dataset.l; show(b.dataset.l); });
+      $('#dgRef', p).onclick = () => render();
+    };
+    await render();
+    diagTimer = setInterval(() => { if (setTab === 'diag' && $('#dlgSettings').open) render().catch(() => {}); }, 5000);
+  }
+
+  // ---------- Akun ----------
+  async function tabAccount(p) {
+    p.innerHTML = '<h3>Akun</h3><p class="lead">Masuk sebagai <b>' + esc(S.me.user) + '</b> · role <span class="tag ' + (isAdmin() ? 'wan' : '') + '">' + esc(S.me.role) + '</span> · NOC Monitor v' + esc(S.me.version) + '</p>' +
+      (isAdmin() ? '' : '<div class="banner warn">Akun viewer bersifat hanya-baca. Hubungi admin untuk mengubah konfigurasi.</div>') +
+      '<form class="form" id="pwForm" autocomplete="off"><fieldset><legend>Ganti sandi</legend><div class="row">' +
+      inp('Sandi lama', 'old', '', 'password', 'required autocomplete="current-password"') +
+      inp('Sandi baru', 'new', '', 'password', 'required minlength="8" autocomplete="new-password"') +
+      inp('Ulangi sandi baru', 'new2', '', 'password', 'required minlength="8" autocomplete="new-password"') +
+      '</div><div class="hint">Mengganti sandi akan memutus sesi login Anda di perangkat lain.</div>' +
+      '<div class="actions" style="position:static"><button type="submit" class="btn primary">Ganti sandi</button></div></fieldset></form>' +
+      '<button class="btn" id="btnLogout" style="color:var(--bad)">Keluar (logout)</button>';
+    const fm = $('#pwForm', p);
+    fm.onsubmit = async ev => {
+      ev.preventDefault();
+      if (fm.new.value !== fm.new2.value) return toast('Konfirmasi sandi tidak sama', 'err');
+      try {
+        await busy(fm.querySelector('[type=submit]'), () => api('/api/account/password', { old: fm.old.value, new: fm.new.value }));
+        toast('Sandi berhasil diganti', 'ok'); fm.reset(); $('#pwBanner').hidden = true;
+      } catch (e) { toast(e.message, 'err'); }
+    };
+    $('#btnLogout', p).onclick = async () => { try { await api('/api/logout', {}); } catch (e) { /* abaikan */ } location.href = '/login'; };
+  }
+
+  // =====================================================================
+  // INIT
+  // =====================================================================
+  async function refreshMe() {
+    S.me = await api('/api/me');
+    S.th = S.me.thresholds || {};
+    document.body.classList.toggle('is-viewer', !isAdmin());
+    $$('.admin-only').forEach(el => { el.hidden = !isAdmin(); });
+    $('#pwBanner').hidden = !(S.me.initial_password && isAdmin());
+    $('#foot').textContent = 'NOC Monitor v' + S.me.version + ' · ' + S.me.user + ' (' + S.me.role + ') · polling ' + S.me.poll_interval + ' dtk · data tersimpan di server · © 2026 suwazed';
+  }
+  async function init() {
+    try {
+      await refreshMe();
+      await loadRouters();
+    } catch (e) {
+      setLive('bad', 'Gagal memuat'); toast(e.message, 'err'); setTimeout(init, 5000); return;
+    }
+    const m = location.hash.match(/^#\/r\/([\w-]+)/);
+    let rid = m ? m[1] : (location.hash === '#/overview' ? 'overview' : S.rid);
+    if (!S.routers.length) rid = 'overview';
+    else if (rid !== 'overview' && !S.routers.some(r => r.id === rid)) rid = S.routers.length === 1 ? S.routers[0].id : 'overview';
+    S.rid = '__init__';
+    go(rid);
+    if (!S.routers.length && isAdmin()) setTimeout(() => openSettings('routers', 'new'), 400);
+  }
+  window.addEventListener('resize', () => { if (S.rid !== 'overview' && usageData) { clearTimeout(window.__ur); window.__ur = setTimeout(renderUsage, 200); } });
+  init();
+})();
