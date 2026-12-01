@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.11.1 — 2026-12-01
+- Walk pelengkap (status/kecepatan/error interface, CPU, storage, sensor, hotspot, metadata) yang timeout tidak lagi menggagalkan seluruh poll: dipakai hasil sebelumnya. Poll hanya gagal bila data sistem atau counter trafik tidak terbaca
+- Log: WARNING "SNMP gagal" hanya untuk poll yang gagal penuh; percobaan ulang walk, walk adaptif, dan walk pelengkap yang timeout dicatat di level DEBUG
+
 ## 2.11.0 — 2026-12-01
 - SNMP lewat tunnel lebih andal: GETBULK max-repetitions default 8 (sebelumnya 24) agar respons tidak melebihi MTU tunnel dan terfragmentasi; bisa diatur di Pengaturan › Polling & Data (`snmp_max_rep`, 1–24)
 - Walk yang timeout diulang sekali dengan max-repetitions separuhnya sebelum polling dinyatakan gagal

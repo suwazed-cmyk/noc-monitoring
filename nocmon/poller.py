@@ -92,6 +92,7 @@ class Collector:
         self.ppp_names = None  # nama user dari interface <pppoe-NAMA>; None = belum diketahui
         self.ppp_active = None
         self.hs_note = ""
+        self.last_opt = {"hotspot": None}  # hasil walk pelengkap terakhir (cadangan saat timeout)
         self.mode64 = True
         self.meta_changed = False
 
@@ -111,32 +112,40 @@ class Collector:
             r = s.walk(oid)
         return r, time.time()
 
-    def _opt(self, fut, default=None):
+    def _opt(self, fut, default=None, key=None):
+        # Walk pelengkap. Timeout di jalur lossy tidak menggagalkan seluruh poll bila hasil sebelumnya ada:
+        # dipakai nilai terakhir (dicatat DEBUG). Tanpa hasil sebelumnya, timeout tetap diteruskan.
         try:
-            return fut.result()
-        except SnmpTimeout:
+            res = fut.result()
+        except SnmpTimeout as e:
+            if key is not None and key in self.last_opt:
+                log.debug("[%s] walk %s timeout, pakai hasil sebelumnya: %s", self.rid, key, e)
+                return self.last_opt[key]
             raise
         except Exception as e:
-            log.debug("[%s] walk opsional gagal: %s", self.rid, e)
+            log.debug("[%s] walk opsional gagal (poll tetap jalan): %s", self.rid, e)
             return default
+        if key is not None:
+            self.last_opt[key] = res
+        return res
 
     def _refresh_meta(self):
         f = {k: self.ex.submit(self._walk, O[k]) for k in
              ("ifName", "ifAlias", "ifType", "ifSpeed", "hrStType", "hrStDescr", "hrStUnits", "hrStSize",
               "mtGaugeName", "mtGaugeUnit")}
-        names = self._opt(f["ifName"], {}) or {}
+        names = self._opt(f["ifName"], {}, "ifName") or {}
         if not names:
             names = self._walk(O["ifDescr"])
         names = {k: str(v).strip() for k, v in names.items()}
         changed = names != self.names
         self.names = names
-        self.aliases = {k: str(v).strip() for k, v in (self._opt(f["ifAlias"], {}) or {}).items()}
-        self.types = {k: int(v or 0) for k, v in (self._opt(f["ifType"], {}) or {}).items()}
-        self.speed32 = {k: int(v or 0) for k, v in (self._opt(f["ifSpeed"], {}) or {}).items()}
-        stt = self._opt(f["hrStType"], {}) or {}
-        std = self._opt(f["hrStDescr"], {}) or {}
-        self.st_units = {k: int(v or 1) for k, v in (self._opt(f["hrStUnits"], {}) or {}).items()}
-        self.st_size = {k: int(v or 0) for k, v in (self._opt(f["hrStSize"], {}) or {}).items()}
+        self.aliases = {k: str(v).strip() for k, v in (self._opt(f["ifAlias"], {}, "ifAlias") or {}).items()}
+        self.types = {k: int(v or 0) for k, v in (self._opt(f["ifType"], {}, "ifType") or {}).items()}
+        self.speed32 = {k: int(v or 0) for k, v in (self._opt(f["ifSpeed"], {}, "ifSpeed") or {}).items()}
+        stt = self._opt(f["hrStType"], {}, "hrStType") or {}
+        std = self._opt(f["hrStDescr"], {}, "hrStDescr") or {}
+        self.st_units = {k: int(v or 1) for k, v in (self._opt(f["hrStUnits"], {}, "hrStUnits") or {}).items()}
+        self.st_size = {k: int(v or 0) for k, v in (self._opt(f["hrStSize"], {}, "hrStSize") or {}).items()}
         self.st_ram = self.st_disk = None
         for k in sorted(set(stt) | set(std), key=lambda x: int(x) if x.isdigit() else 0):
             t = str(stt.get(k, ""))
@@ -145,8 +154,8 @@ class Collector:
                 self.st_ram = k
             elif self.st_disk is None and (t.endswith(".25.2.1.4") or "disk" in d or "flash" in d):
                 self.st_disk = k
-        gn = self._opt(f["mtGaugeName"], {}) or {}
-        gu = self._opt(f["mtGaugeUnit"], {}) or {}
+        gn = self._opt(f["mtGaugeName"], {}, "mtGaugeName") or {}
+        gu = self._opt(f["mtGaugeUnit"], {}, "mtGaugeUnit") or {}
         self.gauges = {k: (str(v), int(gu.get(k, 0) or 0)) for k, v in gn.items()}
         self.meta_ts = time.time()
         self.meta_changed = self.meta_changed or changed
@@ -230,18 +239,18 @@ class Collector:
             self.mode64 = False
             cin, t_in = self._walk_t(O["in32"])
             cout, t_out = self._walk_t(O["out32"])
-        oper = self._opt(f["ifOper"], {}) or {}
-        admin = self._opt(f["ifAdmin"], {}) or {}
-        hspeed = self._opt(f["ifHighSpeed"], {}) or {}
-        ierr = self._opt(f["ifInErr"], {}) or {}
-        oerr = self._opt(f["ifOutErr"], {}) or {}
-        idisc = self._opt(f["ifInDisc"], {}) or {}
-        odisc = self._opt(f["ifOutDisc"], {}) or {}
-        cpu = self._opt(f["hrCpu"], {}) or {}
-        used = self._opt(f["hrStUsed"], {}) or {}
-        gval = self._opt(f["mtGaugeVal"], {}) or {}
+        oper = self._opt(f["ifOper"], {}, "ifOper") or {}
+        admin = self._opt(f["ifAdmin"], {}, "ifAdmin") or {}
+        hspeed = self._opt(f["ifHighSpeed"], {}, "ifHighSpeed") or {}
+        ierr = self._opt(f["ifInErr"], {}, "ifInErr") or {}
+        oerr = self._opt(f["ifOutErr"], {}, "ifOutErr") or {}
+        idisc = self._opt(f["ifInDisc"], {}, "ifInDisc") or {}
+        odisc = self._opt(f["ifOutDisc"], {}, "ifOutDisc") or {}
+        cpu = self._opt(f["hrCpu"], {}, "hrCpu") or {}
+        used = self._opt(f["hrStUsed"], {}, "hrStUsed") or {}
+        gval = self._opt(f["mtGaugeVal"], {}, "mtGaugeVal") or {}
         if hs_fut is not None:
-            self.hs_count = self._opt(hs_fut, self.hs_count)
+            self.hs_count = self._opt(hs_fut, self.hs_count, "hotspot")
             if self.hs_count is not None:
                 self.hs_ts = time.time()  # None = daftar interface belum ada → coba lagi di polling berikut
         if not self.names and not cin:
@@ -389,7 +398,10 @@ class RouterPoller(threading.Thread):
                     if not isinstance(e, SnmpError):
                         log.exception("[%s] polling error", r["name"])
                     elif fails in (1, 10) or fails % 120 == 0:
+                        # hanya poll yang gagal penuh; percobaan walk/retry di dalam poll dicatat DEBUG
                         log.warning("[%s] SNMP gagal (%dx): %s", r["name"], fails, err)
+                    else:
+                        log.debug("[%s] SNMP gagal (%dx): %s", r["name"], fails, err)
                     for f in last_ifs:
                         f.update({"rin": None, "rout": None, "util": None})
                     LIVE[rid] = {"id": rid, "name": r["name"], "host": r["host"], "ok": False,

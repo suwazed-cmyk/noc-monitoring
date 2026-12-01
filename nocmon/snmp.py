@@ -1,7 +1,10 @@
 """Klien SNMP v2c minimal (BER encoder/decoder murni Python) — GET, GETNEXT, GETBULK, WALK."""
+import logging
 import random
 import socket
 import time
+
+log = logging.getLogger("nocmon.snmp")
 
 
 class SnmpError(Exception):
@@ -261,6 +264,8 @@ class Snmp:
                     if adapted or max_rep <= 1:
                         raise
                     adapted = True
+                    log.debug("walk %s:%d %s timeout di max_rep=%d, diulang dengan %d",
+                              self.host, self.port, base, max_rep, max(1, max_rep // 2))
                     max_rep = max(1, max_rep // 2)
                     self.walk_adapt += 1
                     continue
