@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.3.2 — 2026-12-01
+- Port SNMP router dari panel ikut dikunci
+
 ## 2.3.1 — 2026-12-01
 - Tombol + Tambah Router di Ringkasan membuka daftar router dulu, sehingga router yang sudah ada terlihat
 - Router dari panel ditandai 🔒 dan nama, IP, serta community-nya dikunci; IP atau nama yang sama tidak bisa ditambahkan dua kali

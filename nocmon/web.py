@@ -604,6 +604,9 @@ def make_handler(app):
             raise ApiError("Nama router wajib diisi")
         rid = str(r.get("id") or "")
         r = {k: v for k, v in r.items() if k != "managed"}
+        ex0 = app.cfg.router(rid) if rid else None
+        if ex0 and ex0.get("managed"):
+            host, r["name"], r["snmp_port"] = ex0["host"], ex0["name"], ex0["snmp_port"]
         port = _int(r.get("snmp_port"), 161)
         nm = str(r.get("name", "")).strip().lower()
         for ex in app.cfg.snapshot()["routers"]:
@@ -619,7 +622,7 @@ def make_handler(app):
                 if ex["id"] == rid:
                     if ex.get("managed"):
                         # Nama, alamat, dan community router dari panel diatur panel
-                        r.update({k: ex[k] for k in ("name", "host", "community", "snmp_src")})
+                        r.update({k: ex[k] for k in ("name", "host", "community", "snmp_src", "snmp_port")})
                     c["routers"][i] = normalize_router(r, ex)
                     return c["routers"][i]["id"]
             if rid:
