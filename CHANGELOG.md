@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.10.1 — 2026-12-01
+- Perbaikan: jumlah Hotspot tidak lagi ikut menghitung sesi PPPoE (pada sebagian RouterOS tabel hotspot aktif memuat sesi PPP); router tanpa hotspot kini menampilkan 0
+
 ## 2.10.0 — 2026-12-01
 - Halaman baru **Trafik semua router** (`#/trafik`): grafik trafik WAN gabungan, rentang mengikuti header, drag untuk zoom, ekspor CSV/PNG
 - Tampilan *Per router* bertumpuk (download ke atas, upload ke bawah): 8 router terbesar berwarna, sisanya digabung "Lainnya"

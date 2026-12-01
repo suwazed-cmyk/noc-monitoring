@@ -88,6 +88,7 @@ class Collector:
         self.hs_col = None
         self.hs_ts = 0
         self.hs_count = None
+        self.ppp_names = None  # nama user dari interface <pppoe-NAMA>; None = belum diketahui
         self.mode64 = True
         self.meta_changed = False
 
@@ -148,14 +149,30 @@ class Collector:
         self.meta_changed = self.meta_changed or changed
 
     def _hotspot(self):
+        # Tabel hotspot aktif MikroTik pada sebagian RouterOS ikut memuat sesi PPP (PPPoE), sehingga
+        # jumlahnya sama dengan PPPoE walau hotspot tidak dipakai. Baris yang namanya cocok dengan
+        # sesi <pppoe-NAMA> tidak dihitung; kolom nama dicari sekali lalu diingat.
+        names = self.ppp_names
+        if names is None:
+            return None  # tunggu daftar interface pertama agar tidak sempat tampil angka PPPoE
         base = O["mtHotspot"]
-        cols = [self.hs_col] if self.hs_col else ["3", "2", "5", "4"]
+        cols = [self.hs_col] if self.hs_col else ["3", "2", "4", "5"]
+        first = None
         for col in cols:
             r = self._walk(base + "." + col)
-            if r:
+            if not r:
+                continue
+            vals = [v.decode("utf-8", "replace") if isinstance(v, bytes) else str(v) for v in r.values()]
+            hit = sum(1 for v in vals if v in names)
+            if hit or self.hs_col:
                 self.hs_col = col
-                return len(r)
-        return 0
+                return len(vals) - hit
+            if first is None:
+                first = (col, len(vals))
+        if first is None:
+            return 0
+        self.hs_col = first[0]  # tidak ada yang cocok dengan sesi PPPoE → memang hotspot
+        return first[1]
 
     def poll(self):
         t_start = time.time()
@@ -278,7 +295,9 @@ class Collector:
             sysd["volt"] = sv["mtVolt"] / 10.0
         if sysd["temp"] is None and sysd["cpu_temp"] is not None:
             sysd["temp"] = sysd["cpu_temp"]
-        n_pppoe = sum(1 for i in ifs if i["name"].lower().startswith("<pppoe-"))
+        pp = [i["name"] for i in ifs if i["name"].lower().startswith("<pppoe-")]
+        n_pppoe = len(pp)
+        self.ppp_names = {n[7:-1] if n.endswith(">") else n[7:] for n in pp}
         sysd["pppoe"] = n_pppoe if n_pppoe else sysd["ppp"]
         if not sysd["version"] and "RouterOS" in sysd["descr"]:
             sysd["version"] = sysd["descr"].replace("RouterOS", "").strip()
