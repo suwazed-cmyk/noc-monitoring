@@ -131,13 +131,28 @@
   // =====================================================================
   // Toast, confirm, copy
   // =====================================================================
+  // Notifikasi selalu di lapisan paling atas, juga di atas pop-up/dialog yang sedang terbuka
+  function toastTop() {
+    const box = $('#toasts');
+    if (box.showPopover) {
+      try { if (box.matches(':popover-open')) box.hidePopover(); box.showPopover(); } catch (e) { /* abaikan */ }
+    } else {
+      const dl = [...document.querySelectorAll('dialog[open]')].pop();
+      (dl || document.body).appendChild(box);
+    }
+    return box;
+  }
   function toast(msg, type, ms) {
     const el = document.createElement('div');
     el.className = 'toast ' + (type || 'info');
     el.setAttribute('role', type === 'err' ? 'alert' : 'status');
     el.textContent = msg;
-    $('#toasts').appendChild(el);
-    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 220); }, ms || (type === 'err' ? 5500 : 3000));
+    const box = toastTop();
+    box.appendChild(el);
+    setTimeout(() => {
+      el.classList.add('out');
+      setTimeout(() => { el.remove(); if (!box.children.length && box.hidePopover) { try { box.hidePopover(); } catch (e) { /* abaikan */ } } }, 220);
+    }, ms || (type === 'err' ? 5500 : 3000));
   }
   function confirmDlg(title, msg, yes, extraLabel) {
     return new Promise(res => {
@@ -153,19 +168,25 @@
       d.showModal();
     });
   }
-  async function copyText(t) {
-    let ok = false;
+  // Salin ke clipboard: API modern bila HTTPS, cadangan execCommand untuk http (dipasang di dalam dialog yang terbuka)
+  async function copyRaw(t) {
     try {
-      if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(t); ok = true; }
-    } catch (e) { ok = false; }
-    if (!ok) {
-      const ta = document.createElement('textarea');
-      ta.value = t; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '-1000px';
-      document.body.appendChild(ta); ta.select();
-      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-      ta.remove();
-    }
-    toast(ok ? 'Disalin: ' + t : 'Gagal menyalin', ok ? 'ok' : 'err', 1800);
+      if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(t); return true; }
+    } catch (e) { /* lanjut ke cadangan */ }
+    const host = [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+    const ta = document.createElement('textarea');
+    ta.value = t; ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none';
+    host.appendChild(ta);
+    ta.focus(); ta.select(); ta.setSelectionRange(0, t.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+  async function copyText(t, label) {
+    const ok = await copyRaw(t);
+    toast(ok ? (label || 'Disalin: ' + t) : 'Gagal menyalin. Pilih teks lalu tekan Ctrl+C.', ok ? 'ok' : 'err', ok ? 1800 : 4000);
   }
   const copyBtn = (t, title) => '<button class="copy" type="button" data-copy="' + esc(t) + '" title="' + esc(title || 'Salin') + '" aria-label="Salin">' + ICON.copy + '</button>';
   document.addEventListener('click', e => {
@@ -650,6 +671,7 @@
   }
   async function loadLive() {
     const rid = S.rid;
+    if (!rid || rid === 'overview') return;
     const st = await api('/api/live?rid=' + enc(rid));
     if (rid !== S.rid) return;
     const first = !S.live;
@@ -1422,7 +1444,7 @@
       const r = list.find(x => x.id === b.dataset.del);
       const c = await confirmDlg('Hapus router', 'Hapus ' + r.name + ' (' + r.host + ') dari pemantauan?', 'Hapus', 'Hapus juga seluruh riwayat trafik router ini dari database');
       if (!c.ok) return;
-      try { await api('/api/routers/delete', { id: r.id, purge: c.extra }); toast('Router dihapus', 'ok'); await loadRouters(); if (S.rid === r.id) S.rid = 'overview'; tabRouters(p); }
+      try { await api('/api/routers/delete', { id: r.id, purge: c.extra }); toast('Router dihapus', 'ok'); await loadRouters(); if (S.rid === r.id) go('overview'); tabRouters(p); }
       catch (e) { toast(e.message, 'err'); }
     });
     if (arg === 'new') routerForm(p, null);
@@ -1461,7 +1483,7 @@
     const fm = $('#rForm', p);
     const upd = () => { $('#snmpScript', p).value = snmpScript(fm.community.value.trim() || 'public', fm.snmp_src.value.trim()); };
     fm.community.oninput = upd; fm.snmp_src.oninput = upd; upd();
-    $('#rCopy', p).onclick = async () => { try { await navigator.clipboard.writeText($('#snmpScript', p).value); toast('Script disalin', 'ok', 1500); } catch (e) { $('#snmpScript', p).select(); toast('Salin manual (Ctrl+C)', 'err'); } };
+    $('#rCopy', p).onclick = async () => { const ok = await copyRaw($('#snmpScript', p).value); if (!ok) $('#snmpScript', p).select(); toast(ok ? 'Script SNMP disalin' : 'Gagal menyalin. Teks sudah dipilih, tekan Ctrl+C.', ok ? 'ok' : 'err'); };
     $('#rBack', p).onclick = () => tabRouters(p);
     $('#rTest', p).onclick = () => {
       if (!fm.host.value.trim()) { fm.host.focus(); return toast('Isi IP / host router dulu', 'err'); }
@@ -1531,7 +1553,8 @@
     };
     cp.onclick = async () => {
       const t = snmpScript(r.community || 'public', r.snmp_src || '');
-      try { await navigator.clipboard.writeText(t); toast('Script SNMP disalin', 'ok', 1500); } catch (err) { toast('Salin gagal, buka Edit router untuk menyalin manual', 'err'); }
+      const ok = await copyRaw(t);
+      toast(ok ? 'Script SNMP disalin' : 'Gagal menyalin. Buka Edit router untuk menyalin manual.', ok ? 'ok' : 'err');
     };
     $('#tsRetry').onclick = run;
     if (!d.open) d.showModal();

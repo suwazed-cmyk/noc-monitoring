@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.4 — 2026-12-01
+- Tombol salin berfungsi juga lewat http (tanpa HTTPS) dan di dalam pop-up
+- Notifikasi selalu tampil di atas pop-up dan dialog, tidak lagi tertutup
+- Tidak ada lagi permintaan data router yang salah setelah router dihapus
+
 ## 2.3.3 — 2026-12-01
 - Port SNMP router dari panel bisa diubah lagi (misalnya router memakai port selain 161); nama, IP, dan community tetap dikunci
 

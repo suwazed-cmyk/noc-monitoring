@@ -636,3 +636,5 @@ html[data-theme="dark"] .rcard3 .cell{background:var(--surface-2)}
 [hidden]{display:none!important}
 .form input.locked,.form input[readonly]{background:var(--surface-2);color:var(--muted);cursor:not-allowed}
 .tag.lock{background:var(--surface-2);color:var(--text-2)}
+.toasts[popover]{inset:auto 16px 16px auto;margin:0;border:0;padding:0;background:transparent;overflow:visible;color:inherit}
+.toasts[popover]:not(:popover-open){display:none}
