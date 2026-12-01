@@ -1420,7 +1420,13 @@
     }
     const ro = r.managed ? ' readonly title="Diatur panel"' : '';
     p.innerHTML = '<h3>' + (isNew ? 'Tambah router' : 'Edit router · ' + esc(r.name)) + '</h3><p class="lead">' + (r.managed ? 'Router ini diambil dari panel: nama, alamat, dan community diatur panel.' : 'Pastikan SNMP aktif di MikroTik dan community mengizinkan IP VPS ini (lihat script di bawah).') + '</p>' +
-      '<form class="form" id="rForm" autocomplete="off"><div class="row">' +
+      '<form class="form" id="rForm" autocomplete="off">' +
+      '<fieldset><legend>Script MikroTik (SNMP)</legend><div class="row">' +
+      inp('IP VPS menurut router', 'snmp_src', r.snmp_src || '', 'text', 'maxlength="64" placeholder="cth. 10.20.255.1"' + ro, 'Alamat VPS ini yang terlihat dari router (IP tunnel VPS atau IP publik VPS)') +
+      '</div><textarea class="mono" id="snmpScript" readonly rows="4" style="width:100%;font-size:12px"></textarea>' +
+      '<div class="hint">Tempel di Terminal MikroTik. Aman ditempel ulang: community yang sama diperbarui, bukan digandakan.</div>' +
+      '<div class="actions" style="position:static"><button type="button" class="btn" id="rCopy">Salin script</button></div></fieldset>' +
+      '<div class="row">' +
       inp('Nama router', 'name', r.name, 'text', 'required maxlength="60" placeholder="cth. NANGAHALE-CORE"' + ro) +
       inp('Site / lokasi', 'site', r.site, 'text', 'maxlength="60" placeholder="cth. Nangahale"') +
       inp('IP / host SNMP', 'host', r.host, 'text', 'required placeholder="10.99.0.2"' + ro, 'IP tunnel WireGuard/ZeroTier atau IP publik') +
@@ -1433,11 +1439,6 @@
       '<label>Interface WAN (sumber angka Total, alert down &amp; utilisasi)</label><div class="wanpick" id="wanPick">' + wanPickHtml(ifs, r.wan_ifs) + '</div>' +
       '<div class="hint">Belum ada daftar? Klik “Uji SNMP” untuk memuat interface. Bila kosong, panel menebak otomatis (nama mengandung WAN/ISP/Starlink atau ether1).</div>' +
       '<div><label>Catatan</label><textarea name="notes" maxlength="500" style="font-family:inherit">' + esc(r.notes || '') + '</textarea></div>' +
-      '<fieldset><legend>Script MikroTik (SNMP)</legend><div class="row">' +
-      inp('IP VPS menurut router', 'snmp_src', r.snmp_src || '', 'text', 'maxlength="64" placeholder="cth. 10.20.255.1"' + ro, 'Alamat VPS ini yang terlihat dari router (IP tunnel VPS atau IP publik VPS)') +
-      '</div><textarea class="mono" id="snmpScript" readonly rows="4" style="width:100%;font-size:12px"></textarea>' +
-      '<div class="hint">Tempel di Terminal MikroTik. Aman ditempel ulang: community yang sama diperbarui, bukan digandakan.</div>' +
-      '<div class="actions" style="position:static"><button type="button" class="btn" id="rCopy">Salin script</button></div></fieldset>' +
       '<div id="testRes"></div>' +
       '<div class="actions"><button type="button" class="btn" id="rBack">← Kembali</button><button type="button" class="btn" id="rTest">Uji SNMP</button><button type="submit" class="btn primary">Simpan</button></div></form>';
     const fm = $('#rForm', p);
