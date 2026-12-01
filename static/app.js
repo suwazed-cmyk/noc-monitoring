@@ -1283,6 +1283,7 @@
     }
     job('ovw', 5000, loadOverview);
     job('ovinc', 15000, loadOvIncidents);
+    job('ovuse', 60000, loadOvUsage);
     tick();
   }
   async function loadOverview() {
@@ -1369,6 +1370,31 @@
     const tb = e.target.closest('[data-test]');
     if (tb) { const r = (S.routers || []).find(x => x.id === tb.dataset.test); if (r) snmpTest(r); return; } const c = e.target.closest('[data-rid]'); if (c) go(c.dataset.rid); });
   $('#ovGrid').addEventListener('keydown', e => { if (e.key === 'Enter') { const c = e.target.closest('[data-rid]'); if (c) go(c.dataset.rid); } });
+  // Pemakaian data WAN per router (hari ini / bulan ini), urut dari terbesar
+  S.ovUse = LS.get('ovUse', 'month');
+  async function loadOvUsage() {
+    const r = await api('/api/overview/usage');
+    if (S.rid !== 'overview') return;
+    S.ovUseData = r.routers || [];
+    renderOvUsage();
+  }
+  function renderOvUsage() {
+    $$('#ovUseSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === S.ovUse));
+    const k = S.ovUse === 'today' ? 'today' : 'month';
+    const rows = (S.ovUseData || []).map(x => ({ x, i: x[k + '_in'] || 0, o: x[k + '_out'] || 0 })).map(z => Object.assign(z, { t: z.i + z.o }));
+    rows.sort((a, b) => b.t - a.t);
+    const max = Math.max(1, ...rows.map(z => z.t));
+    const sum = rows.reduce((a, z) => a + z.t, 0), si = rows.reduce((a, z) => a + z.i, 0), so = rows.reduce((a, z) => a + z.o, 0);
+    if (!rows.length) { $('#ovUseBody').innerHTML = '<div class="empty">Belum ada router.</div>'; return; }
+    $('#ovUseBody').innerHTML = '<div style="overflow-x:auto"><table class="ltable use-t"><thead><tr><th>Router</th><th class="num">↓ Download</th><th class="num">↑ Upload</th><th class="num">Total</th><th class="bar-c">Porsi</th></tr></thead><tbody>' +
+      rows.map(z => '<tr data-rid="' + esc(z.x.id) + '" class="click"><td><b>' + esc(z.x.name) + '</b>' + (z.x.site ? ' <span class="muted sm">' + esc(z.x.site) + '</span>' : '') +
+        (z.x.wan ? '' : ' <span class="muted sm">· WAN belum diatur</span>') + '</td>' +
+        '<td class="num rx">' + fmtBytes(z.i) + '</td><td class="num tx">' + fmtBytes(z.o) + '</td><td class="num"><b>' + fmtBytes(z.t) + '</b></td>' +
+        '<td class="bar-c"><div class="ubw"><div class="ubar"><i class="rx" style="width:' + (100 * z.i / max).toFixed(1) + '%"></i><i class="tx" style="width:' + (100 * z.o / max).toFixed(1) + '%"></i></div><span class="muted sm">' + (sum ? (100 * z.t / sum).toFixed(0) : 0) + '%</span></div></td></tr>').join('') +
+      '</tbody><tfoot><tr><td>Semua router</td><td class="num rx">' + fmtBytes(si) + '</td><td class="num tx">' + fmtBytes(so) + '</td><td class="num"><b>' + fmtBytes(sum) + '</b></td><td></td></tr></tfoot></table></div>';
+  }
+  $('#ovUseSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.ovUse = b.dataset.v; LS.set('ovUse', S.ovUse); renderOvUsage(); });
+  $('#ovUseBody').addEventListener('click', e => { const tr = e.target.closest('tr[data-rid]'); if (tr) go(tr.dataset.rid); });
   async function loadOvIncidents() {
     const r = await api('/api/incidents?limit=60' + (S.ovIncState === 'open' ? '&state=open' : ''));
     if (S.rid !== 'overview') return;

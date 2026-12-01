@@ -523,6 +523,24 @@ def make_handler(app):
         res["ifs"] = idxs
         h.json(res)
 
+    _ovu = {"t": 0, "data": None}
+
+    def g_ov_usage(h, s, q):
+        # Pemakaian data WAN semua router (hari ini & bulan ini); dihitung paling sering tiap 60 detik
+        now = time.time()
+        if _ovu["data"] is None or now - _ovu["t"] > 60:
+            cfg = app.cfg.snapshot()
+            rows = []
+            for r in cfg["routers"]:
+                idxs = _resolve_ifs(r["id"], "wan")
+                u = queries.usage(app.db, cfg, r["id"], idxs) if idxs else {"today": None, "month": None}
+                t, m = u.get("today") or {}, u.get("month") or {}
+                rows.append({"id": r["id"], "name": r["name"], "site": r["site"], "wan": len(idxs),
+                             "today_in": t.get("bin", 0), "today_out": t.get("bout", 0),
+                             "month_in": m.get("bin", 0), "month_out": m.get("bout", 0), "month": m.get("month", "")})
+            _ovu.update(t=now, data=rows)
+        h.json({"routers": _ovu["data"], "at": int(_ovu["t"])})
+
     def g_incidents(h, s, q):
         rid = _qs1(q, "rid", "")
         state = _qs1(q, "state", "")
@@ -875,7 +893,7 @@ def make_handler(app):
         "/api/me": (g_me, None), "/api/routers": (g_routers, None), "/api/overview": (g_overview, None),
         "/api/live": (g_live, None), "/api/history": (g_history, None), "/api/syshist": (g_syshist, None),
         "/api/pinghist": (g_pinghist, None), "/api/ping": (g_ping, None), "/api/usage": (g_usage, None),
-        "/api/incidents": (g_incidents, None), "/api/diag": (g_diag, None),
+        "/api/incidents": (g_incidents, None), "/api/diag": (g_diag, None), "/api/overview/usage": (g_ov_usage, None),
         "/api/settings": (g_settings, "admin"), "/api/users": (g_users, "admin"), "/api/backup": (g_backup, "admin"),
         "/api/panel/routers": (g_panel_routers, "admin"), "/api/srcip": (g_srcip, "admin"),
     }

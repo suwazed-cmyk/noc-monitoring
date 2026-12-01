@@ -693,3 +693,13 @@ html[data-theme="dark"] .codebox{background:#020617;border:1px solid var(--borde
 .fld .req{color:var(--bad);margin-left:3px;font-weight:700}
 .com-fld .com-view,.com-fld #comEditBox select{min-height:42px}
 @media (max-width:760px){.grid3{grid-template-columns:minmax(0,1fr)}}
+
+#ovUsage{margin-bottom:var(--gap,14px)}
+.use-t th.num,.use-t td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.use-t td.rx{color:var(--rx)} .use-t td.tx{color:var(--tx)}
+.use-t .bar-c{width:32%;min-width:160px}
+.use-t .ubw{display:flex;align-items:center;gap:10px}
+.use-t .ubar{flex:1;display:flex;height:8px;border-radius:99px;background:var(--surface-2);overflow:hidden}
+.use-t .ubar i{display:block;height:100%} .use-t .ubar i.rx{background:var(--rx)} .use-t .ubar i.tx{background:var(--tx)}
+.use-t tfoot td{border-top:1px solid var(--border);font-weight:600;color:var(--text-2);padding-top:10px}
+.use-t tr.click{cursor:pointer} .use-t tr.click:hover td{background:var(--surface-2)}

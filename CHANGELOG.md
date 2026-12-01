@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.8.0 — 2026-12-01
+- Ringkasan: panel Pemakaian data WAN per router (hari ini / bulan ini): download, upload, total, dan porsi tiap router; klik baris untuk membuka router
+
 ## 2.7.2 — 2026-12-01
 - Form router dua kolom: Nama community (pilihan Lainnya…) tampil di samping Community SNMP
 - Isian wajib bertanda bintang merah (nama dan IP tidak bertanda bila diambil dari panel)

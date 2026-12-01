@@ -1,4 +1,4 @@
-# NOC Monitor MikroTik — v2.7.2
+# NOC Monitor MikroTik — v2.8.0
 
 Sistem monitoring jaringan kelas NOC/ISP untuk MikroTik RouterOS: **multi-router**, SNMP v2c,
 latency & packet loss, alert Telegram/Webhook, database SQLite multi-tier, dan web UI responsif
