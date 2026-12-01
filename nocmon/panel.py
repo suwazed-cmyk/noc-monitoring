@@ -118,8 +118,9 @@ class Sync(threading.Thread):
         removed = []
 
         def fn(c):
-            if not c["panel"]["community"]:
-                c["panel"]["community"] = "public"  # bawaan MikroTik; cukup /snmp set enabled=yes
+            # Bawaan MikroTik (cukup /snmp set enabled=yes). Community acak buatan versi lama (noc-xxxxxxxxxx) ikut diganti.
+            if not c["panel"]["community"] or re.fullmatch(r"noc-[0-9a-f]{10}", c["panel"]["community"]):
+                c["panel"]["community"] = "public"
             com = c["panel"]["community"]
             keep = []
             for r in c["routers"]:
@@ -144,7 +145,7 @@ class Sync(threading.Thread):
 
         before = self.app.cfg.snapshot()
         cur = {r["id"]: r for r in before["routers"]}
-        changed = bool(not before["panel"]["community"]) or any(r.get("managed") == MANAGED and r["id"] not in want for r in before["routers"])
+        changed = bool(not before["panel"]["community"] or re.fullmatch(r"noc-[0-9a-f]{10}", before["panel"]["community"])) or any(r.get("managed") == MANAGED and r["id"] not in want for r in before["routers"])
         for rid, x in want.items():
             r = cur.get(rid)
             if not r or r.get("host") != str(x["address"]) or r.get("name") != str(x.get("name") or "")[:60] \

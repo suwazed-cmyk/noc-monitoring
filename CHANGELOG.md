@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.4.1 — 2026-12-01
+- Router dari panel yang masih memakai community acak versi lama (noc-…) otomatis beralih ke community public
+
 ## 2.4.0 — 2026-12-01
 - Cukup hidupkan SNMP di MikroTik (`/snmp set enabled=yes`): NOC otomatis memakai community bawaan public (hanya-baca) bila community yang diatur tidak menjawab
 - Script SNMP menjadi pilihan "batasi SNMP hanya untuk VPS ini (lebih aman)"
