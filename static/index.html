@@ -9,7 +9,7 @@
 <title>NOC Monitor</title>
 <link rel="icon" href="static/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="static/app.css?v=290">
+<link rel="stylesheet" href="static/app.css?v=2100">
 <script src="static/theme.js"></script>
 </head>
 <body>
@@ -144,6 +144,36 @@
     </div>
   </section>
 
+  <!-- ===================== TRAFIK SEMUA ROUTER ===================== -->
+  <section id="viewTraffic" hidden>
+    <div class="rhead"><div class="rhead-main"><h1>Trafik Semua Router</h1><div class="rmeta" id="trfMeta"></div></div></div>
+    <div class="banner warn" id="trfNote" hidden></div>
+    <div class="kpis hero" id="trfKpis"></div>
+    <section class="panel chart-panel">
+      <div class="panel-head">
+        <div class="seg sm" id="trfMode" role="group" aria-label="Tampilan grafik">
+          <button data-m="total">Total</button><button data-m="stack" title="Tiap router berwarna, bertumpuk">Per router</button>
+        </div>
+        <div class="ctl">
+          <button class="chip-btn" id="trf95" title="Garis 95th percentile">95th</button>
+          <button class="btn sm ghost" id="trfZoomReset" hidden>Reset zoom</button>
+          <button class="btn sm ghost" id="trfCsv" title="Ekspor data grafik ke CSV">CSV</button>
+          <button class="btn sm ghost" id="trfPng" title="Simpan grafik sebagai PNG">PNG</button>
+        </div>
+      </div>
+      <div class="chart-title"><span id="trfTitle">—</span><span class="muted sm" id="trfSub"></span></div>
+      <div class="chart-wrap" id="trfWrap">
+        <canvas></canvas>
+        <div class="selbox" hidden></div>
+        <div class="tip" hidden></div>
+        <div class="chart-empty" hidden></div>
+      </div>
+      <div class="chart-legend" id="trfLegend"></div>
+    </section>
+    <section class="panel"><div class="panel-head"><h2>Per router</h2><span class="muted sm">Hanya interface WAN · klik judul kolom untuk mengurutkan</span></div>
+      <div id="trfBody"></div></section>
+  </section>
+
   <!-- ===================== OVERVIEW ===================== -->
   <section id="viewOverview" hidden>
     <div class="rhead"><div class="rhead-main"><h1>Ringkasan Semua Router</h1><div class="rmeta" id="ovMeta"></div></div>
@@ -151,7 +181,7 @@
     <div class="kpis hero" id="ovKpis"></div>
     <div class="rgrid" id="ovGrid"></div>
     <section class="panel" id="ovUsage"><div class="panel-head"><h2>Pemakaian data WAN <span class="muted sm" id="ovUseRange"></span></h2>
-      <div class="ctl"><span class="muted sm">Rentang mengikuti pilihan di atas</span></div></div>
+      <div class="ctl"><span class="muted sm">Rentang mengikuti pilihan di atas</span><button class="btn sm" id="btnOvTraffic">Grafik trafik →</button></div></div>
       <div id="ovUseBody"><div class="empty">Memuat…</div></div></section>
     <div class="grid-2 even">
       <section class="panel"><div class="panel-head"><h2>Event Log · semua router</h2>
@@ -207,6 +237,6 @@
   </form>
 </dialog>
 
-<script src="static/app.js?v=290"></script>
+<script src="static/app.js?v=2100"></script>
 </body>
 </html>

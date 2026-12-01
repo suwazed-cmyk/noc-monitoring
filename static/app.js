@@ -344,6 +344,18 @@
         const sign = s.neg ? -1 : 1;
         const yf = s.axis === 'right' ? (v => RY(v)) : (v => Y(sign * v));
         const baseY = s.axis === 'right' ? RY(0) : Y(0);
+        if (s.band) {
+          // area bertumpuk: p = [t, atas, nilai, bawah]; celah tipis warna permukaan antar lapisan
+          const P = s.pts.filter(p => p[1] != null);
+          if (P.length < 2) continue;
+          g.beginPath(); g.moveTo(X(P[0][0]), yf(P[0][1]));
+          for (const p of P) g.lineTo(X(p[0]), yf(p[1]));
+          for (let i = P.length - 1; i >= 0; i--) g.lineTo(X(P[i][0]), yf(P[i][3] || 0));
+          g.closePath(); g.fillStyle = s.color; g.globalAlpha = 0.82; g.fill(); g.globalAlpha = 1;
+          g.beginPath(); P.forEach((p, i) => i ? g.lineTo(X(p[0]), yf(p[1])) : g.moveTo(X(p[0]), yf(p[1])));
+          g.strokeStyle = C.surface; g.lineWidth = 1.5; g.lineJoin = 'round'; g.stroke();
+          continue;
+        }
         if (s.type === 'bar') {
           const slot = Math.max(1.5, (d.step || 60) * kx * 0.8);
           const bw = Math.max(1, slot * (s.barW || 1));
@@ -403,9 +415,11 @@
         if (s.hidden || s.noTip) continue;
         const j = bsearch(s.pts, T0);
         const p = j >= 0 ? s.pts[j] : null;
-        const v = p && Math.abs(p[0] - T0) <= (d.step || 60) / 2 ? p[1] : null;
+        const near = p && Math.abs(p[0] - T0) <= (d.step || 60) / 2;
+        const v = near ? (s.band ? p[2] : p[1]) : null;
         let y = null;
-        if (v != null) y = s.axis === 'right' ? g.RY(v) : g.Y((s.neg ? -1 : 1) * v);
+        if (v != null && s.band) y = g.Y((s.neg ? -1 : 1) * p[1]);
+        else if (v != null) y = s.axis === 'right' ? g.RY(v) : g.Y((s.neg ? -1 : 1) * v);
         rows.push({ s, v, y });
       }
       return { t: T0, rows };
@@ -537,38 +551,39 @@
     if (S.zoom) return fmtShortDT(S.zoom[0]) + ' – ' + fmtShortDT(S.zoom[1]);
     return RANGE_LABEL[S.range] || Math.round(S.range / 3600) + ' jam';
   }
+  const isRouterView = () => S.rid !== 'overview' && S.rid !== 'traffic';
   function fillRouterSel() {
     const sel = $('#routerSel');
-    const opts = ['<option value="overview">Semua router (ringkasan)</option>'];
+    const opts = ['<option value="overview">Semua router (ringkasan)</option>', '<option value="traffic">Trafik semua router (WAN)</option>'];
     for (const r of S.routers) opts.push('<option value="' + esc(r.id) + '">' + esc(r.name) + (r.site ? ' · ' + esc(r.site) : '') + (r.enabled ? '' : ' (nonaktif)') + '</option>');
     sel.innerHTML = opts.join('');
-    sel.value = S.routers.some(r => r.id === S.rid) ? S.rid : 'overview';
+    sel.value = S.routers.some(r => r.id === S.rid) || S.rid === 'traffic' ? S.rid : 'overview';
   }
   async function loadRouters() {
     S.routers = await api('/api/routers');
     fillRouterSel();
   }
   function go(rid, push) {
-    if (rid !== 'overview' && !S.routers.some(r => r.id === rid)) rid = 'overview';
+    if (rid !== 'overview' && rid !== 'traffic' && !S.routers.some(r => r.id === rid)) rid = 'overview';
     const changed = rid !== S.rid;
     S.rid = rid; LS.set('rid', rid);
     if (changed) { S.zoom = null; S.src = 'wan'; S.live = null; S.hist = null; S.srcKey = ''; S.pingTarget = ''; S.ifLimit = 150; }
     $('#routerSel').value = rid;
-    const h = rid === 'overview' ? '#/overview' : '#/r/' + rid;
+    const h = rid === 'overview' ? '#/overview' : rid === 'traffic' ? '#/trafik' : '#/r/' + rid;
     if (push !== false && location.hash !== h) history.replaceState(null, '', h);
     clearJobs();
     window.scrollTo({ top: 0 });
-    if (rid === 'overview') showOverview(); else showRouter();
+    if (rid === 'overview') showOverview(); else if (rid === 'traffic') showTraffic(); else showRouter();
   }
   $('#routerSel').addEventListener('change', e => go(e.target.value));
   $('#brandLink').addEventListener('click', e => { e.preventDefault(); go('overview'); });
   window.addEventListener('hashchange', () => {
     const m = location.hash.match(/^#\/r\/([\w-]+)/);
-    go(m ? m[1] : 'overview', false);
+    go(m ? m[1] : location.hash === '#/trafik' ? 'traffic' : 'overview', false);
   });
   $$('#ranges button').forEach(b => b.addEventListener('click', () => {
     S.range = +b.dataset.r; S.zoom = null; LS.set('range', S.range); markRange();
-    if (S.rid !== 'overview') { kick('chart'); } else { $('#ovUseRange').textContent = '· ' + (RANGE_LABEL[S.range] || Math.round(S.range / 3600) + ' jam'); kick('ovuse'); }
+    if (S.rid === 'traffic') { markTrfCtl(); kick('trf'); } else if (S.rid !== 'overview') { kick('chart'); } else { $('#ovUseRange').textContent = '· ' + (RANGE_LABEL[S.range] || Math.round(S.range / 3600) + ' jam'); kick('ovuse'); }
   }));
   function markRange() { $$('#ranges button').forEach(b => b.classList.toggle('on', !S.zoom && +b.dataset.r === S.range)); $('#btnZoomReset').hidden = !S.zoom; }
   $('#btnTheme').addEventListener('click', () => {
@@ -577,7 +592,8 @@
     try { localStorage.setItem('noc.theme', t); } catch (e) { /* abaikan */ }
     $('meta[name=theme-color]').setAttribute('content', t === 'dark' ? '#0E1626' : '#2563EB');
     if (chart) chart.render();
-    if (S.rid !== 'overview') renderUsage();
+    if (S.rid === 'traffic') { drawTraffic(); renderTrafficTable(); }
+    else if (S.rid !== 'overview') renderUsage();
   });
   $('#btnSettings').addEventListener('click', () => openSettings());
   $('#btnAlerts').addEventListener('click', () => {
@@ -593,6 +609,11 @@
     $('#liveTxt').textContent = text;
   }
   function updateLiveBadge() {
+    if (S.rid === 'traffic') {
+      const t = S.trf;
+      if (!t) return setLive('', 'Memuat…');
+      return setLive('ok', t.routers.length + ' router WAN · ' + ago(t.at));
+    }
     if (S.rid === 'overview') {
       const o = S.ovw;
       if (!o) return setLive('', 'Memuat…');
@@ -627,7 +648,7 @@
   $('#btnZoomReset').addEventListener('click', () => { S.zoom = null; markRange(); kick('chart'); });
 
   function showRouter() {
-    $('#viewOverview').hidden = true; $('#viewRouter').hidden = false;
+    $('#viewOverview').hidden = true; $('#viewTraffic').hidden = true; $('#viewRouter').hidden = false;
     ensureChart();
     markRange(); markChartCtl();
     renderSkeleton();
@@ -828,7 +849,7 @@
   }
 
   async function loadChart() {
-    if (S.rid === 'overview') return;
+    if (!isRouterView()) return;
     const rid = S.rid, seq = ++S.chartSeq, q = rangeQS();
     const tasks = [api('/api/history?rid=' + enc(rid) + '&ifs=' + enc(S.src) + '&' + q)];
     if (S.tab === 'latency') { if (!S.ping) await loadPing(); buildSrcSel(); tasks.push(api('/api/pinghist?target=' + enc(S.pingTarget) + '&' + q)); }
@@ -1275,7 +1296,7 @@
   // OVERVIEW
   // =====================================================================
   function showOverview() {
-    $('#viewRouter').hidden = true; $('#viewOverview').hidden = false;
+    $('#viewRouter').hidden = true; $('#viewTraffic').hidden = true; $('#viewOverview').hidden = false;
     markRange();
     if (!S.ovw) {
       $('#ovKpis').innerHTML = Array.from({ length: 4 }, () => '<div class="kpi"><span class="skel skel-line" style="width:60%"></span><span class="skel skel-v"></span></div>').join('');
@@ -1414,6 +1435,189 @@
   $('#btnAddRouter').addEventListener('click', () => openSettings('routers'));
 
   // =====================================================================
+  // TRAFIK SEMUA ROUTER (WAN)
+  // =====================================================================
+  const TRF_PAL = {
+    light: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'],
+    dark: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'],
+  };
+  const TRF_TOP = 8;
+  let trfChart = null;
+  S.trfMode = LS.get('trfMode', 'total');
+  S.trfSort = LS.get('trfSort', 'total');
+  S.trf95 = LS.get('trf95', true) !== false;
+  function ensureTrfChart() {
+    if (trfChart) return;
+    trfChart = new TChart($('#trfWrap'), {
+      onZoom: (a, b) => { S.zoom = [a, b]; markRange(); kick('trf'); },
+      onReset: () => { if (S.zoom) { S.zoom = null; markRange(); kick('trf'); } },
+    });
+  }
+  function showTraffic() {
+    $('#viewRouter').hidden = true; $('#viewOverview').hidden = true; $('#viewTraffic').hidden = false;
+    ensureTrfChart();
+    markRange(); markTrfCtl();
+    if (!S.trf) {
+      $('#trfKpis').innerHTML = Array.from({ length: 4 }, () => '<div class="kpi"><span class="skel skel-line" style="width:60%"></span><span class="skel skel-v"></span></div>').join('');
+      $('#trfBody').innerHTML = '<span class="skel skel-line"></span>';
+      trfChart.set(null);
+    }
+    job('trf', () => S.zoom ? 3600000 : S.range <= 3600 ? 15000 : S.range <= 86400 ? 30000 : 120000, loadTraffic);
+    tick();
+  }
+  async function loadTraffic() {
+    const q = rangeQS();
+    const r = await api('/api/traffic/all?' + q);
+    if (S.rid !== 'traffic' || q !== rangeQS()) return;
+    S.trf = r;
+    renderTrafficKpis(); drawTraffic(); renderTrafficTable(); updateLiveBadge();
+  }
+  function markTrfCtl() {
+    $$('#trfMode button').forEach(b => b.classList.toggle('on', b.dataset.m === S.trfMode));
+    $('#trf95').classList.toggle('on', S.trf95);
+    $('#trf95').hidden = S.trfMode !== 'total';
+    $('#trfZoomReset').hidden = !S.zoom;
+  }
+  // router dengan warna sendiri: 8 terbesar (volume), warna mengikuti urutan router di konfigurasi agar stabil
+  function trfTop() {
+    const t = S.trf; if (!t) return { top: [], rest: [] };
+    const vol = r => (r.bin || 0) + (r.bout || 0);
+    const ranked = t.routers.slice().sort((a, b) => vol(b) - vol(a));
+    const top = ranked.slice(0, TRF_TOP).filter(r => vol(r) > 0 || ranked.length <= TRF_TOP);
+    const ids = new Set(top.map(r => r.id));
+    const pal = TRF_PAL[document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'];
+    const order = t.routers.filter(r => ids.has(r.id));
+    order.forEach((r, i) => { r._c = pal[i % pal.length]; });
+    return { top: order, rest: t.routers.filter(r => !ids.has(r.id)) };
+  }
+  function renderTrafficKpis() {
+    const t = S.trf, st = t.stats || {};
+    const n = t.routers.length, all = n + t.skipped.length;
+    const at = v => isNum(v) ? fmtShortDT(v) : '—';
+    $('#trfMeta').innerHTML = '<span>WAN ' + n + ' router</span><span class="sep">•</span><span>' + esc(rangeText()) + '</span><span class="sep">•</span><span>resolusi ' + fmtStep(t.step) + '</span>';
+    $('#trfKpis').innerHTML = [
+      kpi('<i class="kdot rx"></i>Total download', '<span class="num">' + fmtBytes(st.bytes_in) + '</span>', 'rata-rata ' + fmtBps(st.avg_in)),
+      kpi('<i class="kdot tx"></i>Total upload', '<span class="num">' + fmtBytes(st.bytes_out) + '</span>', 'rata-rata ' + fmtBps(st.avg_out)),
+      kpi('Trafik saat ini', '<span class="num rx">↓ ' + fmtBps(st.now_in) + '</span>', '<span class="tx">↑ ' + fmtBps(st.now_out) + '</span>'),
+      kpi('Puncak gabungan', '<span class="num">↓ ' + fmtBps(st.peak_in) + '</span>', at(st.peak_in_t) + ' · ↑ ' + fmtBps(st.peak_out)),
+    ].join('');
+    $('#trfNote').innerHTML = n < all ? '<b>' + (all - n) + ' router tidak dihitung</b> karena interface WAN belum ditandai: ' +
+      t.skipped.map(r => '<a href="#" data-rid="' + esc(r.id) + '">' + esc(r.name) + '</a>').join(', ') + '. Buka router lalu tandai interface WAN (✎ → “Interface WAN”).' : '';
+    $('#trfNote').hidden = n >= all;
+  }
+  function drawTraffic() {
+    const t = S.trf; if (!t || !trfChart) return;
+    const rx = cssVar('--rx'), tx = cssVar('--tx'), p95c = cssVar('--p95');
+    const st = t.stats || {};
+    const empty = t.routers.length ? 'Riwayat belum terkumpul untuk rentang ini — tunggu beberapa polling…' : 'Belum ada router dengan interface WAN.';
+    let series = [], lines = [];
+    if (S.trfMode === 'total') {
+      series = [
+        { name: 'Download (RX)', color: rx, fillColor: cssVar('--rx-fill'), fill: true, pts: t.total.map(p => [p[0], p[1]]), fmt: fmtBps, p95: st.p95_in },
+        { name: 'Upload (TX)', color: tx, fillColor: cssVar('--tx-fill'), fill: true, pts: t.total.map(p => [p[0], p[2]]), fmt: fmtBps, p95: st.p95_out },
+      ];
+      if (S.trf95) {
+        if (isNum(st.p95_in)) lines.push({ v: st.p95_in, color: p95c, label: '95th RX ' + fmtBps(st.p95_in) });
+        if (isNum(st.p95_out)) lines.push({ v: st.p95_out, color: p95c, label: '95th TX ' + fmtBps(st.p95_out) });
+      }
+      $('#trfTitle').textContent = 'Trafik WAN gabungan';
+      $('#trfSub').textContent = rangeText() + ' · drag untuk zoom';
+      $('#trfLegend').className = 'chart-legend lt';
+      const row = (name, c, a, p, q, v) => '<div class="lt-n"><i style="background:' + c + '"></i>' + name + '</div><div>' + a + '</div><div>' + p + '</div><div>' + q + '</div><div>' + v + '</div>';
+      $('#trfLegend').innerHTML = '<div class="lt-h"></div><div class="lt-h">Rata-rata</div><div class="lt-h">Puncak</div><div class="lt-h">95th</div><div class="lt-h">Volume</div>' +
+        row('Download', rx, fmtBps(st.avg_in), fmtBps(st.peak_in), fmtBps(st.p95_in), fmtBytes(st.bytes_in)) +
+        row('Upload', tx, fmtBps(st.avg_out), fmtBps(st.peak_out), fmtBps(st.p95_out), fmtBytes(st.bytes_out));
+    } else {
+      // bertumpuk: download ke atas, upload ke bawah (cermin); lapisan terbesar di dasar
+      const { top, rest } = trfTop();
+      const groups = top.map(r => ({ name: r.name, color: r._c, list: [r] }));
+      if (rest.length) groups.push({ name: 'Lainnya (' + rest.length + ')', color: cssVar('--muted'), list: rest });
+      const vol = g => g.list.reduce((a, r) => a + (r.bin || 0) + (r.bout || 0), 0);
+      const stackOrder = groups.slice().sort((a, b) => vol(b) - vol(a));
+      const times = t.total.map(p => p[0]);
+      const val = (g, i) => { const m = new Map(); for (const r of g.list) for (const p of r.points) { const c = m.get(p[0]) || [0, 0]; c[0] += p[1] || 0; c[1] += p[2] || 0; m.set(p[0], c); } return m; };
+      const maps = stackOrder.map(g => val(g));
+      const baseIn = times.map(() => 0), baseOut = times.map(() => 0);
+      const sIn = [], sOut = [];
+      stackOrder.forEach((g, k) => {
+        const m = maps[k], pin = [], pout = [];
+        times.forEach((tt, i) => {
+          const c = m.get(tt) || [0, 0];
+          pin.push([tt, baseIn[i] + c[0], c[0], baseIn[i]]); baseIn[i] += c[0];
+          pout.push([tt, baseOut[i] + c[1], c[1], baseOut[i]]); baseOut[i] += c[1];
+        });
+        sIn.push({ name: '↓ ' + g.name, color: g.color, band: true, pts: pin, fmt: fmtBps });
+        sOut.push({ name: '↑ ' + g.name, color: g.color, band: true, neg: true, pts: pout, fmt: fmtBps, noTip: true });
+      });
+      // tooltip: lapisan teratas di atas, tanpa deret upload agar ringkas
+      series = sIn.slice().reverse().concat(sOut);
+      $('#trfTitle').textContent = 'Trafik WAN per router';
+      $('#trfSub').textContent = rangeText() + ' · atas = download, bawah = upload · ' + (rest.length ? TRF_TOP + ' terbesar + lainnya' : 'semua router');
+      $('#trfLegend').className = 'chart-legend';
+      $('#trfLegend').innerHTML = groups.map(g => '<div class="lg"><div class="k"><i style="background:' + g.color + '"></i>' + esc(g.name) + '</div><div class="v">' + fmtBytes(vol(g)) + '</div></div>').join('');
+    }
+    trfChart.set({ t0: t.start, t1: t.end, step: t.step, series, mirror: S.trfMode !== 'total', yfmt: shortBps, lines, emptyText: empty });
+  }
+  function renderTrafficTable() {
+    const t = S.trf; if (!t) return;
+    const { top } = trfTop();
+    const col = new Map(top.map(r => [r.id, r._c]));
+    const sum = t.routers.reduce((a, r) => a + r.bin + r.bout, 0);
+    const key = {
+      total: r => -(r.bin + r.bout), name: r => r.name.toLowerCase(), bin: r => -r.bin, bout: r => -r.bout,
+      avg: r => -((r.avg_in || 0) + (r.avg_out || 0)), peak: r => -(r.peak_in || 0), now: r => -((r.rin || 0) + (r.rout || 0)),
+    }[S.trfSort] || (r => 0);
+    const rows = t.routers.slice().sort((a, b) => { const x = key(a), y = key(b); return x < y ? -1 : x > y ? 1 : 0; });
+    const max = Math.max(1, ...rows.map(r => r.bin + r.bout));
+    const th = (k, label, cls) => '<th class="' + (cls || '') + ' sortable' + (S.trfSort === k ? ' on' : '') + '" data-sort="' + k + '">' + label + '</th>';
+    if (!rows.length) { $('#trfBody').innerHTML = '<div class="empty">Belum ada router dengan interface WAN.</div>'; return; }
+    $('#trfBody').innerHTML = '<div style="overflow-x:auto"><table class="ltable use-t trf-t"><thead><tr>' +
+      th('name', 'Router') + th('now', 'Saat ini ↓ / ↑', 'num') + th('bin', '↓ Download', 'num') + th('bout', '↑ Upload', 'num') + th('total', 'Total', 'num') +
+      th('avg', 'Rata-rata ↓ / ↑', 'num hide-sm') + th('peak', 'Puncak ↓ / ↑', 'num hide-sm') + '<th class="bar-c">Porsi</th><th class="hide-sm">Tren</th></tr></thead><tbody>' +
+      rows.map(r => {
+        const c = col.get(r.id);
+        const tr = r.points.map(p => (p[1] || 0) + (p[2] || 0));
+        return '<tr data-rid="' + esc(r.id) + '" class="click"><td>' + (c ? '<i class="sw" style="background:' + c + '"></i>' : '<i class="sw none"></i>') +
+          '<b>' + esc(r.name) + '</b>' + (r.site ? ' <span class="muted sm">' + esc(r.site) + '</span>' : '') +
+          (r.auto ? ' <span class="muted sm" title="Interface WAN dipilih otomatis (belum ditandai)">· WAN otomatis</span>' : '') + '</td>' +
+          '<td class="num">' + (r.ok ? '<span class="rx">' + fmtBps(r.rin) + '</span> / <span class="tx">' + fmtBps(r.rout) + '</span>' : '<span class="muted">offline</span>') + '</td>' +
+          '<td class="num rx">' + fmtBytes(r.bin) + '</td><td class="num tx">' + fmtBytes(r.bout) + '</td><td class="num"><b>' + fmtBytes(r.bin + r.bout) + '</b></td>' +
+          '<td class="num hide-sm muted">' + fmtBps(r.avg_in) + ' / ' + fmtBps(r.avg_out) + '</td>' +
+          '<td class="num hide-sm muted">' + fmtBps(r.peak_in) + ' / ' + fmtBps(r.peak_out) + '</td>' +
+          '<td class="bar-c"><div class="ubw"><div class="ubar"><i class="rx" style="width:' + (100 * r.bin / max).toFixed(1) + '%"></i><i class="tx" style="width:' + (100 * r.bout / max).toFixed(1) + '%"></i></div><span class="muted sm">' + (sum ? (100 * (r.bin + r.bout) / sum).toFixed(0) : 0) + '%</span></div></td>' +
+          '<td class="hide-sm">' + sparkLine(tr.length > 120 ? tr.filter((_, i) => i % Math.ceil(tr.length / 120) === 0) : tr, 96, 22) + '</td></tr>';
+      }).join('') +
+      '</tbody><tfoot><tr><td>Semua router (' + rows.length + ')</td><td class="num"><span class="rx">' + fmtBps(t.stats.now_in) + '</span> / <span class="tx">' + fmtBps(t.stats.now_out) + '</span></td>' +
+      '<td class="num rx">' + fmtBytes(t.stats.bytes_in) + '</td><td class="num tx">' + fmtBytes(t.stats.bytes_out) + '</td><td class="num"><b>' + fmtBytes(sum) + '</b></td><td class="hide-sm"></td><td class="hide-sm"></td><td></td><td class="hide-sm"></td></tr></tfoot></table></div>';
+  }
+  $('#trfBody').addEventListener('click', e => {
+    const h = e.target.closest('th[data-sort]');
+    if (h) { S.trfSort = h.dataset.sort; LS.set('trfSort', S.trfSort); renderTrafficTable(); return; }
+    const tr = e.target.closest('tr[data-rid]'); if (tr) go(tr.dataset.rid);
+  });
+  $('#trfNote').addEventListener('click', e => { const a = e.target.closest('a[data-rid]'); if (a) { e.preventDefault(); go(a.dataset.rid); } });
+  $('#trfMode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.trfMode = b.dataset.m; LS.set('trfMode', S.trfMode); markTrfCtl(); drawTraffic(); });
+  $('#trf95').addEventListener('click', () => { S.trf95 = !S.trf95; LS.set('trf95', S.trf95); markTrfCtl(); drawTraffic(); });
+  $('#trfZoomReset').addEventListener('click', () => { S.zoom = null; markRange(); markTrfCtl(); kick('trf'); });
+  $('#trfPng').addEventListener('click', () => {
+    const c = trfChart && trfChart.toPNG($('#trfTitle').textContent, $('#trfSub').textContent + ' · ' + fmtDT(nowSec()));
+    if (!c) return toast('Grafik belum siap', 'warn');
+    c.toBlob(b => { download('noc-trafik-semua-' + fileStamp() + '.png', b); toast('PNG disimpan', 'ok'); });
+  });
+  $('#trfCsv').addEventListener('click', () => {
+    const t = S.trf; if (!t) return;
+    const iso = x => { const d = new Date(x * 1000); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+    const maps = t.routers.map(r => new Map(r.points.map(p => [p[0], p])));
+    const q = v => { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const head = ['waktu', 'unix', 'total_rx_bps', 'total_tx_bps'].concat(...t.routers.map(r => [r.name + '_rx_bps', r.name + '_tx_bps']));
+    const rows = t.total.map(p => [iso(p[0]), p[0], p[1], p[2]].concat(...maps.map(m => { const x = m.get(p[0]); return x ? [x[1], x[2]] : ['', '']; })));
+    const csv = [head].concat(rows).map(r => r.map(v => v == null ? '' : q(v)).join(',')).join('\r\n');
+    download('noc-trafik-semua-' + fileStamp() + '.csv', new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+    toast('CSV diekspor (' + rows.length + ' baris)', 'ok');
+  });
+  $('#btnOvTraffic').addEventListener('click', () => go('traffic'));
+
+  // =====================================================================
   // PENGATURAN
   // =====================================================================
   const TABS_ADMIN = [['routers', 'Router'], ['alerts', 'Alert & Notifikasi'], ['data', 'Polling & Data'], ['users', 'Pengguna'], ['backup', 'Backup & Restore'], ['diag', 'Diagnostik'], ['account', 'Akun']];
@@ -1428,7 +1632,7 @@
     renderSetTab(arg);
   }
   $('#setTabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; setTab = b.dataset.t; renderSetTab(); });
-  $('#dlgSettings').addEventListener('close', () => { clearInterval(diagTimer); loadRouters().catch(() => {}); if (S.rid !== 'overview') { kick('live'); } else kick('ovw'); });
+  $('#dlgSettings').addEventListener('close', () => { clearInterval(diagTimer); loadRouters().catch(() => {}); if (S.rid === 'traffic') kick('trf'); else if (S.rid !== 'overview') { kick('live'); } else kick('ovw'); });
   function renderSetTab(arg) {
     $$('#setTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === setTab));
     clearInterval(diagTimer);
@@ -1927,13 +2131,13 @@
       setLive('bad', 'Gagal memuat'); toast(e.message, 'err'); setTimeout(init, 5000); return;
     }
     const m = location.hash.match(/^#\/r\/([\w-]+)/);
-    let rid = m ? m[1] : (location.hash === '#/overview' ? 'overview' : S.rid);
+    let rid = m ? m[1] : (location.hash === '#/overview' ? 'overview' : location.hash === '#/trafik' ? 'traffic' : S.rid);
     if (!S.routers.length) rid = 'overview';
-    else if (rid !== 'overview' && !S.routers.some(r => r.id === rid)) rid = S.routers.length === 1 ? S.routers[0].id : 'overview';
+    else if (rid !== 'overview' && rid !== 'traffic' && !S.routers.some(r => r.id === rid)) rid = S.routers.length === 1 ? S.routers[0].id : 'overview';
     S.rid = '__init__';
     go(rid);
     if (!S.routers.length && isAdmin()) setTimeout(() => openSettings('routers', 'new'), 400);
   }
-  window.addEventListener('resize', () => { if (S.rid !== 'overview' && usageData) { clearTimeout(window.__ur); window.__ur = setTimeout(renderUsage, 200); } });
+  window.addEventListener('resize', () => { if (isRouterView() && usageData) { clearTimeout(window.__ur); window.__ur = setTimeout(renderUsage, 200); } });
   init();
 })();

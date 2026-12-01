@@ -545,6 +545,63 @@ def make_handler(app):
                 _ovu.pop(k, None)
         h.json({"routers": c["data"], "range": rng, "at": int(c["t"])})
 
+    _trf = {}
+
+    def g_traffic_all(h, s, q):
+        # Trafik WAN semua router: deret per router + total gabungan untuk satu rentang (bucket sama untuk semua)
+        start, end = _range(q)
+        now = time.time()
+        live = not _qs1(q, "start")
+        key = (int(end - start), int(start // 15)) if live else (start, end)
+        c = _trf.get(key)
+        if not c or now - c["t"] > (15 if end - start <= 6 * 3600 else 60):
+            cfg = app.cfg.snapshot()
+            routers, skipped, tot = [], [], {}
+            step = None
+            for r in cfg["routers"]:
+                idxs = _resolve_ifs(r["id"], "wan")
+                st_live = LIVE.get(r["id"]) or {}
+                if not idxs:
+                    skipped.append({"id": r["id"], "name": r["name"], "site": r["site"]})
+                    continue
+                res = queries.traffic(app.db, cfg, r["id"], idxs, start, end)
+                step = res["step"]
+                pts = [[p[0], p[1], p[2]] for p in res["points"]]
+                for p in pts:
+                    a = tot.setdefault(p[0], [None, None])
+                    for i in (0, 1):
+                        if p[i + 1] is not None:
+                            a[i] = (a[i] or 0) + p[i + 1]
+                st = res["stats"]
+                w = st_live.get("wan") or {}
+                routers.append({"id": r["id"], "name": r["name"], "site": r["site"], "wan": len(idxs),
+                                "auto": bool(w.get("auto")), "ok": bool(st_live.get("ok")),
+                                "rin": w.get("rin") if st_live.get("ok") else None,
+                                "rout": w.get("rout") if st_live.get("ok") else None,
+                                "bin": st.get("bytes_in") or 0, "bout": st.get("bytes_out") or 0,
+                                "avg_in": st.get("avg_in"), "avg_out": st.get("avg_out"),
+                                "peak_in": st.get("peak_in"), "peak_out": st.get("peak_out"), "points": pts})
+            total = [[t, round(v[0], 1) if v[0] is not None else None, round(v[1], 1) if v[1] is not None else None]
+                     for t, v in sorted(tot.items())]
+            ins = [p[1] for p in total if p[1] is not None]
+            outs = [p[2] for p in total if p[2] is not None]
+            pk_in = max(total, key=lambda p: p[1] or 0) if ins else None
+            pk_out = max(total, key=lambda p: p[2] or 0) if outs else None
+            stats = {"bytes_in": sum(r["bin"] for r in routers), "bytes_out": sum(r["bout"] for r in routers),
+                     "avg_in": sum(ins) / len(ins) if ins else None, "avg_out": sum(outs) / len(outs) if outs else None,
+                     "peak_in": pk_in[1] if pk_in else None, "peak_in_t": pk_in[0] if pk_in else None,
+                     "peak_out": pk_out[2] if pk_out else None, "peak_out_t": pk_out[0] if pk_out else None,
+                     "p95_in": queries.percentile(ins, 95), "p95_out": queries.percentile(outs, 95),
+                     "now_in": sum(r["rin"] or 0 for r in routers if r["ok"]),
+                     "now_out": sum(r["rout"] or 0 for r in routers if r["ok"])}
+            c = _trf[key] = {"t": now, "data": {"start": start, "end": end, "step": step or 60, "total": total,
+                                                 "stats": stats, "routers": routers, "skipped": skipped}}
+            for k in [k for k, v in _trf.items() if now - v["t"] > 600]:
+                _trf.pop(k, None)
+        d = dict(c["data"])
+        d["at"] = int(c["t"])
+        h.json(d)
+
     def g_incidents(h, s, q):
         rid = _qs1(q, "rid", "")
         state = _qs1(q, "state", "")
@@ -898,6 +955,7 @@ def make_handler(app):
         "/api/live": (g_live, None), "/api/history": (g_history, None), "/api/syshist": (g_syshist, None),
         "/api/pinghist": (g_pinghist, None), "/api/ping": (g_ping, None), "/api/usage": (g_usage, None),
         "/api/incidents": (g_incidents, None), "/api/diag": (g_diag, None), "/api/overview/usage": (g_ov_usage, None),
+        "/api/traffic/all": (g_traffic_all, None),
         "/api/settings": (g_settings, "admin"), "/api/users": (g_users, "admin"), "/api/backup": (g_backup, "admin"),
         "/api/panel/routers": (g_panel_routers, "admin"), "/api/srcip": (g_srcip, "admin"),
     }

@@ -77,7 +77,12 @@ dengan `--paksa-mandiri`.
 
 **Multi-router** — tambah/edit/hapus router dari Pengaturan › Router (dengan tombol *Uji SNMP*),
 pindah router dari dropdown header, atau buka **All Routers Overview**. URL bisa di-bookmark:
-`/#/r/<id>` atau `/#/overview` (cocok untuk layar wallboard).
+`/#/r/<id>`, `/#/overview`, atau `/#/trafik` (cocok untuk layar wallboard).
+
+**Trafik semua router** — halaman `/#/trafik` (dropdown header atau tombol *Grafik trafik* di
+Ringkasan): grafik trafik WAN gabungan semua router (Total, atau *Per router* bertumpuk: 8 terbesar
++ Lainnya), volume, trafik saat ini, puncak gabungan, 95th, dan tabel per router yang bisa diurutkan.
+Hanya interface WAN yang dihitung agar trafik tidak terhitung ganda; router tanpa WAN ditandai.
 
 **Metrik SNMP** (semua walk paralel, GETBULK):
 - Sistem: CPU (hrProcessorLoad), RAM & storage (hrStorage), suhu board/CPU & voltase

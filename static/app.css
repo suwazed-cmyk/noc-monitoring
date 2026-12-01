@@ -703,3 +703,18 @@ html[data-theme="dark"] .codebox{background:#020617;border:1px solid var(--borde
 .use-t .ubar i{display:block;height:100%} .use-t .ubar i.rx{background:var(--rx)} .use-t .ubar i.tx{background:var(--tx)}
 .use-t tfoot td{border-top:1px solid var(--border);font-weight:600;color:var(--text-2);padding-top:10px}
 .use-t tr.click{cursor:pointer} .use-t tr.click:hover td{background:var(--surface-2)}
+/* Trafik semua router */
+#viewTraffic .kpis{margin-bottom:var(--gap,14px)}
+#trfNote{margin-bottom:var(--gap,14px)}
+#trfNote a{color:inherit;font-weight:600}
+#trfWrap{height:340px}
+.trf-t th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
+.trf-t th.sortable:hover{color:var(--text)}
+.trf-t th.sortable.on{color:var(--primary)}
+.trf-t th.sortable.on::after{content:" ▾"}
+.trf-t td{white-space:nowrap}
+.trf-t .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;vertical-align:-1px}
+.trf-t .sw.none{background:var(--surface-3)}
+.trf-t .spark,.trf-t svg{display:block}
+.trf-t span.rx{color:var(--rx)} .trf-t span.tx{color:var(--tx)}
+.trf-t .bar-c{width:16%;min-width:130px}

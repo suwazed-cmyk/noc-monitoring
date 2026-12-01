@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.10.0 — 2026-12-01
+- Halaman baru **Trafik semua router** (`#/trafik`): grafik trafik WAN gabungan, rentang mengikuti header, drag untuk zoom, ekspor CSV/PNG
+- Tampilan *Per router* bertumpuk (download ke atas, upload ke bawah): 8 router terbesar berwarna, sisanya digabung "Lainnya"
+- Ringkasan volume, trafik saat ini, puncak gabungan, dan tabel per router (bisa diurutkan, klik untuk membuka router)
+- Hanya interface WAN yang dihitung; router yang WAN-nya belum ditandai diberi peringatan
+
 ## 2.9.0 — 2026-12-01
 - Pemakaian data WAN di Ringkasan mengikuti rentang di header (15 menit s/d 30 hari), ditambah kolom puncak download/upload
 
