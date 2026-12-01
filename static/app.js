@@ -1449,7 +1449,7 @@
       inp('Site / lokasi', 'site', r.site, 'text', 'maxlength="60" placeholder="cth. Nangahale"') +
       inp('IP / host SNMP', 'host', r.host, 'text', 'required placeholder="10.99.0.2"' + ro, 'IP tunnel WireGuard/ZeroTier atau IP publik') +
       inp('Community SNMP', 'community', r.community, 'text', 'maxlength="64"' + ro) +
-      inp('Port SNMP', 'snmp_port', r.snmp_port, 'number', 'min="1" max="65535"' + ro) +
+      inp('Port SNMP', 'snmp_port', r.snmp_port, 'number', 'min="1" max="65535"') +
       inp('Interval polling (dtk)', 'poll_interval', r.poll_interval || '', 'number', 'min="0" max="3600" placeholder="global"', 'Kosong/0 = ikut interval global') +
       '</div>' +
       chk('Aktif (dipantau)', 'enabled', r.enabled) + chk('Ping router ini dari VPS (latency & loss)', 'ping', r.ping) +
