@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.10.3 — 2026-12-01
+- Perbaikan: router yang hanya memakai hotspot tidak lagi tampil punya sesi PPPoE. Jumlah sesi aktif dari SNMP di RouterOS ikut memuat user hotspot, jadi kini dikurangi jumlah hotspot bila tidak ada interface PPPoE
+- Aturan 2.10.2 yang membuat Hotspot jadi 0 bila jumlahnya sama dengan sesi aktif dihapus
+- Hotspot dan PPPoE terisi pada polling berikutnya setelah NOC dimulai ulang (tidak menunggu 30 detik)
+
 ## 2.10.2 — 2026-12-01
 - Hotspot: pencocokan sesi PPPoE kini memeriksa semua kolom tabel hotspot (tidak hanya kolom nama tebakan), tanpa membedakan huruf besar/kecil
 - Bila sesi PPP tidak tampil sebagai interface, tabel yang jumlahnya sama persis dengan PPP aktif dianggap salinan PPP (Hotspot 0)

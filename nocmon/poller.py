@@ -174,10 +174,8 @@ class Collector:
             r = self._walk(base + "." + self.hs_col) or {}
         hit = self._hits(r.values(), names)
         n = len(r) - hit
-        ppp = self.ppp_active
-        mirror = bool(r) and not hit and not names and isinstance(ppp, int) and ppp > 0 and len(r) == ppp
-        self.hs_note = "kolom %s · %d baris · %d cocok PPPoE%s" % (self.hs_col, len(r), hit, " · sama dengan PPP aktif" if mirror else "")
-        return 0 if mirror else n
+        self.hs_note = "kolom %s · %d baris · %d cocok PPPoE" % (self.hs_col, len(r), hit)
+        return n
 
     @staticmethod
     def _hits(vals, names):
@@ -243,7 +241,8 @@ class Collector:
         gval = self._opt(f["mtGaugeVal"], {}) or {}
         if hs_fut is not None:
             self.hs_count = self._opt(hs_fut, self.hs_count)
-            self.hs_ts = time.time()
+            if self.hs_count is not None:
+                self.hs_ts = time.time()  # None = daftar interface belum ada → coba lagi di polling berikut
         if not self.names and not cin:
             raise SnmpError("tidak ada data interface")
         idxs = set(self.names) | set(cin)
@@ -316,7 +315,14 @@ class Collector:
         n_pppoe = len(pp)
         self.ppp_names = {n[7:-1] if n.endswith(">") else n[7:] for n in pp}
         self.ppp_active = sysd["ppp"]
-        sysd["pppoe"] = n_pppoe if n_pppoe else sysd["ppp"]
+        # Tanpa interface <pppoe-…>, pakai jumlah sesi aktif (CISCO-AAA-SESSION-MIB). Di RouterOS angka itu
+        # juga memuat user hotspot, jadi dikurangi jumlah hotspot agar router hotspot tidak tampil sebagai PPPoE.
+        if n_pppoe:
+            sysd["pppoe"] = n_pppoe
+        elif isinstance(sysd["ppp"], int):
+            sysd["pppoe"] = max(0, sysd["ppp"] - (self.hs_count or 0)) if self.hs_count is not None else None
+        else:
+            sysd["pppoe"] = None
         if not sysd["version"] and "RouterOS" in sysd["descr"]:
             sysd["version"] = sysd["descr"].replace("RouterOS", "").strip()
         return {"sys": sysd, "ifs": ifs, "ts": (t_in + t_out) / 2.0, "mode64": self.mode64,
