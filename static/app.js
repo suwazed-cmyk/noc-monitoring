@@ -1462,7 +1462,8 @@
       try { const lv = await api('/api/live?rid=' + enc(r.id)); ifs = (lv.interfaces || []).filter(f => !f.dynamic).map(f => ({ idx: f.idx, name: f.name })); } catch (e) { /* abaikan */ }
     }
     const lock = r.managed ? ' readonly class="locked" title="Dikunci: diatur panel"' : '';
-    const fld = (label, inner, hint, cls) => '<div class="fld' + (cls ? ' ' + cls : '') + '"><label>' + label + '</label>' + inner + (hint ? '<div class="hint">' + hint + '</div>' : '') + '</div>';
+    // req: tanda wajib (bintang merah) untuk isian yang harus diisi saat isi manual
+    const fld = (label, inner, hint, cls, req) => '<div class="fld' + (cls ? ' ' + cls : '') + '"><label>' + label + (req ? '<span class="req" data-req="' + req + '" aria-hidden="true">*</span>' : '') + '</label>' + inner + (hint ? '<div class="hint">' + hint + '</div>' : '') + '</div>';
     const input = (name, val, attrs) => '<input name="' + name + '" value="' + esc(val == null ? '' : val) + '" autocomplete="off" spellcheck="false" ' + (attrs || '') + '>';
     const tog = (name, on, title, sub) => '<label class="tog"><input type="checkbox" name="' + name + '"' + (on ? ' checked' : '') + '><span class="tg-txt"><b>' + title + '</b><small>' + sub + '</small></span></label>';
     p.innerHTML =
@@ -1474,16 +1475,17 @@
         '<option value="">Isi manual</option>' + plist.map(x => '<option value="' + esc(x.pid) + '">' + esc(x.name) + ' · ' + esc(x.address) + (x.transport ? ' · ' + esc(x.transport.toUpperCase()) : '') + (x.online ? ' · online' : ' · offline') + '</option>').join('') + '</select>' +
         '<div class="hint">' + (plist.length ? 'Pilih router dari panel: nama dan IP VPN terisi otomatis dan mengikuti panel.' : 'Semua router di panel sudah ada di NOC. Router lain bisa diisi manual.') + '</div></section>' : '') +
       '<section class="card-sec"><h4>Router</h4><div class="grid2">' +
-        fld('Nama router', input('name', r.name, 'required maxlength="60" placeholder="cth. ROUTER-PUSAT"' + lock)) +
+        fld('Nama router', input('name', r.name, 'required maxlength="60" placeholder="cth. ROUTER-PUSAT"' + lock), '', '', 'id') +
         fld('Site / lokasi', input('site', r.site, 'maxlength="60" placeholder="cth. Kantor pusat"')) +
-        fld('IP / host SNMP', input('host', r.host, 'required placeholder="cth. 10.8.0.2"' + lock), 'IP VPN router (WireGuard/L2TP/ZeroTier) atau IP publik') +
-        fld('Port SNMP', input('snmp_port', r.snmp_port, 'type="number" min="1" max="65535"'), 'Bawaan 161') +
+      '</div><div class="grid3">' +
+        fld('IP / host SNMP', input('host', r.host, 'required placeholder="cth. 10.8.0.2"' + lock), 'IP VPN router atau IP publik', '', 'id') +
+        fld('Port SNMP', input('snmp_port', r.snmp_port, 'type="number" required min="1" max="65535"'), 'Bawaan 161', '', 'on') +
         fld('Community SNMP',
           '<div class="com-view" id="comView"' + (isNew ? ' hidden' : '') + '><span class="com-val mono" id="comVal"></span><button type="button" class="btn sm" id="comEdit">Ubah</button></div>' +
           '<div id="comEditBox"' + (isNew ? '' : ' hidden') + '><select class="select" id="comSel" autocomplete="off">' +
             '<option value="public">public (bawaan MikroTik)</option><option value="monitoring">monitoring (lebih aman)</option><option value="*">Lainnya…</option></select>' +
           '<input name="community" id="comCustom" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Nama community, cth. noc-isp" value="' + esc(r.community || 'public') + '"></div>',
-          '', 'com-fld') +
+          '', 'com-fld', 'on') +
       '</div></section>' +
       '<section class="card-sec"><div class="sec-h"><h4>Perintah MikroTik</h4><button type="button" class="btn sm" id="rCopy">Salin</button></div>' +
         '<pre class="codebox mono" id="snmpScript"></pre><div class="hint" id="comHint"></div></section>' +
@@ -1533,11 +1535,13 @@
       fm.name.value = x ? x.name : ''; fm.host.value = x ? x.address : '';
       [fm.name, fm.host].forEach(el => { el.readOnly = !!x; el.classList.toggle('locked', !!x); });
       if (x) { api('/api/srcip?host=' + enc(x.address)).then(j => { src = j.ip || ''; upd(); }).catch(() => {}); } else detect();
-      upd();
+      upd(); reqMark();
     };
     $('#comEdit', p).onclick = () => { $('#comView', p).hidden = true; $('#comEditBox', p).hidden = false; sel.focus(); };
     sel.onchange = () => { if (sel.value === '*') { fm.community.value = ''; setTimeout(() => fm.community.focus(), 0); } upd(); };
     fm.community.oninput = upd; upd(); if (!src) detect();
+    const reqMark = () => $$('[data-req=id]', p).forEach(x => { x.hidden = !!(r.managed || fm.dataset.pid); });
+    reqMark();
     $('#rCopy', p).onclick = async () => {
       const ok = await copyRaw($('#snmpScript', p).textContent);
       toast(ok ? 'Perintah SNMP disalin' : 'Gagal menyalin. Pilih teks lalu tekan Ctrl+C.', ok ? 'ok' : 'err');

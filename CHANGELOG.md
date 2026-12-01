@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.7.1 — 2026-12-01
+- Form router: IP/host, Port, dan Community sejajar dalam satu baris
+- Isian wajib bertanda bintang merah (nama dan IP tidak bertanda bila diambil dari panel)
+
 ## 2.7.0 — 2026-12-01
 - Router di panel tidak lagi masuk otomatis: pilih dari daftar "Sumber router" saat Tambah router; nama dan IP VPN terisi otomatis
 - Router dari panel tetap mengikuti nama/IP di panel dan ikut terhapus bila dihapus di panel

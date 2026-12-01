@@ -689,3 +689,7 @@ html[data-theme="dark"] .codebox{background:#020617;border:1px solid var(--borde
 .spane input[type=file]{font-size:13px;padding:8px;border:1px dashed var(--border-strong);border-radius:10px;width:100%;background:var(--surface-2)}
 .spane input[type=file]::file-selector-button{margin-right:10px;border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:6px 12px;font-weight:600;cursor:pointer}
 .banner:not(.err):not(.warn){background:var(--info-bg);border-color:color-mix(in srgb,var(--info) 30%,transparent);color:var(--text)}
+.grid3{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.7fr) minmax(0,1.4fr);gap:14px 16px;margin-top:14px;align-items:start}
+.fld .req{color:var(--bad);margin-left:3px;font-weight:700}
+.com-fld .com-view,.com-fld #comEditBox select{min-height:42px}
+@media (max-width:760px){.grid3{grid-template-columns:minmax(0,1fr)}}
