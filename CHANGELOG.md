@@ -1,7 +1,7 @@
 # Changelog
 
-## 2.7.1 — 2026-12-01
-- Form router: IP/host, Port, dan Community sejajar dalam satu baris
+## 2.7.2 — 2026-12-01
+- Form router dua kolom: Nama community (pilihan Lainnya…) tampil di samping Community SNMP
 - Isian wajib bertanda bintang merah (nama dan IP tidak bertanda bila diambil dari panel)
 
 ## 2.7.0 — 2026-12-01

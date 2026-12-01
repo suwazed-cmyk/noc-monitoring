@@ -1477,15 +1477,14 @@
       '<section class="card-sec"><h4>Router</h4><div class="grid2">' +
         fld('Nama router', input('name', r.name, 'required maxlength="60" placeholder="cth. ROUTER-PUSAT"' + lock), '', '', 'id') +
         fld('Site / lokasi', input('site', r.site, 'maxlength="60" placeholder="cth. Kantor pusat"')) +
-      '</div><div class="grid3">' +
-        fld('IP / host SNMP', input('host', r.host, 'required placeholder="cth. 10.8.0.2"' + lock), 'IP VPN router atau IP publik', '', 'id') +
+        fld('IP / host SNMP', input('host', r.host, 'required placeholder="cth. 10.8.0.2"' + lock), 'IP VPN router (WireGuard/L2TP/ZeroTier) atau IP publik', '', 'id') +
         fld('Port SNMP', input('snmp_port', r.snmp_port, 'type="number" required min="1" max="65535"'), 'Bawaan 161', '', 'on') +
         fld('Community SNMP',
           '<div class="com-view" id="comView"' + (isNew ? ' hidden' : '') + '><span class="com-val mono" id="comVal"></span><button type="button" class="btn sm" id="comEdit">Ubah</button></div>' +
           '<div id="comEditBox"' + (isNew ? '' : ' hidden') + '><select class="select" id="comSel" autocomplete="off">' +
-            '<option value="public">public (bawaan MikroTik)</option><option value="monitoring">monitoring (lebih aman)</option><option value="*">Lainnya…</option></select>' +
-          '<input name="community" id="comCustom" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Nama community, cth. noc-isp" value="' + esc(r.community || 'public') + '"></div>',
+            '<option value="public">public (bawaan MikroTik)</option><option value="monitoring">monitoring (lebih aman)</option><option value="*">Lainnya…</option></select></div>',
           '', 'com-fld', 'on') +
+        fld('Nama community', '<input name="community" id="comCustom" maxlength="64" autocomplete="off" spellcheck="false" placeholder="cth. noc-isp" value="' + esc(r.community || 'public') + '">', '', 'cust-fld', 'on') +
       '</div></section>' +
       '<section class="card-sec"><div class="sec-h"><h4>Perintah MikroTik</h4><button type="button" class="btn sm" id="rCopy">Salin</button></div>' +
         '<pre class="codebox mono" id="snmpScript"></pre><div class="hint" id="comHint"></div></section>' +
@@ -1508,7 +1507,7 @@
       const v = sel.value;
       if (v !== '*') fm.community.value = v;
       const com = fm.community.value.trim() || 'public';
-      fm.community.hidden = v !== '*';
+      $('.cust-fld', p).hidden = v !== '*';
       $('#comVal', p).textContent = com + (com === 'public' ? ' · bawaan MikroTik' : com === 'monitoring' ? ' · lebih aman' : '');
       $('#comHint', p).innerHTML = com === 'public'
         ? 'Community bawaan MikroTik: hanya-baca, terbuka untuk semua IP. Cukup hidupkan SNMP.'
