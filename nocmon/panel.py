@@ -8,7 +8,6 @@ import hmac
 import json
 import os
 import re
-import secrets
 import threading
 import time
 import urllib.request
@@ -82,13 +81,16 @@ def _rid(panel_id):
 
 
 class Sync(threading.Thread):
-    """Router dari panel ditambah/diperbarui otomatis; yang dihapus di panel ikut dihapus."""
+    """Router di panel bisa dipilih saat Tambah router. Router yang sudah ditambahkan dari panel
+    mengikuti nama/IP di panel, dan ikut terhapus bila dihapus di panel (VPN-nya juga hilang)."""
 
     def __init__(self, app):
         super().__init__(name="panel-sync", daemon=True)
         self.app = app
         self.last = {"ok": None, "at": 0, "count": 0, "error": ""}
+        self.items = {}  # rid -> data router dari panel (sinkron terakhir)
         self._kick = threading.Event()
+        self._lock = threading.Lock()
 
     def kick(self):
         self._kick.set()
@@ -106,7 +108,25 @@ class Sync(threading.Thread):
             self._kick.wait(SYNC_EVERY)
             self._kick.clear()
 
+    def refresh(self, max_age=20):
+        """Ambil daftar router panel bila data terakhir lebih tua dari max_age detik."""
+        lk = link()
+        if not lk:
+            return False
+        if time.time() - self.last["at"] > max_age or not self.last["ok"]:
+            self.sync(lk)
+        return True
+
+    @staticmethod
+    def fields(x):
+        return {"name": str(x.get("name") or "")[:60], "host": str(x["address"]),
+                "snmp_src": str(x.get("vpsAddress") or ""), "managed": MANAGED}
+
     def sync(self, lk):
+        with self._lock:
+            self._sync(lk)
+
+    def _sync(self, lk):
         data = _fetch_routers(lk)
         items = data.get("routers") if isinstance(data, dict) else None
         if not isinstance(items, list):
@@ -116,47 +136,64 @@ class Sync(threading.Thread):
             if not isinstance(x, dict) or not x.get("id") or not x.get("address"):
                 continue
             want[_rid(x["id"])] = x
+        self.items = want
         removed = []
 
         def fn(c):
-            # Bawaan MikroTik (cukup /snmp set enabled=yes). Community acak buatan versi lama (noc-xxxxxxxxxx) ikut diganti.
+            # Community acak buatan versi lama (noc-xxxxxxxxxx) diganti community bawaan MikroTik
             if not c["panel"]["community"] or OLD_COM.fullmatch(c["panel"]["community"]):
                 c["panel"]["community"] = "public"
-            com = c["panel"]["community"]
             keep = []
             for r in c["routers"]:
                 if r.get("managed") == MANAGED and r["id"] not in want:
                     removed.append(r["id"])
                     c["iface_meta"].pop(r["id"], None)
                     continue
+                if r.get("managed") == MANAGED:
+                    if OLD_COM.fullmatch(r.get("community") or ""):
+                        r["community"] = "public"
+                    r.update(self.fields(want[r["id"]]))
                 keep.append(r)
             c["routers"] = keep
-            have = {r["id"]: r for r in c["routers"]}
-            for rid, x in want.items():
-                fields = {"name": str(x.get("name") or "")[:60], "host": str(x["address"]),
-                          "snmp_src": str(x.get("vpsAddress") or ""), "managed": MANAGED}
-                r = have.get(rid)
-                if r:
-                    # Community dipilih pengguna di NOC; hanya community acak versi lama yang diganti
-                    if OLD_COM.fullmatch(r.get("community") or ""):
-                        r["community"] = com
-                    r.update(fields)
-                else:
-                    c["routers"].append(dict(fields, id=rid, community=com))
             return True
 
         before = self.app.cfg.snapshot()
-        cur = {r["id"]: r for r in before["routers"]}
-        changed = bool(not before["panel"]["community"] or OLD_COM.fullmatch(before["panel"]["community"])) or any(r.get("managed") == MANAGED and r["id"] not in want for r in before["routers"])
-        for rid, x in want.items():
-            r = cur.get(rid)
-            if not r or r.get("host") != str(x["address"]) or r.get("name") != str(x.get("name") or "")[:60] \
-                    or r.get("snmp_src") != str(x.get("vpsAddress") or "") or OLD_COM.fullmatch(r.get("community") or ""):
+        changed = bool(not before["panel"]["community"] or OLD_COM.fullmatch(before["panel"]["community"]))
+        for r in before["routers"]:
+            if r.get("managed") != MANAGED:
+                continue
+            x = want.get(r["id"])
+            if not x or OLD_COM.fullmatch(r.get("community") or "") or any(r.get(k) != v for k, v in self.fields(x).items()):
                 changed = True
         if changed:
             self.app.cfg.update(fn)
             for rid in removed:
                 self.app.alerts.forget_router(rid)
                 threading.Thread(target=self.app.db.purge_router, args=(rid,), daemon=True).start()
-            log.info("sinkron router panel: %d router, %d dihapus", len(want), len(removed))
+            log.info("sinkron router panel: %d di panel, %d dihapus dari NOC", len(want), len(removed))
         self.last.update(ok=True, at=int(time.time()), count=len(want), error="")
+
+    def available(self):
+        """Router panel untuk pilihan Tambah router (yang sudah ada di NOC ditandai)."""
+        have = {r["id"] for r in self.app.cfg.snapshot()["routers"]}
+        out = []
+        for rid, x in self.items.items():
+            out.append({"pid": rid, "name": str(x.get("name") or ""), "address": str(x.get("address") or ""),
+                        "transport": str(x.get("transport") or ""), "online": bool(x.get("online")),
+                        "added": rid in have})
+        return sorted(out, key=lambda z: z["name"].lower())
+
+
+def source_ip(host, port=161):
+    """IP VPS yang dipakai untuk menghubungi host (IP VPN VPS bila lewat VPN, selain itu IP keluar VPS)."""
+    import socket
+    try:
+        fam = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_DGRAM)[0]
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(fam[4])
+            return s.getsockname()[0]
+        finally:
+            s.close()
+    except Exception:
+        return ""

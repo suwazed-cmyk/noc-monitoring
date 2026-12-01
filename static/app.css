@@ -688,3 +688,4 @@ html[data-theme="dark"] .codebox{background:#020617;border:1px solid var(--borde
 .form fieldset .actions,.card-sec .actions{position:static;margin:14px 0 0;padding:0;border:0;background:none;justify-content:flex-start}
 .spane input[type=file]{font-size:13px;padding:8px;border:1px dashed var(--border-strong);border-radius:10px;width:100%;background:var(--surface-2)}
 .spane input[type=file]::file-selector-button{margin-right:10px;border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:6px 12px;font-weight:600;cursor:pointer}
+.banner:not(.err):not(.warn){background:var(--info-bg);border-color:color-mix(in srgb,var(--info) 30%,transparent);color:var(--text)}

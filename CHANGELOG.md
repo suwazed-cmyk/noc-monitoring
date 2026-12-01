@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.0 — 2026-12-01
+- Router di panel tidak lagi masuk otomatis: pilih dari daftar "Sumber router" saat Tambah router; nama dan IP VPN terisi otomatis
+- Router dari panel tetap mengikuti nama/IP di panel dan ikut terhapus bila dihapus di panel
+- Kolom "IP VPS menurut router" dihapus: diambil dari panel atau dideteksi otomatis dari IP yang dipakai VPS ke router
+- Contoh isian memakai data umum
+
 ## 2.6.0 — 2026-12-01
 - Halaman Edit router didesain ulang: bagian Router, Perintah MikroTik, Pemantauan, Interface WAN, dan Catatan
 - Community SNMP menyatu dengan isian router, dengan tombol Ubah; perintah MikroTik dibuat ulang otomatis sesuai pilihan

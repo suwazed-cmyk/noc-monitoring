@@ -1428,7 +1428,7 @@
     const ov = S.ovw ? Object.fromEntries(S.ovw.routers.map(r => [r.id, r])) : {};
     const ps = S.me.panel_mode ? S.me.panel_sync || {} : null;
     p.innerHTML = '<h3>Router MikroTik</h3><p class="lead">Tambah, ubah, atau hapus perangkat yang dipantau. Poller berjalan paralel — satu thread per router.</p>' +
-      (ps ? '<div class="banner ' + (ps.ok === false ? 'warn' : '') + '" style="margin-bottom:12px">Router bertanda <b>panel</b> diambil otomatis dari panel (tiap menit) dan ikut terhapus bila dihapus di panel.' + (ps.ok === false ? ' Sinkron terakhir gagal: ' + esc(ps.error || '') : '') + ' Cukup hidupkan SNMP di tiap router: <code class="mono">/snmp set enabled=yes</code>.</div>' : '') +
+      (ps ? '<div class="banner ' + (ps.ok === false ? 'warn' : '') + '" style="margin-bottom:12px">Klik <b>+ Tambah Router</b> lalu pilih router dari panel: nama dan IP VPN terisi otomatis. Router bertanda <b>🔒 panel</b> mengikuti nama/IP di panel dan ikut terhapus bila dihapus di panel.' + (ps.ok === false ? ' Sinkron terakhir gagal: ' + esc(ps.error || '') : '') + '</div>' : '') +
       '<div style="margin-bottom:12px"><button class="btn primary" id="rAdd">+ Tambah Router</button></div>' +
       (list.length ? '<div style="overflow-x:auto"><table class="ltable"><thead><tr><th>Nama</th><th>Host</th><th>Site</th><th>Status</th><th></th></tr></thead><tbody>' +
         list.map(r => {
@@ -1453,7 +1453,10 @@
   async function routerForm(p, r) {
     const isNew = !r;
     const pm = (S.routers || []).find(x => x.managed);
-    r = r || { name: '', site: '', host: '', community: pm ? pm.community : 'public', snmp_src: pm ? pm.snmp_src : '', snmp_port: 161, enabled: true, poll_interval: 0, wan_ifs: [], store_dynamic: false, ping: true, notes: '' };
+    r = r || { name: '', site: '', host: '', community: 'public', snmp_src: '', snmp_port: 161, enabled: true, poll_interval: 0, wan_ifs: [], store_dynamic: false, ping: true, notes: '' };
+    // Tambah router dalam mode panel: pilih dari daftar router panel (IP & nama terisi otomatis)
+    let plist = [];
+    if (isNew && S.me.panel_mode) { try { plist = ((await api('/api/panel/routers')).list || []).filter(x => !x.added); } catch (e) { /* abaikan */ } }
     let ifs = [];
     if (!isNew) {
       try { const lv = await api('/api/live?rid=' + enc(r.id)); ifs = (lv.interfaces || []).filter(f => !f.dynamic).map(f => ({ idx: f.idx, name: f.name })); } catch (e) { /* abaikan */ }
@@ -1465,12 +1468,15 @@
     p.innerHTML =
       '<div class="pg-head"><button type="button" class="btn sm ghost" id="rBack">← Daftar router</button>' +
       '<div><h3>' + (isNew ? 'Tambah router' : esc(r.name)) + (r.managed ? ' <span class="tag lock">🔒 dari panel</span>' : '') + '</h3>' +
-      '<p class="lead">' + (r.managed ? 'Nama dan IP diatur panel. Community dan pemantauan bisa diubah di sini.' : 'Isi data router, tempel perintah SNMP di MikroTik, lalu klik Uji SNMP.') + '</p></div></div>' +
+      '<p class="lead">' + (r.managed ? 'Nama dan IP mengikuti panel. Community dan pemantauan bisa diubah di sini.' : 'Isi data router, tempel perintah SNMP di MikroTik, lalu klik Uji SNMP.') + '</p></div></div>' +
       '<form class="form rform" id="rForm" autocomplete="off">' +
+      (isNew && S.me.panel_mode ? '<section class="card-sec src-sec"><h4>Sumber router</h4><select class="select" id="srcPick" style="width:100%" autocomplete="off">' +
+        '<option value="">Isi manual</option>' + plist.map(x => '<option value="' + esc(x.pid) + '">' + esc(x.name) + ' · ' + esc(x.address) + (x.transport ? ' · ' + esc(x.transport.toUpperCase()) : '') + (x.online ? ' · online' : ' · offline') + '</option>').join('') + '</select>' +
+        '<div class="hint">' + (plist.length ? 'Pilih router dari panel: nama dan IP VPN terisi otomatis dan mengikuti panel.' : 'Semua router di panel sudah ada di NOC. Router lain bisa diisi manual.') + '</div></section>' : '') +
       '<section class="card-sec"><h4>Router</h4><div class="grid2">' +
-        fld('Nama router', input('name', r.name, 'required maxlength="60" placeholder="cth. NANGAHALE-CORE"' + lock)) +
-        fld('Site / lokasi', input('site', r.site, 'maxlength="60" placeholder="cth. Nangahale"')) +
-        fld('IP / host SNMP', input('host', r.host, 'required placeholder="cth. 10.20.255.10"' + lock), 'IP VPN router (WireGuard/L2TP/ZeroTier) atau IP publik') +
+        fld('Nama router', input('name', r.name, 'required maxlength="60" placeholder="cth. ROUTER-PUSAT"' + lock)) +
+        fld('Site / lokasi', input('site', r.site, 'maxlength="60" placeholder="cth. Kantor pusat"')) +
+        fld('IP / host SNMP', input('host', r.host, 'required placeholder="cth. 10.8.0.2"' + lock), 'IP VPN router (WireGuard/L2TP/ZeroTier) atau IP publik') +
         fld('Port SNMP', input('snmp_port', r.snmp_port, 'type="number" min="1" max="65535"'), 'Bawaan 161') +
         fld('Community SNMP',
           '<div class="com-view" id="comView"' + (isNew ? ' hidden' : '') + '><span class="com-val mono" id="comVal"></span><button type="button" class="btn sm" id="comEdit">Ubah</button></div>' +
@@ -1478,7 +1484,6 @@
             '<option value="public">public (bawaan MikroTik)</option><option value="monitoring">monitoring (lebih aman)</option><option value="*">Lainnya…</option></select>' +
           '<input name="community" id="comCustom" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Nama community, cth. noc-isp" value="' + esc(r.community || 'public') + '"></div>',
           '', 'com-fld') +
-        fld('IP VPS menurut router', input('snmp_src', r.snmp_src || '', 'maxlength="64" placeholder="cth. 10.20.255.1"' + lock), 'Hanya bisa dibaca dari IP ini', 'src-fld') +
       '</div></section>' +
       '<section class="card-sec"><div class="sec-h"><h4>Perintah MikroTik</h4><button type="button" class="btn sm" id="rCopy">Salin</button></div>' +
         '<pre class="codebox mono" id="snmpScript"></pre><div class="hint" id="comHint"></div></section>' +
@@ -1502,16 +1507,37 @@
       if (v !== '*') fm.community.value = v;
       const com = fm.community.value.trim() || 'public';
       fm.community.hidden = v !== '*';
-      $('.src-fld', p).hidden = com === 'public';
       $('#comVal', p).textContent = com + (com === 'public' ? ' · bawaan MikroTik' : com === 'monitoring' ? ' · lebih aman' : '');
       $('#comHint', p).innerHTML = com === 'public'
         ? 'Community bawaan MikroTik: hanya-baca, terbuka untuk semua IP. Cukup hidupkan SNMP.'
-        : 'Community <b>' + esc(com) + '</b> hanya bisa dibaca dari IP VPS ini. Aman ditempel ulang.';
-      $('#snmpScript', p).textContent = snmpScript(com, fm.snmp_src.value.trim());
+        : 'Community <b>' + esc(com) + '</b> hanya bisa dibaca dari IP VPS ini' + (src ? ' (<span class="mono">' + esc(src) + '</span>, otomatis)' : '') + '. Aman ditempel ulang.';
+      $('#snmpScript', p).textContent = snmpScript(com, src);
+    };
+    // IP VPS menurut router: dari panel, atau dideteksi otomatis dari IP yang dipakai VPS ke router
+    let src = r.snmp_src || '', srcT = 0;
+    const detect = () => {
+      if (r.managed || fm.dataset.pid) return;
+      clearTimeout(srcT);
+      srcT = setTimeout(async () => {
+        const h = fm.host.value.trim();
+        if (!h) { src = ''; return upd(); }
+        try { src = (await api('/api/srcip?host=' + enc(h) + '&port=' + enc(fm.snmp_port.value || 161))).ip || ''; } catch (e) { src = ''; }
+        upd();
+      }, 350);
+    };
+    fm.host.addEventListener('input', detect);
+    const pick = $('#srcPick', p);
+    if (pick) pick.onchange = () => {
+      const x = plist.find(z => z.pid === pick.value);
+      fm.dataset.pid = x ? x.pid : '';
+      fm.name.value = x ? x.name : ''; fm.host.value = x ? x.address : '';
+      [fm.name, fm.host].forEach(el => { el.readOnly = !!x; el.classList.toggle('locked', !!x); });
+      if (x) { api('/api/srcip?host=' + enc(x.address)).then(j => { src = j.ip || ''; upd(); }).catch(() => {}); } else detect();
+      upd();
     };
     $('#comEdit', p).onclick = () => { $('#comView', p).hidden = true; $('#comEditBox', p).hidden = false; sel.focus(); };
     sel.onchange = () => { if (sel.value === '*') { fm.community.value = ''; setTimeout(() => fm.community.focus(), 0); } upd(); };
-    fm.community.oninput = upd; fm.snmp_src.oninput = upd; upd();
+    fm.community.oninput = upd; upd(); if (!src) detect();
     $('#rCopy', p).onclick = async () => {
       const ok = await copyRaw($('#snmpScript', p).textContent);
       toast(ok ? 'Perintah SNMP disalin' : 'Gagal menyalin. Pilih teks lalu tekan Ctrl+C.', ok ? 'ok' : 'err');
@@ -1519,7 +1545,7 @@
     $('#rBack', p).onclick = () => tabRouters(p);
     $('#rTest', p).onclick = () => {
       if (!fm.host.value.trim()) { fm.host.focus(); return toast('Isi IP / host router dulu', 'err'); }
-      snmpTest({ id: r.id, name: fm.name.value.trim() || r.name, host: fm.host.value.trim(), community: fm.community.value.trim(), snmp_port: +fm.snmp_port.value || 161, snmp_src: fm.snmp_src.value.trim() }, res => {
+      snmpTest({ id: r.id, name: fm.name.value.trim() || r.name, host: fm.host.value.trim(), community: fm.community.value.trim(), snmp_port: +fm.snmp_port.value || 161, snmp_src: src }, res => {
         if (!fm.name.value.trim()) fm.name.value = res.name || '';
         const cur = $$('#wanPick input:checked', p).map(x => x.value);
         $('#wanPick', p).innerHTML = wanPickHtml(res.ifs, cur.length ? cur : r.wan_ifs);
@@ -1530,10 +1556,10 @@
       const body = {
         id: isNew ? '' : r.id, name: fm.name.value.trim(), site: fm.site.value.trim(), host: fm.host.value.trim(), community: fm.community.value.trim(),
         snmp_port: +fm.snmp_port.value || 161, poll_interval: r.poll_interval || 0, enabled: fm.enabled.checked, ping: fm.ping.checked,
-        store_dynamic: fm.store_dynamic.checked, notes: fm.notes.value, snmp_src: fm.snmp_src.value.trim(), wan_ifs: $$('#wanPick input:checked', p).map(x => x.value),
+        store_dynamic: fm.store_dynamic.checked, notes: fm.notes.value, wan_ifs: $$('#wanPick input:checked', p).map(x => x.value),
       };
+      if (fm.dataset.pid) body.from_panel = fm.dataset.pid;
       if (!body.community) { fm.community.focus(); return toast('Isi nama community', 'err'); }
-      if (body.community !== 'public' && !body.snmp_src) toast('IP VPS belum diisi: perintah SNMP belum lengkap', 'warn');
       const btn = fm.querySelector('[type=submit]');
       const dup = (S.routers || []).find(x => x.id !== r.id && ((x.host === body.host && +x.snmp_port === +body.snmp_port) || x.name.toLowerCase() === body.name.toLowerCase()));
       if (dup) return toast((dup.host === body.host ? 'IP ' + body.host : 'Nama ' + body.name) + ' sudah dipakai router ' + dup.name + (dup.managed ? ' (dari panel)' : ''), 'err');

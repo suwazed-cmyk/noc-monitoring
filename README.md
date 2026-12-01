@@ -1,4 +1,4 @@
-# NOC Monitor MikroTik — v2.6.0
+# NOC Monitor MikroTik — v2.7.0
 
 Sistem monitoring jaringan kelas NOC/ISP untuk MikroTik RouterOS: **multi-router**, SNMP v2c,
 latency & packet loss, alert Telegram/Webhook, database SQLite multi-tier, dan web UI responsif
@@ -66,8 +66,8 @@ Di [Gerbangku](https://github.com/suwazed-cmyk/gerbangku), NOC Monitor dipasang 
 (panel menjalankan `install.sh --addon`):
 
 - dibuka lewat panel (`/noc/`), login cukup di panel;
-- router yang ditambahkan di panel otomatis dipantau lewat IP VPN-nya (tanpa port forwarding),
-  dan ikut terhapus bila dihapus di panel;
+- saat **Tambah router**, router di panel bisa dipilih dari daftar: nama dan IP VPN terisi otomatis,
+  mengikuti perubahan di panel, dan ikut terhapus bila dihapus di panel (pantau lewat VPN, tanpa port forwarding);
 - community SNMP dipilih per router di **Pengaturan › Router › Edit**: `public` (bawaan MikroTik, cukup `/snmp set enabled=yes`), `monitoring` (lebih aman, hanya bisa dibaca dari IP VPS), atau nama sendiri; perintah/script MikroTik menyesuaikan pilihan.
 
 `install.sh` mandiri berhenti bila NOC sudah terpasang sebagai aplikasi panel, kecuali dijalankan

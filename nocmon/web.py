@@ -596,21 +596,40 @@ def make_handler(app):
         h.json({"ok": True}, headers=[("Set-Cookie", h.cookie_str(COOKIE, "", 0))])
 
     def p_router_save(h, s, d):
-        r = d.get("router") or d
+        r = dict(d.get("router") or d)
+        rid = str(r.get("id") or "")
+        pid = str(r.pop("from_panel", "") or "")
+        r = {k: v for k, v in r.items() if k not in ("managed", "snmp_src")}
+        ex0 = app.cfg.router(rid) if rid else None
+        if pid and not rid:
+            # Ditambahkan dari daftar router panel: nama, IP VPN, dan IP VPS diambil dari panel
+            try:
+                app.panel_sync.refresh()
+            except Exception as e:
+                raise ApiError("Panel tidak menjawab: %s" % e)
+            x = app.panel_sync.items.get(pid)
+            if not x:
+                raise ApiError("Router tidak ada di panel")
+            if app.cfg.router(pid):
+                raise ApiError("Router %s sudah ada di NOC" % x.get("name"))
+            r.update(app.panel_sync.fields(x))
+            rid_new = pid
+        else:
+            rid_new = ""
+            if ex0 and ex0.get("managed"):
+                r.update({k: ex0[k] for k in ("name", "host", "snmp_src")})
         host = str(r.get("host", "")).strip()
         if not valid_host(host):
             raise ApiError("IP/host router tidak valid")
         if not str(r.get("name", "")).strip():
             raise ApiError("Nama router wajib diisi")
-        rid = str(r.get("id") or "")
-        r = {k: v for k, v in r.items() if k != "managed"}
-        ex0 = app.cfg.router(rid) if rid else None
-        if ex0 and ex0.get("managed"):
-            host, r["name"] = ex0["host"], ex0["name"]
+        if not r.get("managed") and not (ex0 and ex0.get("managed")):
+            # IP VPS menurut router dideteksi otomatis (IP yang dipakai VPS menghubungi router)
+            r["snmp_src"] = panel.source_ip(host, _int(r.get("snmp_port"), 161))
         port = _int(r.get("snmp_port"), 161)
         nm = str(r.get("name", "")).strip().lower()
         for ex in app.cfg.snapshot()["routers"]:
-            if ex["id"] == rid:
+            if ex["id"] in (rid, rid_new):
                 continue
             if ex["host"] == host and int(ex["snmp_port"]) == port:
                 raise ApiError("IP %s sudah dipakai router %s%s" % (host, ex["name"], " (dari panel)" if ex.get("managed") else ""))
@@ -620,19 +639,32 @@ def make_handler(app):
         def fn(c):
             for i, ex in enumerate(c["routers"]):
                 if ex["id"] == rid:
-                    if ex.get("managed"):
-                        # Nama, alamat, dan community router dari panel diatur panel
-                        r.update({k: ex[k] for k in ("name", "host", "snmp_src")})
                     c["routers"][i] = normalize_router(r, ex)
                     return c["routers"][i]["id"]
             if rid:
                 raise ApiError("router tidak ditemukan", 404)
-            nr = normalize_router(dict(r, id=""))
+            nr = normalize_router(dict(r, id=rid_new))
             c["routers"].append(nr)
             return nr["id"]
         new_id = app.cfg.update(fn)
         log.info("router %s disimpan oleh %s", new_id, s["user"])
         h.json({"ok": True, "id": new_id})
+
+    def g_panel_routers(h, s, q):
+        if not panel.link():
+            return h.json({"panel": False, "list": []})
+        err = ""
+        try:
+            app.panel_sync.refresh()
+        except Exception as e:
+            err = str(e)[:200]
+        h.json({"panel": True, "list": app.panel_sync.available(), "error": err})
+
+    def g_srcip(h, s, q):
+        host = str(_qs1(q, "host", "") or "").strip()
+        if not valid_host(host):
+            return h.json({"ip": ""})
+        h.json({"ip": panel.source_ip(host, _int(_qs1(q, "port", 161), 161))})
 
     def p_router_delete(h, s, d):
         rid = str(d.get("id", ""))
@@ -845,6 +877,7 @@ def make_handler(app):
         "/api/pinghist": (g_pinghist, None), "/api/ping": (g_ping, None), "/api/usage": (g_usage, None),
         "/api/incidents": (g_incidents, None), "/api/diag": (g_diag, None),
         "/api/settings": (g_settings, "admin"), "/api/users": (g_users, "admin"), "/api/backup": (g_backup, "admin"),
+        "/api/panel/routers": (g_panel_routers, "admin"), "/api/srcip": (g_srcip, "admin"),
     }
     POST_API = {
         "/api/logout": (p_logout, None), "/api/account/password": (p_password, None),
