@@ -30,19 +30,22 @@ font-size:15px;font-weight:600;cursor:pointer;font-family:inherit}
 button:hover{background:var(--primary-h)}
 .err{background:#FEF3F2;border:1px solid #FECDCA;color:#B42318;border-radius:10px;padding:10px 12px;font-size:13px;margin-top:14px}
 .foot{margin-top:18px;color:var(--muted);font-size:12px;text-align:center}
+.lang{position:fixed;top:14px;right:14px;min-height:32px;width:auto;padding:4px 8px;font-size:13px;border-radius:8px}
 </style>
 </head>
 <body>
+<select class="lang" id="langSel" aria-label="Language / Bahasa"><option value="en">English</option><option value="id">Bahasa Indonesia</option></select>
 <form class="card" method="post" action="login" autocomplete="off">
-  <div class="brand"><img src="static/favicon.svg" alt=""><div><h1>NOC Monitor</h1><p class="sub">Monitoring jaringan MikroTik · masuk untuk melanjutkan</p></div></div>
+  <div class="brand"><img src="static/favicon.svg" alt=""><div><h1>NOC Monitor</h1><p class="sub" data-t>Monitoring jaringan MikroTik · masuk untuk melanjutkan</p></div></div>
   __ERR__
   <input type="hidden" name="csrf" value="__CSRF__">
-  <label for="u">Nama pengguna</label>
+  <label for="u" data-t>Nama pengguna</label>
   <input id="u" name="user" autocomplete="off" autocapitalize="none" spellcheck="false" required autofocus>
-  <label for="p">Sandi</label>
+  <label for="p" data-t>Sandi</label>
   <input id="p" name="pass" type="password" autocomplete="off" required>
-  <button type="submit">Masuk</button>
+  <button type="submit" data-t>Masuk</button>
   <div class="foot">v__VERSION__ · © 2026 suwazed</div>
 </form>
+<script src="static/login.js?v=300"></script>
 </body>
 </html>

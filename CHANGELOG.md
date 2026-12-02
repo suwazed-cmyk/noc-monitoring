@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.0 — 2026-12-02
+- Tampilan baru mengikuti sistem desain gk-ui (sama dengan panel Gerbangku/VPS Guard): menu di navbar atas, setiap menu halaman sendiri (`#/dasbor`, `#/router`, `#/trafik`, `#/event`, halaman Pengaturan), Dasbor berisi KPI, "Perlu diperhatikan", status router, dan ringkasan tiap halaman
+- Pengaturan, tambah/edit router, dan edit interface kini berupa halaman (bukan pop-up); setiap tindakan yang mengubah sesuatu memakai pop-up konfirmasi lalu pop-up hasil
+- Pilihan bahasa English / Bahasa Indonesia di header dan halaman login (bawaan English, diingat di browser); pesan dari server yang tampil di UI ikut diterjemahkan
+- Pencarian sesuai halaman (pintasan `/`), tampilan desktop 1280 px yang otomatis diperkecil di layar sempit tanpa scroll ke samping
+
 ## 2.11.1 — 2026-12-01
 - Walk pelengkap (status/kecepatan/error interface, CPU, storage, sensor, hotspot, metadata) yang timeout tidak lagi menggagalkan seluruh poll: dipakai hasil sebelumnya. Poll hanya gagal bila data sistem atau counter trafik tidak terbaca
 - Log: WARNING "SNMP gagal" hanya untuk poll yang gagal penuh; percobaan ulang walk, walk adaptif, dan walk pelengkap yang timeout dicatat di level DEBUG

@@ -5,221 +5,297 @@
 <meta name="viewport" content="width=1280, viewport-fit=cover">
 <meta name="google" content="notranslate">
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#2563EB">
+<meta name="theme-color" content="#0f172a">
 <title>NOC Monitor</title>
 <link rel="icon" href="static/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="static/app.css?v=2100">
-<script src="static/theme.js"></script>
+<link rel="stylesheet" href="static/gk-ui.css?v=300">
+<link rel="stylesheet" href="static/noc.css?v=300">
+<script src="static/theme.js?v=300"></script>
+<script src="static/i18n.js?v=300"></script>
 </head>
 <body>
-<header class="topbar" id="topbar">
-  <div class="tb-inner">
-    <a class="brand" href="#" id="brandLink" title="Ringkasan semua router">
-      <img src="static/favicon.svg" alt="" width="28" height="28"><span>NOC Monitor</span>
-    </a>
-    <div class="tb-router">
-      <select id="routerSel" class="select" aria-label="Pilih router" autocomplete="off"></select>
-    </div>
-    <div class="live" id="liveBadge" title="Status koneksi poller">
-      <span class="pulse" id="liveDot"></span><span class="num" id="liveTxt">Memuat…</span>
-    </div>
-    <div class="ranges seg" id="ranges" role="group" aria-label="Rentang waktu">
-      <button data-r="900">15m</button><button data-r="3600">1j</button><button data-r="21600">6j</button>
-      <button data-r="86400">24j</button><button data-r="604800">7h</button><button data-r="2592000">30h</button>
-    </div>
-    <div class="tb-actions">
-      <button class="icon-btn" id="btnAlerts" title="Alert aktif" aria-label="Alert aktif">
-        <svg viewBox="0 0 24 24"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5-6.7V3.5a2 2 0 1 0-4 0v.8A7 7 0 0 0 5 11v5l-2 2v1h18v-1l-2-2Z"/></svg>
-        <span class="badge" id="alertBadge" hidden>0</span>
-      </button>
-      <button class="icon-btn" id="btnTheme" title="Ganti tema terang/gelap" aria-label="Ganti tema">
-        <svg class="i-sun" viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5 1.5 3h-3L12 2Zm0 20-1.5-3h3L12 22ZM2 12l3-1.5v3L2 12Zm20 0-3 1.5v-3L22 12ZM4.9 4.9l3.2 1.1-2.1 2.1-1.1-3.2Zm14.2 14.2-3.2-1.1 2.1-2.1 1.1 3.2Zm0-14.2-1.1 3.2-2.1-2.1 3.2-1.1ZM4.9 19.1l1.1-3.2 2.1 2.1-3.2 1.1Z"/></svg>
-        <svg class="i-moon" viewBox="0 0 24 24"><path d="M21 14.5A9 9 0 0 1 9.5 3a9 9 0 1 0 11.5 11.5Z"/></svg>
-      </button>
-      <button class="icon-btn" id="btnSettings" title="Pengaturan" aria-label="Pengaturan">
-        <svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1L11 21h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5L19.4 13ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" transform="translate(-1 0)"/></svg>
-      </button>
-    </div>
-  </div>
-</header>
-
-<main class="wrap" id="main">
-  <div class="banner warn" id="pwBanner" hidden>Anda masih memakai sandi awal. <a href="#" id="pwBannerLink">Ganti sandi sekarang</a>.</div>
-
-  <!-- ===================== TAMPILAN ROUTER ===================== -->
-  <section id="viewRouter" hidden>
-    <div class="rhead">
-      <div class="rhead-main">
-        <h1 id="rName"><span class="skel skel-line" style="width:180px"></span></h1>
-        <div class="rmeta" id="rMeta"></div>
-      </div>
-      <div class="rhead-side" id="rSide"></div>
-    </div>
-    <div class="banner err" id="errBanner" hidden></div>
-
-    <!-- Tingkat 1: KPI (4 kartu utama + 6 metrik ringkas, selalu genap) -->
-    <div class="kpis hero" id="kpis"></div>
-    <div class="stats" id="stats"></div>
-
-    <!-- Tingkat 2: Grafik utama -->
-    <section class="panel chart-panel" id="chartPanel">
-      <div class="panel-head">
-        <div class="tabs" id="chartTabs" role="tablist">
-          <button data-tab="traffic" class="on">Trafik</button>
-          <button data-tab="latency">Latensi</button>
-          <button data-tab="system">Sistem</button>
-        </div>
-        <div class="ctl" id="chartCtl">
-          <select id="srcSel" class="select sm" aria-label="Sumber grafik" autocomplete="off"></select>
-          <div class="seg sm" id="styleSeg" role="group" aria-label="Gaya grafik">
-            <button data-s="area">Area</button><button data-s="line">Garis</button><button data-s="bar" title="Download dan Upload sebagai batang berdampingan">Batang</button>
+<div class="gk-app gk-topapp">
+  <div class="gk-main">
+    <header class="gk-topnav">
+      <a class="gk-brand" href="#/dasbor" title="NOC Monitor">
+        <img src="static/favicon.svg" alt="">
+        <span><b>NOC Monitor</b></span>
+      </a>
+      <nav class="gk-tnav" id="sideNav" aria-label="Menu">
+        <a href="#/dasbor" data-page="dasbor" title="Dasbor">Dasbor</a>
+        <a href="#/router" data-page="router" title="Router">Router</a>
+        <a href="#/trafik" data-page="trafik" title="Trafik semua router">Trafik</a>
+        <a href="#/event" data-page="event" title="Event log &amp; alert">Event log</a>
+        <div class="gk-tnav-dd" id="setMenuBox">
+          <button type="button" id="btnSetMenu" data-page="pengaturan" aria-haspopup="menu" aria-expanded="false">Pengaturan<svg class="gk-caret" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5H7Z"/></svg></button>
+          <div class="gk-menu" id="setMenu" role="menu" hidden>
+            <a href="#/alert" data-page="alert" class="admin-only" role="menuitem">Alert &amp; notifikasi</a>
+            <a href="#/polling" data-page="polling" class="admin-only" role="menuitem">Polling &amp; data</a>
+            <a href="#/pengguna" data-page="pengguna" class="admin-only" role="menuitem">Pengguna</a>
+            <a href="#/backup" data-page="backup" class="admin-only" role="menuitem">Backup &amp; restore</a>
+            <a href="#/diagnostik" data-page="diagnostik" role="menuitem">Diagnostik</a>
+            <a href="#/akun" data-page="akun" role="menuitem">Akun</a>
           </div>
-          <button class="chip-btn" id="tg95" title="Garis 95th percentile">95th</button>
-          <button class="chip-btn" id="tgPeak" title="Tampilkan garis peak (maks) per bucket">Peak</button>
-          <button class="btn sm ghost" id="btnZoomReset" hidden>Reset zoom</button>
-          <button class="btn sm ghost" id="btnCsv" title="Ekspor data grafik ke CSV">CSV</button>
-          <button class="btn sm ghost" id="btnPng" title="Simpan grafik sebagai PNG">PNG</button>
+        </div>
+      </nav>
+      <div class="gk-search" id="search">
+        <svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 1 0 4.2 12.6l4.6 4.6 1.4-1.4-4.6-4.6A7 7 0 0 0 10 3Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z"/></svg>
+        <input id="searchIn" placeholder="Cari menu atau router…" autocomplete="off" spellcheck="false" autocapitalize="none" aria-label="Cari">
+        <kbd>/</kbd>
+        <div class="gk-search-res" id="searchRes" hidden></div>
+      </div>
+      <div class="gk-actions">
+        <button class="icon-btn" id="btnRefresh" title="Muat ulang data" aria-label="Muat ulang data">
+          <svg viewBox="0 0 24 24"><path d="M17.7 6.3A8 8 0 1 0 20 12h-2a6 6 0 1 1-1.8-4.3L13 11h7V4l-2.3 2.3Z"/></svg>
+        </button>
+        <button class="icon-btn" id="btnTheme" title="Tema terang/gelap" aria-label="Tema terang/gelap">
+          <svg class="i-sun" viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5 1.5 3h-3L12 2Zm0 20-1.5-3h3L12 22ZM2 12l3-1.5v3L2 12Zm20 0-3 1.5v-3L22 12ZM4.9 4.9l3.2 1.1-2.1 2.1-1.1-3.2Zm14.2 14.2-3.2-1.1 2.1-2.1 1.1 3.2Zm0-14.2-1.1 3.2-2.1-2.1 3.2-1.1ZM4.9 19.1l1.1-3.2 2.1 2.1-3.2 1.1Z"/></svg>
+          <svg class="i-moon" viewBox="0 0 24 24"><path d="M21 14.5A9 9 0 0 1 9.5 3a9 9 0 1 0 11.5 11.5Z"/></svg>
+        </button>
+        <select class="gk-lang notr" id="langSel" aria-label="Language / Bahasa" title="Language / Bahasa"><option value="en">English</option><option value="id">Bahasa Indonesia</option></select>
+        <div class="gk-user" id="userBox">
+          <button class="gk-user-btn" id="btnUser" aria-haspopup="menu" aria-expanded="false">
+            <span class="gk-avatar"><svg viewBox="0 0 24 24"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5Z"/></svg></span>
+            <span id="userName">Admin</span>
+            <svg class="gk-caret" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5H7Z"/></svg>
+          </button>
+          <div class="gk-menu" id="userMenu" role="menu" hidden>
+            <a href="../" id="btnPanel" role="menuitem" hidden>Kembali ke panel</a>
+            <a href="#/pengaturan" role="menuitem">Pengaturan</a>
+            <a href="login" id="btnLogout" role="menuitem" hidden>Keluar</a>
+          </div>
         </div>
       </div>
-      <div class="chart-title"><span id="chartTitle">—</span><span class="muted sm" id="chartSub"></span></div>
-      <div class="chart-wrap" id="chartWrap">
-        <canvas id="chart"></canvas>
-        <div class="selbox" hidden></div>
-        <div class="tip" hidden></div>
-        <div class="chart-empty" hidden></div>
-      </div>
-      <div class="chart-legend" id="chartLegend"></div>
-    </section>
+    </header>
 
-    <!-- Tingkat 3: Interface + log -->
-    <section class="panel" id="ifPanel">
-      <div class="panel-head wrap-head">
-        <h2>Interface <span class="count num" id="ifCount"></span></h2>
-        <div class="ctl">
-          <div class="search"><svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 1 0 4.2 12.6l4.6 4.6 1.4-1.4-4.6-4.6A7 7 0 0 0 10 3Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z"/></svg>
-            <input id="ifSearch" type="search" placeholder="Cari interface / alias…" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
-          <select id="ifSort" class="select sm" aria-label="Urutkan" autocomplete="off">
-            <option value="traffic">Trafik terbesar</option><option value="util">Utilisasi</option>
-            <option value="name">Nama</option><option value="index">ifIndex</option><option value="errors">Error/Drop</option>
-            <option value="custom">Kustom (seret)</option>
-          </select>
+    <div class="gk-pagebar">
+      <nav class="gk-crumb" aria-label="Lokasi">
+        <a class="gk-home" href="#/dasbor" title="Dasbor" aria-label="Dasbor"><svg viewBox="0 0 24 24"><path d="M12 3 2 11.5l1.3 1.5L5 11.6V21h5.5v-6h3v6H19v-9.4l1.7 1.4 1.3-1.5L12 3Z"/></svg></a>
+        <span id="crumbMid"></span>
+        <svg class="gk-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6-1.4-1.4 4.6-4.6-4.6-4.6L9 6Z"/></svg>
+        <h1 class="gk-title" id="crumbPage">Dasbor</h1>
+      </nav>
+      <div class="gk-pagebar-r">
+        <div class="live" id="liveBox" title="Data diperbarui berkala"><span class="pulse" id="liveDot"></span><span class="num" id="liveTxt">Memuat…</span></div>
+        <div class="seg" id="ranges" role="group" aria-label="Rentang waktu" hidden>
+          <button data-r="900">15m</button><button data-r="3600">1j</button><button data-r="21600">6j</button>
+          <button data-r="86400">24j</button><button data-r="604800">7h</button><button data-r="2592000">30h</button>
         </div>
+        <div id="pageActions"></div>
       </div>
-      <div class="filters">
-        <div class="seg sm" id="statusSeg"><button data-st="all">Semua</button><button data-st="up">Up</button><button data-st="down">Down</button><button data-st="active">Trafik aktif</button></div>
-        <select id="groupSel" class="select sm" aria-label="Filter grup"></select>
-      </div>
-      <div class="itable-wrap">
-        <table class="itable" id="ifTable">
-          <thead><tr>
-            <th class="c-fav" aria-label="Favorit"></th><th>Interface</th><th>Grup</th><th>Status</th><th class="r">Link</th>
-            <th class="r">Download</th><th class="r">Upload</th><th>Utilisasi</th><th>Tren</th><th class="r">Error / Drop</th><th class="c-act"></th>
-          </tr></thead>
-          <tbody id="ifRows"></tbody>
-        </table>
-      </div>
-      <div class="more" id="ifMore" hidden></div>
-    </section>
+    </div>
 
-    <div class="grid-3">
-      <section class="panel" id="incPanel">
+    <div class="gk-content gk-global">
+      <div class="banner warn" id="pwBanner" hidden>Anda masih memakai sandi awal. <a href="#/akun">Ganti sandi sekarang</a>.</div>
+    </div>
+
+    <!-- ============ DASBOR ============ -->
+    <main class="gk-content gk-page" data-page="dasbor">
+      <div class="gk-sec">Ringkasan</div>
+      <div class="kpis" id="ovKpis"></div>
+      <section class="panel">
+        <div class="panel-head"><div><h2>Perlu diperhatikan</h2><p>Diurutkan dari yang paling mendesak</p></div><span class="muted sm" id="chkSum"></span></div>
+        <div class="noc-checks" id="checks"></div>
+      </section>
+      <div class="gk-sec">Status router</div>
+      <div class="rgrid" id="ovGrid"></div>
+      <section class="panel" id="ovUsage">
+        <div class="panel-head"><div><h2>Pemakaian data WAN</h2><p id="ovUseRange">Per router, dari yang terbesar</p></div>
+          <div class="seg sm" id="ovRange" role="group" aria-label="Rentang pemakaian">
+            <button data-r="3600">1j</button><button data-r="86400">24j</button><button data-r="604800">7h</button><button data-r="2592000">30h</button>
+          </div></div>
+        <div id="ovUseBody"><div class="empty">Memuat…</div></div>
+      </section>
+      <div class="gk-sec">Dari setiap halaman</div>
+      <div class="noc-sum-grid" id="summary"></div>
+    </main>
+
+    <!-- ============ ROUTER (DAFTAR) ============ -->
+    <main class="gk-content gk-page" data-page="router" hidden>
+      <div class="banner info" id="panelNote" hidden></div>
+      <section class="panel">
+        <div class="itable-wrap"><table class="itable noc-rt"><thead><tr><th>Router</th><th>Host</th><th>Status</th><th class="r">Download / Upload</th><th class="r">CPU · RAM</th><th class="r">Latensi</th><th class="r">Alert</th><th class="r"></th></tr></thead>
+          <tbody id="rtRows"></tbody></table></div>
+      </section>
+    </main>
+
+    <!-- ============ ROUTER (RINCIAN) ============ -->
+    <main class="gk-content gk-page" data-page="rdetail" id="viewRouter" hidden>
+      <section class="panel noc-rinfo">
+        <div class="noc-rinfo-main"><span id="rStatus"></span><div class="rmeta" id="rMeta"></div></div>
+        <div class="noc-rinfo-side"><select id="routerSel" aria-label="Pilih router" autocomplete="off"></select><span id="rSide"></span></div>
+      </section>
+      <div class="banner err" id="errBanner" hidden></div>
+      <div class="kpis" id="kpis"></div>
+      <div class="stats" id="stats"></div>
+
+      <section class="panel chart-panel" id="chartPanel">
         <div class="panel-head">
-          <h2>Event Log</h2>
-          <div class="ctl">
-            <div class="seg sm" id="incSeg"><button data-v="open">Aktif</button><button data-v="all">Semua</button></div>
-            <button class="btn sm ghost admin-only" id="btnIncClear" title="Hapus insiden yang sudah selesai">Bersihkan</button>
+          <div class="tabs" id="chartTabs" role="tablist">
+            <button data-tab="traffic" class="on">Trafik</button>
+            <button data-tab="latency">Latensi</button>
+            <button data-tab="system">Sistem</button>
+          </div>
+          <div class="ctl" id="chartCtl">
+            <select id="srcSel" aria-label="Sumber grafik" autocomplete="off"></select>
+            <div class="seg sm" id="styleSeg" role="group" aria-label="Gaya grafik">
+              <button data-s="area">Area</button><button data-s="line">Garis</button><button data-s="bar" title="Download dan Upload sebagai batang berdampingan">Batang</button>
+            </div>
+            <button class="chip-btn" id="tg95" title="Garis 95th percentile">95th</button>
+            <button class="chip-btn" id="tgPeak" title="Tampilkan garis peak (maks) per bucket">Peak</button>
+            <button class="btn sm ghost" id="btnZoomReset" hidden>Reset zoom</button>
+            <button class="btn sm ghost" id="btnCsv" title="Ekspor data grafik ke CSV">CSV</button>
+            <button class="btn sm ghost" id="btnPng" title="Simpan grafik sebagai PNG">PNG</button>
           </div>
         </div>
-        <div class="inc-list" id="incList"></div>
-      </section>
-      <section class="panel" id="pingPanel">
-        <div class="panel-head"><h2>Latency &amp; Packet Loss</h2><span class="muted sm" id="pingMode"></span></div>
-        <div class="ping-list" id="pingList"></div>
-      </section>
-      <section class="panel" id="usagePanel">
-        <div class="panel-head"><h2>Kuota <span class="muted sm" id="usageSrc"></span></h2></div>
-        <div id="usageBody"></div>
-      </section>
-    </div>
-  </section>
-
-  <!-- ===================== TRAFIK SEMUA ROUTER ===================== -->
-  <section id="viewTraffic" hidden>
-    <div class="rhead"><div class="rhead-main"><h1>Trafik Semua Router</h1><div class="rmeta" id="trfMeta"></div></div></div>
-    <div class="banner warn" id="trfNote" hidden></div>
-    <div class="kpis hero" id="trfKpis"></div>
-    <section class="panel chart-panel">
-      <div class="panel-head">
-        <div class="seg sm" id="trfMode" role="group" aria-label="Tampilan grafik">
-          <button data-m="total">Total</button><button data-m="stack" title="Tiap router berwarna, bertumpuk">Per router</button>
+        <div class="chart-title"><span id="chartTitle">—</span><span class="muted sm" id="chartSub"></span></div>
+        <div class="chart-wrap" id="chartWrap">
+          <canvas id="chart"></canvas>
+          <div class="selbox" hidden></div>
+          <div class="tip" hidden></div>
+          <div class="chart-empty" hidden></div>
         </div>
-        <div class="ctl">
-          <button class="chip-btn" id="trf95" title="Garis 95th percentile">95th</button>
-          <button class="btn sm ghost" id="trfZoomReset" hidden>Reset zoom</button>
-          <button class="btn sm ghost" id="trfCsv" title="Ekspor data grafik ke CSV">CSV</button>
-          <button class="btn sm ghost" id="trfPng" title="Simpan grafik sebagai PNG">PNG</button>
+        <div class="chart-legend" id="chartLegend"></div>
+      </section>
+
+      <section class="panel" id="ifPanel">
+        <div class="panel-head">
+          <div><h2>Interface</h2><p id="ifCount"></p></div>
+          <div class="ctl">
+            <div class="seg sm" id="statusSeg"><button data-st="all">Semua</button><button data-st="up">Up</button><button data-st="down">Down</button><button data-st="active">Trafik aktif</button></div>
+            <select id="groupSel" aria-label="Filter grup"></select>
+            <select id="ifSort" aria-label="Urutkan" autocomplete="off">
+              <option value="traffic">Trafik terbesar</option><option value="util">Utilisasi</option>
+              <option value="name">Nama</option><option value="index">ifIndex</option><option value="errors">Error/Drop</option>
+              <option value="custom">Kustom (seret)</option>
+            </select>
+          </div>
         </div>
-      </div>
-      <div class="chart-title"><span id="trfTitle">—</span><span class="muted sm" id="trfSub"></span></div>
-      <div class="chart-wrap" id="trfWrap">
-        <canvas></canvas>
-        <div class="selbox" hidden></div>
-        <div class="tip" hidden></div>
-        <div class="chart-empty" hidden></div>
-      </div>
-      <div class="chart-legend" id="trfLegend"></div>
-    </section>
-    <section class="panel"><div class="panel-head"><h2>Per router</h2><span class="muted sm">Hanya interface WAN · klik judul kolom untuk mengurutkan</span></div>
-      <div id="trfBody"></div></section>
-  </section>
+        <div class="itable-wrap">
+          <table class="itable" id="ifTable">
+            <thead><tr>
+              <th class="c-fav" aria-label="Favorit"></th><th>Interface</th><th>Grup</th><th>Status</th><th class="r">Link</th>
+              <th class="r">Download</th><th class="r">Upload</th><th>Utilisasi</th><th>Tren</th><th class="r">Error / Drop</th><th class="c-act"></th>
+            </tr></thead>
+            <tbody id="ifRows"></tbody>
+          </table>
+        </div>
+        <div class="more" id="ifMore" hidden></div>
+      </section>
 
-  <!-- ===================== OVERVIEW ===================== -->
-  <section id="viewOverview" hidden>
-    <div class="rhead"><div class="rhead-main"><h1>Ringkasan Semua Router</h1><div class="rmeta" id="ovMeta"></div></div>
-      <div class="rhead-side"><button class="btn primary admin-only" id="btnAddRouter">+ Tambah Router</button></div></div>
-    <div class="kpis hero" id="ovKpis"></div>
-    <div class="rgrid" id="ovGrid"></div>
-    <section class="panel" id="ovUsage"><div class="panel-head"><h2>Pemakaian data WAN <span class="muted sm" id="ovUseRange"></span></h2>
-      <div class="ctl"><span class="muted sm">Rentang mengikuti pilihan di atas</span><button class="btn sm" id="btnOvTraffic">Grafik trafik →</button></div></div>
-      <div id="ovUseBody"><div class="empty">Memuat…</div></div></section>
-    <div class="grid-2 even">
-      <section class="panel"><div class="panel-head"><h2>Event Log · semua router</h2>
-        <div class="ctl"><div class="seg sm" id="ovIncSeg"><button data-v="open">Aktif</button><button data-v="all">Semua</button></div></div></div>
-        <div class="inc-list" id="ovIncList"></div></section>
-      <section class="panel"><div class="panel-head"><h2>Upstream (dari VPS)</h2><span class="muted sm" id="ovPingMode"></span></div>
-        <div class="ping-list" id="ovPing"></div></section>
-    </div>
-  </section>
+      <div class="grid-3 noc-bottom">
+        <section class="panel" id="incPanel">
+          <div class="panel-head">
+            <div><h2>Event log</h2><p>Router ini</p></div>
+            <div class="seg sm" id="incSeg"><button data-v="open">Aktif</button><button data-v="all">Semua</button></div>
+          </div>
+          <div class="inc-list" id="incList"></div>
+        </section>
+        <section class="panel" id="pingPanel">
+          <div class="panel-head"><div><h2>Latensi &amp; packet loss</h2><p id="pingMode">Dari VPS</p></div></div>
+          <div class="ping-list" id="pingList"></div>
+        </section>
+        <section class="panel" id="usagePanel">
+          <div class="panel-head"><div><h2>Kuota</h2><p id="usageSrc"></p></div></div>
+          <div id="usageBody"></div>
+        </section>
+      </div>
+    </main>
 
-  <footer class="foot" id="foot"></footer>
-</main>
+    <!-- ============ ROUTER (TAMBAH / EDIT) ============ -->
+    <main class="gk-content gk-page" data-page="redit" hidden>
+      <div id="reditBody"></div>
+    </main>
+
+    <!-- ============ INTERFACE (EDIT) ============ -->
+    <main class="gk-content gk-page" data-page="iface" hidden>
+      <form id="ifaceForm" autocomplete="off">
+        <section class="panel">
+          <div class="panel-head"><div><h2 id="ifaceTitle">Interface</h2><p id="ifaceSub"></p></div></div>
+          <div class="noc-form-grid">
+            <div><label for="ifAlias">Alias / label kustom</label><input id="ifAlias" name="alias" maxlength="60" autocomplete="off" spellcheck="false"></div>
+            <div><label for="ifGroup">Grup</label><select id="ifGroup" name="group"></select></div>
+            <div><label for="ifQuota">Kuota bulanan (GB, 0 = tanpa batas)</label><input id="ifQuota" name="quota_gb" type="number" min="0" step="1" autocomplete="off"></div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><div><h2>Peran interface</h2><p>Menentukan sumber angka, alert, dan urutan tampil</p></div></div>
+          <label class="tog"><input type="checkbox" name="wan"><span class="tg-txt"><b>Interface WAN</b><small>Sumber angka Download/Upload total, kuota, alert down &amp; utilisasi</small></span></label>
+          <label class="tog"><input type="checkbox" name="critical"><span class="tg-txt"><b>Interface kritis</b><small>Alert Down/Up &amp; utilisasi</small></span></label>
+          <label class="tog"><input type="checkbox" name="favorite"><span class="tg-txt"><b>Favorit</b><small>Selalu di atas daftar</small></span></label>
+          <label class="tog"><input type="checkbox" name="hidden"><span class="tg-txt"><b>Sembunyikan</b><small>Tidak tampil di daftar interface</small></span></label>
+        </section>
+        <div class="noc-set-bar">
+          <span style="flex:1"></span>
+          <a class="btn ghost" id="ifaceCancel" href="#/router">Batal</a>
+          <button type="submit" class="btn primary">Simpan interface</button>
+        </div>
+      </form>
+    </main>
+
+    <!-- ============ TRAFIK SEMUA ROUTER ============ -->
+    <main class="gk-content gk-page" data-page="trafik" id="viewTraffic" hidden>
+      <div class="banner warn" id="trfNote" hidden></div>
+      <div class="kpis" id="trfKpis"></div>
+      <section class="panel chart-panel">
+        <div class="panel-head">
+          <div class="seg sm" id="trfMode" role="group" aria-label="Tampilan grafik">
+            <button data-m="total">Total</button><button data-m="stack" title="Tiap router berwarna, bertumpuk">Per router</button>
+          </div>
+          <div class="ctl">
+            <button class="chip-btn" id="trf95" title="Garis 95th percentile">95th</button>
+            <button class="btn sm ghost" id="trfZoomReset" hidden>Reset zoom</button>
+            <button class="btn sm ghost" id="trfCsv" title="Ekspor data grafik ke CSV">CSV</button>
+            <button class="btn sm ghost" id="trfPng" title="Simpan grafik sebagai PNG">PNG</button>
+          </div>
+        </div>
+        <div class="chart-title"><span id="trfTitle">—</span><span class="muted sm" id="trfSub"></span></div>
+        <div class="chart-wrap" id="trfWrap">
+          <canvas></canvas>
+          <div class="selbox" hidden></div>
+          <div class="tip" hidden></div>
+          <div class="chart-empty" hidden></div>
+        </div>
+        <div class="chart-legend" id="trfLegend"></div>
+      </section>
+      <section class="panel"><div class="panel-head"><div><h2>Per router</h2><p>Hanya interface WAN · klik judul kolom untuk mengurutkan</p></div><span class="muted sm" id="trfMeta"></span></div>
+        <div id="trfBody"></div></section>
+    </main>
+
+    <!-- ============ EVENT LOG ============ -->
+    <main class="gk-content gk-page" data-page="event" hidden>
+      <div class="grid-2 noc-ev">
+        <section class="panel">
+          <div class="panel-head">
+            <div><h2>Event log semua router</h2><p id="evSum"></p></div>
+            <div class="ctl">
+              <select id="evRouter" aria-label="Filter router"></select>
+              <div class="seg sm" id="ovIncSeg"><button data-v="open">Aktif</button><button data-v="all">Semua</button></div>
+            </div>
+          </div>
+          <div class="inc-list" id="ovIncList"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><div><h2>Upstream</h2><p id="ovPingMode">Ping dari VPS ke target upstream</p></div></div>
+          <div class="ping-list" id="ovPing"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- ============ PENGATURAN (halaman) ============ -->
+    <main class="gk-content gk-page" data-page="alert" hidden><div class="noc-set" id="setAlert"></div></main>
+    <main class="gk-content gk-page" data-page="polling" hidden><div class="noc-set" id="setPolling"></div></main>
+    <main class="gk-content gk-page" data-page="pengguna" hidden><div class="noc-set" id="setUsers"></div></main>
+    <main class="gk-content gk-page" data-page="backup" hidden><div class="noc-set" id="setBackup"></div></main>
+    <main class="gk-content gk-page" data-page="diagnostik" hidden><div class="noc-set" id="setDiag"></div></main>
+    <main class="gk-content gk-page" data-page="akun" hidden><div class="noc-set" id="setAccount"></div></main>
+
+    <footer class="gk-content noc-foot"><div class="foot"><span>© 2026 suwazed</span> · <span id="sideVer">NOC Monitor</span></div></footer>
+  </div>
+</div>
 
 <div class="toasts" id="toasts" aria-live="polite" popover="manual"></div>
-
-<!-- ===================== DIALOG PENGATURAN ===================== -->
-<dialog class="sheet" id="dlgSettings">
-  <div class="sheet-head"><h2>Pengaturan</h2><button class="icon-btn" data-close aria-label="Tutup"><svg viewBox="0 0 24 24"><path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6Z"/></svg></button></div>
-  <div class="sheet-body">
-    <nav class="stabs" id="setTabs"></nav>
-    <div class="spane" id="setPane"></div>
-  </div>
-</dialog>
-
-<dialog class="modal" id="dlgIface">
-  <form method="dialog" autocomplete="off" id="ifaceForm">
-    <h3 id="ifaceTitle">Interface</h3>
-    <div class="muted sm" id="ifaceSub"></div>
-    <label>Alias / label kustom</label><input name="alias" maxlength="60" autocomplete="off" spellcheck="false">
-    <label>Grup</label><select name="group" class="select"></select>
-    <label>Kuota bulanan (GB, 0 = tanpa batas)</label><input name="quota_gb" type="number" min="0" step="1" autocomplete="off">
-    <label class="chk"><input type="checkbox" name="wan"> Interface WAN (sumber angka Total, alert down & utilisasi)</label>
-    <label class="chk"><input type="checkbox" name="critical"> Interface kritis (alert Down/Up &amp; utilisasi)</label>
-    <label class="chk"><input type="checkbox" name="favorite"> Favorit (selalu di atas)</label>
-    <label class="chk"><input type="checkbox" name="hidden"> Sembunyikan dari daftar interface</label>
-    <div class="dlg-actions"><button type="button" class="btn ghost" data-close>Batal</button><button type="submit" class="btn primary" value="save">Simpan</button></div>
-  </form>
-</dialog>
 
 <dialog class="modal" id="dlgTest" aria-labelledby="tsTitle">
   <form method="dialog">
@@ -229,14 +305,23 @@
   </form>
 </dialog>
 
+<dialog class="modal gk-result" id="dlgResult">
+  <form method="dialog">
+    <div class="gk-result-ic" id="rsIc"></div>
+    <h3 id="rsTitle">Berhasil</h3>
+    <div id="rsMsg" class="vg-cf"></div>
+    <div class="dlg-actions"><button value="ok" class="btn primary" id="rsOk">Oke</button></div>
+  </form>
+</dialog>
+
 <dialog class="modal" id="dlgConfirm">
   <form method="dialog">
-    <h3 id="cfTitle">Konfirmasi</h3><p id="cfMsg"></p>
+    <h3 id="cfTitle">Konfirmasi</h3>
+    <div id="cfMsg" class="vg-cf"></div>
     <label class="chk" id="cfExtraWrap" hidden><input type="checkbox" id="cfExtra"> <span id="cfExtraLbl"></span></label>
     <div class="dlg-actions"><button value="no" class="btn ghost">Batal</button><button value="yes" class="btn danger" id="cfYes">Ya</button></div>
   </form>
 </dialog>
-
-<script src="static/app.js?v=2110"></script>
+<script src="static/app.js?v=300"></script>
 </body>
 </html>
