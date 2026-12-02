@@ -162,9 +162,10 @@
     }, ms || (type === 'err' ? 5500 : 3000));
   }
   // Pop-up konfirmasi: msg boleh HTML. Mengembalikan {ok, extra}.
-  function confirmDlg(title, msg, yes, danger, extraLabel) {
+  function confirmDlg(title, msg, yes, danger, extraLabel, noLabel) {
     return new Promise(res => {
       const d = $('#dlgConfirm');
+      $('#cfNo').textContent = noLabel || 'Batal';
       $('#cfTitle').textContent = title;
       $('#cfMsg').innerHTML = /^\s*</.test(msg || '') ? msg : '<p>' + esc(msg || '') + '</p>';
       $('#cfYes').textContent = yes || 'Ya';
@@ -682,8 +683,7 @@
     const c = crumbFor(r);
     setCrumb(c[0], c[1]);
     clearJobs();
-    sIn.value = ''; sRes.hidden = true; S.f.q = '';
-    sIn.placeholder = PH[r.page] || 'Cari…';
+    S.f.q = ''; $('#ifQ').value = '';
     window.scrollTo(0, 0);
     pageBar();
     ({
@@ -745,7 +745,6 @@
   document.addEventListener('click', e => {
     if (!e.target.closest('#userBox')) userMenu.hidden = true;
     if (!e.target.closest('#setMenuBox')) setMenu.hidden = true;
-    if (!e.target.closest('#search')) sRes.hidden = true;
   });
   userMenu.addEventListener('click', () => { userMenu.hidden = true; });
   $('#btnLogout').addEventListener('click', async e => {
@@ -761,83 +760,10 @@
   });
   route.force = () => { routeKey = ''; route(); };
 
-  // ---------- pencarian sesuai halaman ----------
-  const sIn = $('#searchIn'), sRes = $('#searchRes');
-  let sItems = [], sIdx = 0;
-  const FILTER = {
-    dasbor: ['#checks .noc-chk', '#ovGrid .rcard', '#ovUseBody tbody tr', '#summary .noc-sum'],
-    router: ['#rtRows tr'],
-    trafik: ['#trfBody tbody tr'],
-    event: ['#ovIncList .inc', '#ovPing .pg'],
-    alert: ['#setAlert .noc-form-grid > *', '#setAlert .rule', '#setAlert .tog'],
-    polling: ['#setPolling .noc-form-grid > *', '#setPolling .tog'],
-    pengguna: ['#setUsers tbody tr'],
-    backup: [],
-    diagnostik: ['#setDiag .noc-kv > div', '#setDiag tbody tr', '#lgBox > div'],
-    akun: [],
-    redit: ['#reditBody .noc-form-grid > *', '#reditBody .tog', '#reditBody .wchip'],
-  };
-  const PH = {
-    dasbor: 'Cari di Dasbor atau menu…', router: 'Cari router, IP, atau site…', rdetail: 'Cari interface atau alias…',
-    trafik: 'Cari router…', event: 'Cari kejadian atau router…', alert: 'Cari pengaturan alert…', polling: 'Cari pengaturan…',
-    pengguna: 'Cari pengguna…', diagnostik: 'Cari thread atau log…', redit: 'Cari isian…',
-  };
-  // Menyaring isi halaman aktif; dipanggil lagi setiap data dimuat ulang
-  function filterPage() {
-    const q = sIn.value.trim().toLowerCase(), p = S.page;
-    if (p === 'rdetail') {
-      if (S.f.q !== q) { S.f.q = q; S.ifLimit = 150; renderIfaces(); }
-      const r = ifFiltered();
-      return { shown: r.rows.length, total: r.all.filter(f => !f.hidden).length };
-    }
-    let shown = 0, total = 0;
-    (FILTER[p] || []).forEach(sel => $$(sel).forEach(el => {
-      if (el.querySelector('.empty') || el.classList.contains('empty')) return;
-      total++;
-      const ok = !q || el.textContent.toLowerCase().includes(q) || $$('input,textarea,select', el).some(i => String(i.value || '').toLowerCase().includes(q));
-      el.classList.toggle('noc-hide', !ok);
-      if (ok) shown++;
-    }));
-    $$('.gk-page:not([hidden]) .noc-set > .panel, #reditBody > form > .panel').forEach(sec => {
-      const items = $$('.noc-form-grid > *, .rule, .tog, .wchip', sec);
-      sec.classList.toggle('noc-hide', !!q && items.length > 0 && items.every(x => x.classList.contains('noc-hide')));
-    });
-    return { shown, total };
-  }
-  const refilter = () => { if (sIn.value.trim()) filterPage(); };
-  function searchRender() {
-    const q = sIn.value.trim().toLowerCase();
-    const r = filterPage();
-    if (!q) { sRes.hidden = true; return; }
-    sItems = [];
-    if (r.total) sItems.push({ label: r.shown + ' dari ' + r.total + ' cocok di halaman ini', hint: $('#crumbPage').textContent, here: true });
-    Object.entries(PAGES).filter(([k, v]) => (v.toLowerCase().includes(q) || k.includes(q)) && (isAdmin() || !ADMIN_PAGES.includes(k)))
-      .forEach(([k, v]) => sItems.push({ label: v, hint: 'Buka menu', href: '#/' + k }));
-    (S.routers || []).filter(x => (x.name + ' ' + x.host + ' ' + (x.site || '')).toLowerCase().includes(q)).slice(0, 6)
-      .forEach(x => sItems.push({ label: x.name, hint: 'Buka router · ' + x.host, href: '#/router/' + enc(x.id) }));
-    sIdx = 0;
-    sRes.innerHTML = sItems.length ? sItems.map((x, i) => '<a href="' + (x.href || '#') + '" data-i="' + i + '"' + (i === sIdx ? ' class="on"' : '') + '><span>' + esc(x.label) + '</span><small>' + esc(x.hint) + '</small></a>').join('') : '<div class="empty">Tidak ditemukan</div>';
-    sRes.hidden = false;
-  }
-  function searchGo(i) {
-    const x = sItems[i]; if (!x) return;
-    if (x.here) { sRes.hidden = true; return; }
-    sIn.value = ''; sRes.hidden = true; sIn.blur();
-    location.hash = x.href;
-  }
-  sIn.addEventListener('input', searchRender);
-  sIn.addEventListener('keydown', e => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault(); if (!sItems.length) return;
-      sIdx = (sIdx + (e.key === 'ArrowDown' ? 1 : -1) + sItems.length) % sItems.length;
-      $$('a', sRes).forEach((a, i) => a.classList.toggle('on', i === sIdx));
-    } else if (e.key === 'Enter') { e.preventDefault(); searchGo(sIdx); }
-    else if (e.key === 'Escape') { sIn.value = ''; sRes.hidden = true; filterPage(); sIn.blur(); }
-  });
-  sRes.addEventListener('click', e => { const a = e.target.closest('a[data-i]'); if (a) { e.preventDefault(); searchGo(+a.dataset.i); } });
-  document.addEventListener('keydown', e => {
-    if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !document.querySelector('dialog[open]')) { e.preventDefault(); sIn.focus(); }
-  });
+  // ---------- pencarian ----------
+  // Kotak cari di header ditiadakan; tabel interface router punya kotak cari sendiri (#ifQ).
+  const refilter = () => {};
+  $('#ifQ').addEventListener('input', e => { S.f.q = e.target.value; S.ifLimit = 150; renderIfaces(); });
   job('clock', 1000, async () => { if (S.page === 'dasbor') updateLiveBadge(); });
 
   // =====================================================================
@@ -1622,32 +1548,50 @@
     if (S.page === 'dasbor') { renderChecks(); renderSummary(); }
   }
   const SEV = { critical: ['crit', 'KRITIS'], major: ['crit', 'MAYOR'], warning: ['warn', 'PERIKSA'], info: ['info', 'INFO'] };
+  // Daftar "Perlu diperhatikan": tiap baris cukup diklik → pop-up rincian dengan satu tombol tindakan.
   function renderChecks() {
     const o = S.ovw; if (!o) return;
     const items = [];
     const admin = isAdmin();
+    const goRouter = id => () => { location.hash = '#/router/' + enc(id); };
+    // Router yang offline sudah punya baris sendiri; alert "router tidak terjangkau"-nya tidak diulang.
+    const down = {};
+    for (const i of (S.dashInc || [])) if (i.kind === 'router_down' && i.rid) down[i.rid] = i;
     for (const r of o.routers) {
-      if (r.enabled && !r.ok && !r.pending) items.push({ lv: 0, tag: ['crit', 'OFFLINE'], t: r.name + ' tidak terjangkau', d: (r.error || 'SNMP tidak menjawab') + (r.last_ok ? ' · terakhir online ' + ago(r.last_ok) : ' · belum pernah terhubung'),
-        a: admin ? '<button class="btn sm danger" data-test="' + esc(r.id) + '">Uji SNMP</button>' : '<a class="btn sm" href="#/router/' + enc(r.id) + '">Buka</a>' });
-      else if (r.enabled && r.pending) items.push({ lv: 3, tag: ['info', 'MENUNGGU'], t: r.name + ' menunggu polling pertama', d: r.host });
-      else if (r.ok && !r.wan.n) items.push({ lv: 2, tag: ['warn', 'PERIKSA'], t: 'Interface WAN ' + r.name + ' belum ditandai', d: 'Angka download/upload, kuota, dan alert WAN memakai tebakan otomatis.', a: '<a class="btn sm" href="#/router/' + enc(r.id) + '">Atur</a>' });
+      if (r.enabled && !r.ok && !r.pending) {
+        const inc = down[r.id];
+        items.push({ lv: 0, tag: ['crit', 'OFFLINE'], t: r.name + ' tidak terjangkau',
+          d: (r.error || 'SNMP tidak menjawab') + (inc ? ' · berlangsung ' + fmtDur(nowSec() - inc.ts) : r.last_ok ? ' · terakhir online ' + ago(r.last_ok) : ' · belum pernah terhubung'),
+          hint: 'Periksa koneksi VPN ke router dan pengaturan SNMP-nya.',
+          act: admin ? { label: 'Uji SNMP', run: () => { const x = (S.routers || []).find(y => y.id === r.id); if (x) snmpTest(x); } } : { label: 'Buka router', run: goRouter(r.id) } });
+      } else if (r.enabled && r.pending) items.push({ lv: 3, tag: ['info', 'MENUNGGU'], t: r.name + ' menunggu polling pertama', d: r.host });
+      else if (r.ok && !r.wan.n) items.push({ lv: 2, tag: ['warn', 'PERIKSA'], t: 'Interface WAN ' + r.name + ' belum ditandai', d: 'Angka download/upload, kuota, dan alert WAN memakai tebakan otomatis.', act: { label: 'Atur', run: goRouter(r.id) } });
     }
-    for (const i of (S.dashInc || []).slice(0, 8)) {
+    for (const i of (S.dashInc || []).filter(i => !(i.kind === 'router_down' && o.routers.some(r => r.id === i.rid && r.enabled && !r.ok && !r.pending))).slice(0, 8)) {
       const sv = SEV[i.severity] || SEV.warning;
       items.push({ lv: sv[0] === 'crit' ? 1 : 2, tag: sv, t: i.title, d: [i.router, i.message, 'berlangsung ' + fmtDur(nowSec() - i.ts)].filter(Boolean).join(' · '),
-        a: '<a class="btn sm ghost" href="#/router/' + enc(i.rid) + '">Buka</a>' });
+        act: i.rid ? { label: 'Buka router', run: goRouter(i.rid) } : { label: 'Buka event log', run: () => { location.hash = '#/event'; } } });
     }
-    if (S.me.initial_password && admin) items.push({ lv: 2, tag: ['warn', 'PERIKSA'], t: 'Masih memakai sandi awal', d: 'Ganti sandi admin agar panel aman.', a: '<a class="btn sm primary" href="#/akun">Ganti sandi</a>' });
+    if (S.me.initial_password && admin) items.push({ lv: 2, tag: ['warn', 'PERIKSA'], t: 'Masih memakai sandi awal', d: 'Ganti sandi admin agar panel aman.', act: { label: 'Ganti sandi', run: () => { location.hash = '#/akun'; } } });
     items.sort((a, b) => a.lv - b.lv);
+    S.chkItems = items;
     const crit = items.filter(x => x.tag[0] === 'crit').length, warn = items.filter(x => x.tag[0] === 'warn').length;
     $('#chkSum').textContent = crit + warn ? (crit ? crit + ' kritis · ' : '') + warn + ' perlu diperiksa' : 'tidak ada masalah mendesak';
-    $('#checks').innerHTML = items.length ? items.map(x => '<div class="noc-chk"><span class="tag ' + x.tag[0] + '">' + x.tag[1] + '</span><div class="noc-chk-b"><b>' + esc(x.t) + '</b>' +
-      (x.d ? '<div class="muted">' + esc(x.d) + '</div>' : '') + '</div>' + (x.a ? '<div class="noc-chk-a">' + x.a + '</div>' : '') + '</div>').join('')
+    const chev = '<svg class="noc-chk-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    $('#checks').innerHTML = items.length ? items.map((x, i) => '<div class="noc-chk' + (x.act ? ' is-link" role="button" tabindex="0" data-i="' + i + '"' : '"') + '><span class="tag ' + x.tag[0] + '">' + x.tag[1] + '</span><div class="noc-chk-b"><b>' + esc(x.t) + '</b>' +
+      (x.d ? '<div class="muted">' + esc(x.d) + '</div>' : '') + '</div>' + (x.act ? chev : '') + '</div>').join('')
       : '<div class="noc-chk"><span class="tag ok">AMAN</span><div class="noc-chk-b"><b>Semua normal</b><div class="muted">Semua router online dan tidak ada alert aktif.</div></div></div>';
   }
-  $('#checks').addEventListener('click', e => {
-    const tb = e.target.closest('[data-test]');
-    if (tb) { const r = (S.routers || []).find(x => x.id === tb.dataset.test); if (r) snmpTest(r); }
+  async function openCheck(i) {
+    const x = (S.chkItems || [])[i]; if (!x || !x.act) return;
+    const msg = '<p><span class="tag ' + x.tag[0] + '">' + esc(x.tag[1]) + '</span></p>' + (x.d ? '<p>' + esc(x.d) + '</p>' : '') + (x.hint ? '<p class="muted">' + esc(x.hint) + '</p>' : '');
+    const c = await confirmDlg(x.t, msg, x.act.label, false, '', 'Tutup');
+    if (c.ok) x.act.run();
+  }
+  $('#checks').addEventListener('click', e => { const el = e.target.closest('[data-i]'); if (el) openCheck(+el.dataset.i); });
+  $('#checks').addEventListener('keydown', e => {
+    const el = e.target.closest('[data-i]');
+    if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openCheck(+el.dataset.i); }
   });
   function renderSummary() {
     const o = S.ovw; if (!o) return;

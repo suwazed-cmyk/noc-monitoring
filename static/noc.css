@@ -204,6 +204,12 @@ html[data-theme="dark"] .tabs button.on{background:var(--surface-3);color:#fff}
 .noc-chk-b b{font-weight:600}
 .noc-chk-b .muted{font-size:12.5px;overflow-wrap:anywhere}
 .noc-chk-a{flex:none;align-self:center}
+.noc-chk.is-link{cursor:pointer;margin:0 -10px;padding-left:10px;padding-right:10px;border-radius:var(--radius-sm)}
+.noc-chk.is-link:hover,.noc-chk.is-link:focus-visible{background:var(--surface-2);outline:none}
+.noc-chk.is-link:hover+.noc-chk,.noc-chk.is-link:focus-visible+.noc-chk{border-top-color:transparent}
+.noc-chk-go{flex:none;align-self:center;width:18px;height:18px;color:var(--faint)}
+.noc-chk.is-link:hover .noc-chk-go{color:var(--primary)}
+.noc-ifq{width:190px;height:32px;min-height:0;font-size:13px}
 .noc-sum-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:14px}
 .noc-sum{display:flex;flex-direction:column;margin:0;color:inherit;text-decoration:none!important;transition:border-color .12s,box-shadow .12s}
 .noc-sum:hover{border-color:var(--primary-line);box-shadow:0 0 0 3px var(--primary-50)}

@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.1.0 — 2026-12-03
+- "Perlu diperhatikan" lebih sederhana: tanpa tombol di setiap baris; baris cukup diklik (tanda ›) lalu pop-up menampilkan rincian dan satu tombol tindakan (Uji SNMP, Buka router, Buka event log, Ganti sandi)
+- Router offline tidak lagi muncul dua kali (baris OFFLINE dan alert "tidak terjangkau" digabung)
+- Kotak cari di header dihapus; tabel interface router kini punya kotak cari sendiri
+
 ## 3.0.0 — 2026-12-02
 - Tampilan baru mengikuti sistem desain gk-ui (sama dengan panel Gerbangku/VPS Guard): menu di navbar atas, setiap menu halaman sendiri (`#/dasbor`, `#/router`, `#/trafik`, `#/event`, halaman Pengaturan), Dasbor berisi KPI, "Perlu diperhatikan", status router, dan ringkasan tiap halaman
 - Pengaturan, tambah/edit router, dan edit interface kini berupa halaman (bukan pop-up); setiap tindakan yang mengubah sesuatu memakai pop-up konfirmasi lalu pop-up hasil

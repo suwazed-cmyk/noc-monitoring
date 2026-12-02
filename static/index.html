@@ -9,10 +9,10 @@
 <title>NOC Monitor</title>
 <link rel="icon" href="static/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="static/gk-ui.css?v=300">
-<link rel="stylesheet" href="static/noc.css?v=300">
+<link rel="stylesheet" href="static/gk-ui.css?v=310">
+<link rel="stylesheet" href="static/noc.css?v=310">
 <script src="static/theme.js?v=301"></script>
-<script src="static/i18n.js?v=300"></script>
+<script src="static/i18n.js?v=310"></script>
 </head>
 <body>
 <div class="gk-app gk-topapp">
@@ -39,12 +39,6 @@
           </div>
         </div>
       </nav>
-      <div class="gk-search" id="search">
-        <svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 1 0 4.2 12.6l4.6 4.6 1.4-1.4-4.6-4.6A7 7 0 0 0 10 3Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z"/></svg>
-        <input id="searchIn" placeholder="Cari menu atau router…" autocomplete="off" spellcheck="false" autocapitalize="none" aria-label="Cari">
-        <kbd>/</kbd>
-        <div class="gk-search-res" id="searchRes" hidden></div>
-      </div>
       <div class="gk-actions">
         <button class="icon-btn" id="btnRefresh" title="Muat ulang data" aria-label="Muat ulang data">
           <svg viewBox="0 0 24 24"><path d="M17.7 6.3A8 8 0 1 0 20 12h-2a6 6 0 1 1-1.8-4.3L13 11h7V4l-2.3 2.3Z"/></svg>
@@ -163,6 +157,7 @@
         <div class="panel-head">
           <div><h2>Interface</h2><p id="ifCount"></p></div>
           <div class="ctl">
+            <input id="ifQ" class="noc-ifq" type="search" placeholder="Cari interface…" aria-label="Cari interface" autocomplete="off" spellcheck="false">
             <div class="seg sm" id="statusSeg"><button data-st="all">Semua</button><button data-st="up">Up</button><button data-st="down">Down</button><button data-st="active">Trafik aktif</button></div>
             <select id="groupSel" aria-label="Filter grup"></select>
             <select id="ifSort" aria-label="Urutkan" autocomplete="off">
@@ -319,9 +314,9 @@
     <h3 id="cfTitle">Konfirmasi</h3>
     <div id="cfMsg" class="vg-cf"></div>
     <label class="chk" id="cfExtraWrap" hidden><input type="checkbox" id="cfExtra"> <span id="cfExtraLbl"></span></label>
-    <div class="dlg-actions"><button value="no" class="btn ghost">Batal</button><button value="yes" class="btn danger" id="cfYes">Ya</button></div>
+    <div class="dlg-actions"><button value="no" class="btn ghost" id="cfNo">Batal</button><button value="yes" class="btn danger" id="cfYes">Ya</button></div>
   </form>
 </dialog>
-<script src="static/app.js?v=300"></script>
+<script src="static/app.js?v=310"></script>
 </body>
 </html>
