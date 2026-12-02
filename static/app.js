@@ -81,6 +81,13 @@
     return (same ? '' : d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ') + pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
   const nowSec = () => (Date.now() + S.skew) / 1000;
+  // Jangkauan router: online | snmp (membalas ping, SNMP diam) | offline (ping & SNMP diam) | unknown (ping tidak aktif)
+  function reachOf(r) {
+    if (r.ok) return 'online';
+    const p = r.ping, iv = (S.me && S.me.ping_interval) || 10;
+    if (!p || !isNum(p.ts) || !isNum(p.loss) || nowSec() - p.ts > Math.max(90, iv * 4)) return 'unknown';
+    return p.loss < 100 ? 'snmp' : 'offline';
+  }
   function ago(ts) {
     if (!ts) return '—';
     const s = Math.max(0, nowSec() - ts);
@@ -841,7 +848,8 @@
     const s = st.sys || {};
     const wait = !st.ok && st.pending && !st.last_ok;
     setCrumb(st.name, [['Router', '#/router']]);
-    $('#rStatus').innerHTML = '<span class="tag ' + (st.ok ? 'ok' : wait ? 'warn' : 'crit') + '">' + (st.ok ? 'ONLINE' : wait ? 'MENUNGGU' : 'OFFLINE') + '</span>';
+    const rc = reachOf(st);
+    $('#rStatus').innerHTML = '<span class="tag ' + (st.ok ? 'ok' : wait || rc === 'snmp' ? 'warn' : 'crit') + '">' + (st.ok ? 'ONLINE' : wait ? 'MENUNGGU' : rc === 'snmp' ? 'SNMP DIAM' : 'OFFLINE') + '</span>';
     const parts = [hostMeta(st.host, st.site)];
     if (s.board) parts.push('<span class="sep">•</span><span>' + esc(s.board) + '</span>');
     if (s.version) parts.push('<span class="sep">•</span><span>RouterOS ' + esc(s.version) + '</span>');
@@ -1402,7 +1410,7 @@
     const avgRtt = up.filter(p => isNum(p.rtt));
     const ar = avgRtt.length ? avgRtt.reduce((a, p) => a + p.rtt, 0) / avgRtt.length : null;
     $('#ovKpis').innerHTML = [
-      kpi('Router online', '<span class="' + (t.offline ? 'lvl-bad' : 'lvl-ok') + '">' + t.online + '</span><small>/' + (t.online + t.offline) + '</small>', t.offline ? t.offline + ' router offline' : 'semua online', t.offline ? 'bad' : 'ok'),
+      kpi('Router online', '<span class="' + (t.offline ? 'lvl-bad' : 'lvl-ok') + '">' + t.online + '</span><small>/' + (t.online + t.offline) + '</small>', t.offline ? offSub(o.routers) : 'semua online', t.offline ? 'bad' : 'ok'),
       kpi('Total download', bpsHtml(t.rin, 'rx'), 'WAN semua router', 'rx'),
       kpi('Total upload', bpsHtml(t.rout, 'tx'), 'WAN semua router', 'tx'),
       kpi('Alert aktif', '<span class="' + (t.open ? 'lvl-bad' : 'lvl-ok') + '">' + t.open + '</span>', t.open ? 'butuh perhatian' : 'tidak ada gangguan', t.open ? 'bad' : 'ok'),
@@ -1412,8 +1420,9 @@
     } else {
       $('#ovGrid').innerHTML = o.routers.map(r => {
         const s = r.sys || {}, w = r.wan || {}, p = r.ping;
-        const state = !r.enabled ? 'off' : r.ok ? 'ok' : r.pending ? 'warn' : 'bad';
-        const stTxt = !r.enabled ? 'NONAKTIF' : r.ok ? 'ONLINE' : r.pending ? 'MENUNGGU' : 'OFFLINE';
+        const rc = reachOf(r);
+        const state = !r.enabled ? 'off' : r.ok ? 'ok' : r.pending || rc === 'snmp' ? 'warn' : 'bad';
+        const stTxt = !r.enabled ? 'NONAKTIF' : r.ok ? 'ONLINE' : r.pending ? 'MENUNGGU' : rc === 'snmp' ? 'SNMP DIAM' : 'OFFLINE';
         const g = (lbl, v, cls) => '<div class="gl"><span>' + lbl + '</span><b class="' + (cls || '') + '">' + v + '</b></div>';
         const durS = v => { if (!isNum(v)) return '—'; const d = Math.floor(v / 86400), h = Math.floor(v % 86400 / 3600), m = Math.floor(v % 3600 / 60); return d ? d + (EN ? 'd ' : 'hr ') + h + (EN ? 'h' : 'j') : h ? h + (EN ? 'h ' : 'j ') + m + 'm' : m + 'm'; };
         const pk = a => (a && a.length) ? Math.max.apply(null, a) : null;
@@ -1549,6 +1558,12 @@
   }
   const SEV = { critical: ['crit', 'KRITIS'], major: ['crit', 'MAYOR'], warning: ['warn', 'PERIKSA'], info: ['info', 'INFO'] };
   // Daftar "Perlu diperhatikan": tiap baris cukup diklik → pop-up rincian dengan satu tombol tindakan.
+  // "1 offline · 1 SNMP diam" — membedakan router mati dari SNMP yang tidak menjawab
+  function offSub(rs) {
+    const bad = rs.filter(r => r.enabled && !r.ok && !r.pending);
+    const sn = bad.filter(r => reachOf(r) === 'snmp').length, off = bad.length - sn;
+    return [off ? off + ' router offline' : '', sn ? sn + ' SNMP diam' : ''].filter(Boolean).join(' · ');
+  }
   function renderChecks() {
     const o = S.ovw; if (!o) return;
     const items = [];
@@ -1556,21 +1571,38 @@
     const goRouter = id => () => { location.hash = '#/router/' + enc(id); };
     // Router yang offline sudah punya baris sendiri; alert "router tidak terjangkau"-nya tidak diulang.
     const down = {};
-    for (const i of (S.dashInc || [])) if (i.kind === 'router_down' && i.rid) down[i.rid] = i;
+    for (const i of (S.dashInc || [])) if ((i.kind === 'router_down' || i.kind === 'snmp_down') && i.rid) down[i.rid] = i;
+    const RKINDS = ['router_down', 'snmp_down', 'loss', 'latency'];
     for (const r of o.routers) {
       if (r.enabled && !r.ok && !r.pending) {
-        const inc = down[r.id];
-        items.push({ lv: 0, tag: ['crit', 'OFFLINE'], t: r.name + ' tidak terjangkau',
-          d: (r.error || 'SNMP tidak menjawab') + (inc ? ' · berlangsung ' + fmtDur(nowSec() - inc.ts) : r.last_ok ? ' · terakhir online ' + ago(r.last_ok) : ' · belum pernah terhubung'),
-          hint: 'Periksa koneksi VPN ke router dan pengaturan SNMP-nya.',
+        const inc = down[r.id], rc = reachOf(r);
+        const since = inc ? ' · berlangsung ' + fmtDur(nowSec() - inc.ts) : r.last_ok ? ' · terakhir online ' + ago(r.last_ok) : ' · belum pernah terhubung';
+        const R = {
+          snmp: { lv: 1, tag: ['warn', 'SNMP'], t: 'SNMP ' + r.name + ' tidak menjawab',
+            d: 'Router membalas ping' + (r.ping && isNum(r.ping.rtt) ? ' (' + r.ping.rtt.toFixed(1) + ' ms)' : '') + ' · ' + (r.error || 'SNMP tidak menjawab') + since,
+            hint: 'Router hidup; hanya SNMP yang tidak menjawab. Periksa di MikroTik: SNMP aktif, community sama, dan IP server diizinkan (firewall UDP 161).' },
+          offline: { lv: 0, tag: ['crit', 'OFFLINE'], t: r.name + ' offline',
+            d: 'Tidak membalas ping maupun SNMP' + since,
+            hint: 'Router mati atau jaringannya putus. Periksa listrik, koneksi internet, atau tunnel VPN router.' },
+          unknown: { lv: 0, tag: ['crit', 'OFFLINE'], t: r.name + ' tidak terjangkau',
+            d: (r.error || 'SNMP tidak menjawab') + since,
+            hint: 'Ping untuk router ini tidak aktif, jadi belum bisa dibedakan apakah router mati atau hanya SNMP-nya yang tidak menjawab. Aktifkan ping di pengaturan router.' },
+        }[rc];
+        items.push({ lv: R.lv, tag: R.tag, t: R.t, d: R.d, hint: R.hint,
           act: admin ? { label: 'Uji SNMP', run: () => { const x = (S.routers || []).find(y => y.id === r.id); if (x) snmpTest(x); } } : { label: 'Buka router', run: goRouter(r.id) } });
       } else if (r.enabled && r.pending) items.push({ lv: 3, tag: ['info', 'MENUNGGU'], t: r.name + ' menunggu polling pertama', d: r.host });
       else if (r.ok && !r.wan.n) items.push({ lv: 2, tag: ['warn', 'PERIKSA'], t: 'Interface WAN ' + r.name + ' belum ditandai', d: 'Angka download/upload, kuota, dan alert WAN memakai tebakan otomatis.', act: { label: 'Atur', run: goRouter(r.id) } });
     }
-    for (const i of (S.dashInc || []).filter(i => !(i.kind === 'router_down' && o.routers.some(r => r.id === i.rid && r.enabled && !r.ok && !r.pending))).slice(0, 8)) {
+    for (const i of (S.dashInc || []).filter(i => !(RKINDS.includes(i.kind) && o.routers.some(r => r.id === i.rid && r.enabled && !r.ok && !r.pending))).slice(0, 8)) {
       const sv = SEV[i.severity] || SEV.warning;
-      items.push({ lv: sv[0] === 'crit' ? 1 : 2, tag: sv, t: i.title, d: [i.router, i.message, 'berlangsung ' + fmtDur(nowSec() - i.ts)].filter(Boolean).join(' · '),
-        act: i.rid ? { label: 'Buka router', run: goRouter(i.rid) } : { label: 'Buka event log', run: () => { location.hash = '#/event'; } } });
+      const x = { lv: sv[0] === 'crit' ? 1 : 2, tag: sv, t: i.title, d: [i.router, i.message, 'berlangsung ' + fmtDur(nowSec() - i.ts)].filter(Boolean).join(' · '),
+        act: i.rid ? { label: 'Buka router', run: goRouter(i.rid) } : { label: 'Buka event log', run: () => { location.hash = '#/event'; } } };
+      // Interface kritis/WAN mati: bila memang tidak dipakai lagi (mis. WAN pindah ke port lain), cukup berhenti dipantau
+      if (i.kind === 'iface_down' && i.rid && i.idx && admin) {
+        x.hint = 'Bila interface ini memang sudah tidak dipakai (misalnya WAN pindah ke port lain), klik Berhenti pantau: tanda Kritis/WAN dilepas dan alert ini ditutup. Jangan lupa tandai interface penggantinya sebagai WAN di halaman router.';
+        x.act = { label: 'Berhenti pantau', run: () => stopWatchIface(i) };
+      }
+      items.push(x);
     }
     if (S.me.initial_password && admin) items.push({ lv: 2, tag: ['warn', 'PERIKSA'], t: 'Masih memakai sandi awal', d: 'Ganti sandi admin agar panel aman.', act: { label: 'Ganti sandi', run: () => { location.hash = '#/akun'; } } });
     items.sort((a, b) => a.lv - b.lv);
@@ -1581,6 +1613,15 @@
     $('#checks').innerHTML = items.length ? items.map((x, i) => '<div class="noc-chk' + (x.act ? ' is-link" role="button" tabindex="0" data-i="' + i + '"' : '"') + '><span class="tag ' + x.tag[0] + '">' + x.tag[1] + '</span><div class="noc-chk-b"><b>' + esc(x.t) + '</b>' +
       (x.d ? '<div class="muted">' + esc(x.d) + '</div>' : '') + '</div>' + (x.act ? chev : '') + '</div>').join('')
       : '<div class="noc-chk"><span class="tag ok">AMAN</span><div class="noc-chk-b"><b>Semua normal</b><div class="muted">Semua router online dan tidak ada alert aktif.</div></div></div>';
+  }
+  async function stopWatchIface(i) {
+    try {
+      await api('/api/iface_meta', { rid: i.rid, idx: String(i.idx), critical: false, wan: false });
+      await resultDlg('ok', 'Berhasil', 'Interface tidak dipantau lagi. Alert-nya tertutup pada polling berikutnya.');
+      kick('ovw'); setTimeout(() => kick('dinc'), 6000);
+    } catch (e) {
+      await resultDlg('err', 'Gagal', '<p>' + esc(e.message) + '</p><p class="muted">Tidak ada yang diubah.</p>');
+    }
   }
   async function openCheck(i) {
     const x = (S.chkItems || [])[i]; if (!x || !x.act) return;

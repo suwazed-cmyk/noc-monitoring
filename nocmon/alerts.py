@@ -260,6 +260,24 @@ class AlertEngine:
         with self.lock:
             return {k: dict(v) for k, v in self.states.items() if v["active"]}
 
+    def retire_ifaces(self, rid, watch):
+        """Interface yang tidak lagi dipantau (tanda Kritis/WAN dilepas) → state dibuang dan insiden
+        terbukanya ditutup tanpa notifikasi "pulih" (bukan pulih, hanya tidak dipantau lagi)."""
+        pre = rid + ":if:"
+        done = []
+        with self.lock:
+            for k in [k for k in self.states if k.startswith(pre)]:
+                parts = k.split(":")
+                if len(parts) == 4 and parts[3] in ("down", "util") and parts[2] not in watch:
+                    st = self.states.pop(k)
+                    if st.get("incident"):
+                        done.append(st["incident"])
+        now = int(time.time())
+        for iid in done:
+            self.db.exec("UPDATE incidents SET state='resolved', resolved_ts=? WHERE id=? AND state='open'", (now, iid))
+        if done:
+            log.info("%d alert interface %s ditutup: interface tidak dipantau lagi", len(done), rid)
+
     def forget_router(self, rid):
         """Router dihapus → tutup insiden terbuka miliknya."""
         with self.lock:

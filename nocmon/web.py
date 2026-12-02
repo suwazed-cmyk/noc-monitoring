@@ -606,7 +606,7 @@ def make_handler(app):
         rid = _qs1(q, "rid", "")
         state = _qs1(q, "state", "")
         limit = max(1, min(500, _int(_qs1(q, "limit"), 60)))
-        sql = "SELECT id,rid,kind,severity,subject,title,message,ts,resolved_ts,state,notified FROM incidents"
+        sql = "SELECT id,rid,kind,severity,subject,title,message,ts,resolved_ts,state,notified,akey FROM incidents"
         cond, args = [], []
         if rid:
             cond.append("rid=?")
@@ -620,8 +620,9 @@ def make_handler(app):
         args.append(limit)
         names = {r["id"]: r["name"] for r in app.cfg.snapshot()["routers"]}
         rows = [{"id": a, "rid": b, "router": names.get(b, "Upstream" if not b else b), "kind": c, "severity": d,
-                 "subject": e, "title": f, "message": g, "ts": t, "resolved_ts": rt, "state": stt, "notified": nt}
-                for a, b, c, d, e, f, g, t, rt, stt, nt in app.db.q(sql, args)]
+                 "subject": e, "title": f, "message": g, "ts": t, "resolved_ts": rt, "state": stt, "notified": nt,
+                 "idx": (ak.split(":")[2] if c == "iface_down" and ak and ak.count(":") == 3 else None)}
+                for a, b, c, d, e, f, g, t, rt, stt, nt, ak in app.db.q(sql, args)]
         h.json({"items": rows, "open": sum(_open_counts().values())})
 
     def g_settings(h, s, q):

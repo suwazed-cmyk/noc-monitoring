@@ -71,6 +71,19 @@ def _delta(cur, old, bits):
     return d
 
 
+
+def ping_reach(rid, cfg):
+    """Membedakan router mati dari SNMP yang tidak menjawab, memakai hasil ping terbaru:
+    "snmp" = router membalas ping (hidup), "offline" = ping 100% hilang, "unknown" = ping tidak aktif/basi."""
+    from .pinger import PING_LIVE
+    p = PING_LIVE.get("r:" + rid)
+    if not p or not p.get("ts") or p.get("loss") is None:
+        return "unknown"
+    if time.time() - p["ts"] > max(90, cfg["ping"]["interval"] * 4):
+        return "unknown"
+    return "snmp" if p["loss"] < 100 else "offline"
+
+
 class Collector:
     META_EVERY = 60
     HOTSPOT_EVERY = 30
@@ -417,9 +430,18 @@ class RouterPoller(threading.Thread):
                         log.exception("gagal menulis sys_raw")
                     if alerts:
                         a = cfg["alerts"]
-                        alerts.check(rid + ":down", rid, "router_down", True, r["name"],
-                                     "Router %s tidak terjangkau (SNMP timeout)" % r["name"],
-                                     "Router %s kembali online" % r["name"], err, "critical",
+                        reach = ping_reach(rid, cfg)
+                        if reach == "snmp":
+                            kind, sev = "snmp_down", "major"
+                            title = "SNMP router %s tidak menjawab (router masih membalas ping)" % r["name"]
+                        elif reach == "offline":
+                            kind, sev = "router_down", "critical"
+                            title = "Router %s offline (tidak membalas ping maupun SNMP)" % r["name"]
+                        else:
+                            kind, sev = "router_down", "critical"
+                            title = "Router %s tidak terjangkau (SNMP timeout)" % r["name"]
+                        alerts.check(rid + ":down", rid, kind, True, r["name"], title,
+                                     "Router %s kembali online" % r["name"], err, sev,
                                      enabled=a["rule_router_down"])
                     beat(hname, ok=False, error=err, router=r["name"], interval=interval)
                 wait = interval - (time.time() - t0)
@@ -566,6 +588,7 @@ class RouterPoller(threading.Thread):
         watch = set(state["wan"]["ifs"] if not state["wan"]["auto"] else []) | {
             idx for idx, m in cfg["iface_meta"].get(rid, {}).items() if m.get("critical")}
         by_idx = {f["idx"]: f for f in state["interfaces"]}
+        alerts.retire_ifaces(rid, watch)
         for idx in watch:
             f = by_idx.get(idx)
             nm = (f["alias"] or f["name"]) if f else "ifIndex %s" % idx

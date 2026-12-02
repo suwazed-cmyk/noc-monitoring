@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.0 — 2026-12-03
+- Perbaikan header: tombol muat ulang, tema, bahasa, dan akun kembali rata kanan setelah kotak cari dihapus
+- Router offline dibedakan dari SNMP yang tidak menjawab (memakai hasil ping): "OFFLINE" bila ping dan SNMP sama-sama diam, "SNMP DIAM" bila router masih membalas ping; judul alert/notifikasi ikut membedakan (kind baru `snmp_down`)
+- Alert interface kritis/WAN yang sudah tidak dipakai: tombol "Berhenti pantau" di pop-up "Perlu diperhatikan" melepas tanda Kritis/WAN; alert interface yang tidak lagi dipantau kini otomatis ditutup (sebelumnya tetap terbuka selamanya)
+- Alert ping/loss router yang sedang offline tidak diulang di "Perlu diperhatikan"
+
 ## 3.1.0 — 2026-12-03
 - "Perlu diperhatikan" lebih sederhana: tanpa tombol di setiap baris; baris cukup diklik (tanda ›) lalu pop-up menampilkan rincian dan satu tombol tindakan (Uji SNMP, Buka router, Buka event log, Ganti sandi)
 - Router offline tidak lagi muncul dua kali (baris OFFLINE dan alert "tidak terjangkau" digabung)
