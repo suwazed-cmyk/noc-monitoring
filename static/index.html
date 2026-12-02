@@ -9,10 +9,10 @@
 <title>NOC Monitor</title>
 <link rel="icon" href="static/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="static/gk-ui.css?v=320">
-<link rel="stylesheet" href="static/noc.css?v=320">
+<link rel="stylesheet" href="static/gk-ui.css?v=330">
+<link rel="stylesheet" href="static/noc.css?v=330">
 <script src="static/theme.js?v=301"></script>
-<script src="static/i18n.js?v=320"></script>
+<script src="static/i18n.js?v=330"></script>
 </head>
 <body>
 <div class="gk-app gk-topapp">
@@ -88,19 +88,8 @@
     <main class="gk-content gk-page" data-page="dasbor">
       <div class="gk-sec">Ringkasan</div>
       <div class="kpis" id="ovKpis"></div>
-      <section class="panel">
-        <div class="panel-head"><div><h2>Perlu diperhatikan</h2><p>Diurutkan dari yang paling mendesak</p></div><span class="muted sm" id="chkSum"></span></div>
-        <div class="noc-checks" id="checks"></div>
-      </section>
       <div class="gk-sec">Status router</div>
       <div class="rgrid" id="ovGrid"></div>
-      <section class="panel" id="ovUsage">
-        <div class="panel-head"><div><h2>Pemakaian data WAN</h2><p id="ovUseRange">Per router, dari yang terbesar</p></div>
-          <div class="seg sm" id="ovRange" role="group" aria-label="Rentang pemakaian">
-            <button data-r="3600">1j</button><button data-r="86400">24j</button><button data-r="604800">7h</button><button data-r="2592000">30h</button>
-          </div></div>
-        <div id="ovUseBody"><div class="empty">Memuat…</div></div>
-      </section>
       <div class="gk-sec">Dari setiap halaman</div>
       <div class="noc-sum-grid" id="summary"></div>
     </main>
@@ -317,6 +306,6 @@
     <div class="dlg-actions"><button value="no" class="btn ghost" id="cfNo">Batal</button><button value="yes" class="btn danger" id="cfYes">Ya</button></div>
   </form>
 </dialog>
-<script src="static/app.js?v=320"></script>
+<script src="static/app.js?v=330"></script>
 </body>
 </html>

@@ -388,3 +388,10 @@ input[type=email],input[type=url]{min-height:34px;padding:6px 10px;border:1px so
 .gk-topnav .gk-lang:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(59,130,246,.3)}
 .noc-foot .foot span{white-space:nowrap}
 .chk[hidden],.tog[hidden],#cfExtraWrap[hidden]{display:none!important}
+/* kartu KPI yang bisa diklik (mis. Alert aktif → Event log) */
+a.kpi.kpi-link{color:inherit;text-decoration:none!important;transition:border-color .12s,box-shadow .12s}
+a.kpi.kpi-link:hover{border-color:var(--primary-line);box-shadow:0 0 0 3px var(--primary-50)}
+/* baris alert aktif yang bisa diklik di Event log */
+.inc.is-link{cursor:pointer}
+.inc.is-link:hover,.inc.is-link:focus-visible{background:var(--surface-2);outline:none}
+.pill.wanq{background:var(--warn-bg,#fffbeb);color:var(--warn,#b45309);border-color:var(--warn-line,#fde68a)}

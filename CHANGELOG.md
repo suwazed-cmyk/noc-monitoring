@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.3.0 — 2026-12-03
+- Dasbor hanya ringkasan: "Perlu diperhatikan" dan tabel "Pemakaian data WAN" dihapus dari Dasbor (sudah diwakili KPI "Alert aktif", kartu ringkasan Event log, dan halaman Trafik). KPI "Alert aktif" bisa diklik → Event log
+- Event log: alert aktif bisa diklik → pop-up rincian dengan satu tombol tindakan (Uji SNMP, Berhenti pantau, Buka router)
+- Kartu router selalu menampilkan statusnya (ONLINE / SNMP DIAM / OFFLINE); jumlah alert dan "WAN?" (WAN belum ditandai) tampil sebagai lencana tambahan
+- Judul alert router yang masih terbuka ikut diperbarui bila penyebabnya berubah (mis. router kembali membalas ping tapi SNMP masih diam), tanpa notifikasi baru
+- Saat tab dibuka lagi setelah lama di latar belakang, semua data dimuat bersamaan lalu Dasbor digambar sekali, bukan berubah beberapa kali berturut-turut
+
 ## 3.2.0 — 2026-12-03
 - Perbaikan header: tombol muat ulang, tema, bahasa, dan akun kembali rata kanan setelah kotak cari dihapus
 - Router offline dibedakan dari SNMP yang tidak menjawab (memakai hasil ping): "OFFLINE" bila ping dan SNMP sama-sama diam, "SNMP DIAM" bila router masih membalas ping; judul alert/notifikasi ikut membedakan (kind baru `snmp_down`)

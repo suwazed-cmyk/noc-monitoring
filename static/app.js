@@ -597,7 +597,22 @@
     }
   }
   setInterval(tick, 1000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) for (const k in jobs) jobs[k].next = 0; });
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden) return;
+    const due = Object.keys(jobs).filter(k => k !== 'clock' && !jobs[k].busy);
+    dashBatch++;
+    await Promise.allSettled(due.map(async k => {
+      const j = jobs[k]; if (!j) return;
+      j.busy = true;
+      try { await j.fn(); } catch (e) { console.warn(k, e); }
+      finally {
+        j.busy = false;
+        j.next = Date.now() + (typeof j.ms === 'function' ? j.ms() : j.ms);
+      }
+    }));
+    dashBatch--;
+    if (!dashBatch && dashDirty) { dashDirty = false; renderDash(); }
+  });
 
   // =====================================================================
   // Halaman: setiap menu sidebar = halaman sendiri (rute hash #/nama)
@@ -871,8 +886,9 @@
     ['#kpis', '#stats', '#chartPanel', '#ifPanel', '#usagePanel'].forEach(q => { const el = $(q); if (el) el.hidden = never; });
   }
 
-  function kpi(label, value, sub, cls, extra) {
-    return '<div class="kpi ' + (cls || '') + '"><div class="l">' + label + '</div><div class="v">' + value + '</div>' + (extra || '') + '<div class="s">' + (sub || '&nbsp;') + '</div></div>';
+  function kpi(label, value, sub, cls, extra, href) {
+    const tag = href ? 'a' : 'div';
+    return '<' + tag + ' class="kpi ' + (cls || '') + (href ? ' kpi-link' : '') + '"' + (href ? ' href="' + href + '"' : '') + '><div class="l">' + label + '</div><div class="v">' + value + '</div>' + (extra || '') + '<div class="s">' + (sub || '&nbsp;') + '</div></' + tag + '>';
   }
   function gaugeKpi(label, pct, sub) {
     return kpi(label, '<span class="' + lvl(pct) + '">' + fmtPct(pct) + '</span>', sub, '',
@@ -1313,7 +1329,9 @@
     return items.map(i => {
       const open = i.state === 'open';
       const dur = (open ? nowSec() : i.resolved_ts) - i.ts;
-      return '<div class="inc sev-' + esc(i.severity) + (open ? '' : ' resolved') + '"><div class="bar"></div><div><div class="tt">' + esc(i.title) + '</div>' +
+      S.incById[i.id] = i;
+      const link = open && incAction(i);
+      return '<div class="inc sev-' + esc(i.severity) + (open ? '' : ' resolved') + (link ? ' is-link" role="button" tabindex="0" data-inc="' + esc(i.id) + '"' : '"') + '><div class="bar"></div><div><div class="tt">' + esc(i.title) + '</div>' +
         '<div class="mm">' + (showRouter ? '<span>' + esc(i.router) + '</span>' : '') + (i.message ? '<span>' + esc(i.message) + '</span>' : '') +
         '<span>' + (open ? 'berlangsung ' : 'durasi ') + fmtDur(dur) + '</span></div></div>' +
         '<div class="rt"><span class="pill ' + (open ? 'open' : 'res') + '">' + (open ? 'AKTIF' : 'SELESAI') + '</span><div style="margin-top:4px">' + fmtShortDT(i.ts) + '</div></div></div>';
@@ -1400,7 +1418,7 @@
   async function loadOverview() {
     const o = await api('/api/overview');
     S.ovw = o; S.ovwAt = Date.now();
-    if (S.page === 'dasbor') { renderOverview(); renderChecks(); renderSummary(); updateLiveBadge(); }
+    if (S.page === 'dasbor') renderDash();
     else if (S.page === 'router') renderRouterList();
     else if (S.page === 'event') { $('#ovPing').innerHTML = pingRows(o.upstream || []); refilter(); }
   }
@@ -1413,7 +1431,7 @@
       kpi('Router online', '<span class="' + (t.offline ? 'lvl-bad' : 'lvl-ok') + '">' + t.online + '</span><small>/' + (t.online + t.offline) + '</small>', t.offline ? offSub(o.routers) : 'semua online', t.offline ? 'bad' : 'ok'),
       kpi('Total download', bpsHtml(t.rin, 'rx'), 'WAN semua router', 'rx'),
       kpi('Total upload', bpsHtml(t.rout, 'tx'), 'WAN semua router', 'tx'),
-      kpi('Alert aktif', '<span class="' + (t.open ? 'lvl-bad' : 'lvl-ok') + '">' + t.open + '</span>', t.open ? 'butuh perhatian' : 'tidak ada gangguan', t.open ? 'bad' : 'ok'),
+      kpi('Alert aktif', '<span class="' + (t.open ? 'lvl-bad' : 'lvl-ok') + '">' + t.open + '</span>', t.open ? 'lihat di Event log →' : 'tidak ada gangguan', t.open ? 'bad' : 'ok', '', '#/event'),
     ].join('');
     if (!o.routers.length) {
       $('#ovGrid').innerHTML = '<div class="panel" style="grid-column:1/-1"><div class="empty"><b>Belum ada router.</b><br>' + (isAdmin() ? 'Klik <b>+ Tambah Router</b> untuk mendaftarkan MikroTik pertama (IP, community SNMP).' : 'Minta admin menambahkan router.') + '</div></div>';
@@ -1457,7 +1475,9 @@
         return '<div class="rcard rcard3' + (state === 'bad' ? ' down' : '') + '" data-rid="' + esc(r.id) + '" tabindex="0" role="button" aria-label="Buka ' + esc(r.name) + '">' +
           '<div class="hd3"><div class="ric"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div>' +
           '<span class="nm">' + esc(r.name) + '</span>' +
-          (r.open_incidents ? '<span class="pill open">' + r.open_incidents + ' ALERT</span>' : '<span class="pill ' + (state === 'bad' ? 'open' : 'res') + '"><span class="pulse ' + (state === 'off' ? '' : state) + '"></span>' + stTxt + '</span>') +
+          '<span class="pill ' + (state === 'bad' ? 'open' : 'res') + '"><span class="pulse ' + (state === 'off' ? '' : state) + '"></span>' + stTxt + '</span>' +
+          (r.open_incidents ? '<span class="pill open">' + r.open_incidents + ' ALERT</span>' : '') +
+          (r.ok && !(r.wan || {}).n ? '<span class="pill wanq" title="Interface WAN belum ditandai: angka download/upload memakai tebakan otomatis">WAN?</span>' : '') +
           '<span class="ip">' + (r.site ? esc(r.site) + ' · ' : '') + '<span class="mono">' + esc(r.host) + '</span>' + copyBtn(r.host, 'Salin IP') + '</span>' +
           '<div class="mini"><span>Latency <b class="' + (p ? latCls(p.rtt) : '') + '">' + (p ? fmtMs(p.rtt) : '—') + '</b></span>' +
           '<span>Loss <b class="' + (p ? lossCls(p.loss) : '') + '">' + (p ? fmtPct(p.loss) : '—') + '</b></span>' +
@@ -1484,30 +1504,12 @@
     if (tb) { const r = (S.routers || []).find(x => x.id === tb.dataset.test); if (r) snmpTest(r); return; } const c = e.target.closest('[data-rid]'); if (c) goRouter(c.dataset.rid); });
   $('#ovGrid').addEventListener('keydown', e => { if (e.key === 'Enter') { const c = e.target.closest('[data-rid]'); if (c) goRouter(c.dataset.rid); } });
   // Pemakaian data WAN per router untuk rentang di header, urut dari terbesar
+  // Volume 24 jam semua router untuk kartu ringkasan "Trafik" (tabel lengkapnya ada di halaman Trafik)
   async function loadOvUsage() {
-    const rng = S.ovRange;
-    const r = await api('/api/overview/usage?range=' + rng);
-    if (rng !== S.ovRange) return;
+    const r = await api('/api/overview/usage?range=86400');
     S.ovUseData = r.routers || [];
-    renderOvUsage(); renderSummary();
+    if (S.page === 'dasbor') renderDash();
   }
-  function renderOvUsage() {
-    $('#ovUseRange').textContent = 'Per router, ' + (RANGE_LABEL[S.ovRange] || '') + ' terakhir';
-    const rows = (S.ovUseData || []).map(x => ({ x, i: x.bin || 0, o: x.bout || 0 })).map(z => Object.assign(z, { t: z.i + z.o }));
-    rows.sort((a, b) => b.t - a.t);
-    const max = Math.max(1, ...rows.map(z => z.t));
-    const sum = rows.reduce((a, z) => a + z.t, 0), si = rows.reduce((a, z) => a + z.i, 0), so = rows.reduce((a, z) => a + z.o, 0);
-    if (!rows.length) { $('#ovUseBody').innerHTML = '<div class="empty">Belum ada router.</div>'; return; }
-    $('#ovUseBody').innerHTML = '<div class="itable-wrap"><table class="itable use-t"><thead><tr><th>Router</th><th class="r num">↓ Download</th><th class="r num">↑ Upload</th><th class="r num">Total</th><th class="r num hide-sm">Puncak ↓ / ↑</th><th class="bar-c">Porsi</th></tr></thead><tbody>' +
-      rows.map(z => '<tr data-rid="' + esc(z.x.id) + '" class="click"><td><b>' + esc(z.x.name) + '</b>' + (z.x.site ? ' <span class="muted sm">' + esc(z.x.site) + '</span>' : '') +
-        (z.x.wan ? '' : ' <span class="muted sm">· WAN belum diatur</span>') + '</td>' +
-        '<td class="r num rx">' + fmtBytes(z.i) + '</td><td class="r num tx">' + fmtBytes(z.o) + '</td><td class="r num"><b>' + fmtBytes(z.t) + '</b></td>' +
-        '<td class="r num hide-sm muted">' + (isNum(z.x.peak_in) ? fmtBps(z.x.peak_in) + ' / ' + fmtBps(z.x.peak_out) : '—') + '</td>' +
-        '<td class="bar-c"><div class="ubw"><div class="ubar"><i class="rx" style="width:' + (100 * z.i / max).toFixed(1) + '%"></i><i class="tx" style="width:' + (100 * z.o / max).toFixed(1) + '%"></i></div><span class="muted sm">' + (sum ? (100 * z.t / sum).toFixed(0) : 0) + '%</span></div></td></tr>').join('') +
-      '</tbody><tfoot><tr><td>Semua router</td><td class="r num rx">' + fmtBytes(si) + '</td><td class="r num tx">' + fmtBytes(so) + '</td><td class="r num"><b>' + fmtBytes(sum) + '</b></td><td class="hide-sm"></td><td></td></tr></tfoot></table></div>';
-    refilter();
-  }
-  $('#ovUseBody').addEventListener('click', e => { const tr = e.target.closest('tr[data-rid]'); if (tr) goRouter(tr.dataset.rid); });
   async function loadOvIncidents() {
     const rq = S.evRid ? '&rid=' + enc(S.evRid) : '';
     const r = await api('/api/incidents?limit=200' + rq + (S.ovIncState === 'open' ? '&state=open' : ''));
@@ -1532,107 +1534,84 @@
   // =====================================================================
   // DASBOR · DAFTAR ROUTER · EVENT LOG
   // =====================================================================
-  S.ovRange = LS.get('ovRange', 86400);
+  S.ovRange = 86400;
   S.evRid = '';
   function showDasbor() {
     if (!S.ovw) {
       $('#ovKpis').innerHTML = Array.from({ length: 4 }, () => '<div class="kpi"><span class="skel skel-line" style="width:60%"></span><span class="skel skel-v"></span></div>').join('');
       $('#ovGrid').innerHTML = Array.from({ length: 2 }, () => '<div class="rcard" style="height:120px"><span class="skel skel-block"></span></div>').join('');
     } else renderOverview();
-    markOvRange();
     job('ovw', 5000, loadOverview);
     job('dinc', 15000, loadDashIncidents);
     job('ovuse', 30000, loadOvUsage);
-    if (isAdmin()) job('dset', 120000, async () => { S.settings = await api('/api/settings'); renderSummary(); });
+    if (isAdmin()) job('dset', 120000, async () => { S.settings = await api('/api/settings'); if (S.page === 'dasbor') renderDash(); });
     tick();
   }
-  function markOvRange() { $$('#ovRange button').forEach(b => b.classList.toggle('on', +b.dataset.r === S.ovRange)); }
-  $('#ovRange').addEventListener('click', e => {
-    const b = e.target.closest('button[data-r]'); if (!b) return;
-    S.ovRange = +b.dataset.r; LS.set('ovRange', S.ovRange); markOvRange(); kick('ovuse');
-  });
   async function loadDashIncidents() {
     const r = await api('/api/incidents?state=open&limit=20');
     S.dashInc = r.items || [];
-    if (S.page === 'dasbor') { renderChecks(); renderSummary(); }
+    if (S.page === 'dasbor') renderDash();
   }
   const SEV = { critical: ['crit', 'KRITIS'], major: ['crit', 'MAYOR'], warning: ['warn', 'PERIKSA'], info: ['info', 'INFO'] };
-  // Daftar "Perlu diperhatikan": tiap baris cukup diklik → pop-up rincian dengan satu tombol tindakan.
   // "1 offline · 1 SNMP diam" — membedakan router mati dari SNMP yang tidak menjawab
   function offSub(rs) {
     const bad = rs.filter(r => r.enabled && !r.ok && !r.pending);
     const sn = bad.filter(r => reachOf(r) === 'snmp').length, off = bad.length - sn;
     return [off ? off + ' router offline' : '', sn ? sn + ' SNMP diam' : ''].filter(Boolean).join(' · ');
   }
-  function renderChecks() {
-    const o = S.ovw; if (!o) return;
-    const items = [];
+  // Dasbor hanya ringkasan. Bila beberapa data datang hampir bersamaan (mis. saat tab dibuka lagi),
+  // halaman digambar sekali saja, bukan berkali-kali.
+  let dashBatch = 0, dashDirty = false;
+  function renderDash() {
+    if (S.page !== 'dasbor' || !S.ovw) return;
+    if (dashBatch) { dashDirty = true; return; }
+    renderOverview(); renderSummary(); updateLiveBadge();
+  }
+
+  // ---------- Alert aktif di Event log: baris bisa diklik → pop-up rincian + satu tombol tindakan ----------
+  S.incById = {};
+  function incAction(i) {
+    if (i.state !== 'open') return null;
     const admin = isAdmin();
-    const goRouter = id => () => { location.hash = '#/router/' + enc(id); };
-    // Router yang offline sudah punya baris sendiri; alert "router tidak terjangkau"-nya tidak diulang.
-    const down = {};
-    for (const i of (S.dashInc || [])) if ((i.kind === 'router_down' || i.kind === 'snmp_down') && i.rid) down[i.rid] = i;
-    const RKINDS = ['router_down', 'snmp_down', 'loss', 'latency'];
-    for (const r of o.routers) {
-      if (r.enabled && !r.ok && !r.pending) {
-        const inc = down[r.id], rc = reachOf(r);
-        const since = inc ? ' · berlangsung ' + fmtDur(nowSec() - inc.ts) : r.last_ok ? ' · terakhir online ' + ago(r.last_ok) : ' · belum pernah terhubung';
-        const R = {
-          snmp: { lv: 1, tag: ['warn', 'SNMP'], t: 'SNMP ' + r.name + ' tidak menjawab',
-            d: 'Router membalas ping' + (r.ping && isNum(r.ping.rtt) ? ' (' + r.ping.rtt.toFixed(1) + ' ms)' : '') + ' · ' + (r.error || 'SNMP tidak menjawab') + since,
-            hint: 'Router hidup; hanya SNMP yang tidak menjawab. Periksa di MikroTik: SNMP aktif, community sama, dan IP server diizinkan (firewall UDP 161).' },
-          offline: { lv: 0, tag: ['crit', 'OFFLINE'], t: r.name + ' offline',
-            d: 'Tidak membalas ping maupun SNMP' + since,
-            hint: 'Router mati atau jaringannya putus. Periksa listrik, koneksi internet, atau tunnel VPN router.' },
-          unknown: { lv: 0, tag: ['crit', 'OFFLINE'], t: r.name + ' tidak terjangkau',
-            d: (r.error || 'SNMP tidak menjawab') + since,
-            hint: 'Ping untuk router ini tidak aktif, jadi belum bisa dibedakan apakah router mati atau hanya SNMP-nya yang tidak menjawab. Aktifkan ping di pengaturan router.' },
-        }[rc];
-        items.push({ lv: R.lv, tag: R.tag, t: R.t, d: R.d, hint: R.hint,
-          act: admin ? { label: 'Uji SNMP', run: () => { const x = (S.routers || []).find(y => y.id === r.id); if (x) snmpTest(x); } } : { label: 'Buka router', run: goRouter(r.id) } });
-      } else if (r.enabled && r.pending) items.push({ lv: 3, tag: ['info', 'MENUNGGU'], t: r.name + ' menunggu polling pertama', d: r.host });
-      else if (r.ok && !r.wan.n) items.push({ lv: 2, tag: ['warn', 'PERIKSA'], t: 'Interface WAN ' + r.name + ' belum ditandai', d: 'Angka download/upload, kuota, dan alert WAN memakai tebakan otomatis.', act: { label: 'Atur', run: goRouter(r.id) } });
+    const goR = () => { location.hash = '#/router/' + enc(i.rid); };
+    if ((i.kind === 'router_down' || i.kind === 'snmp_down') && i.rid) {
+      const r = (S.routers || []).find(y => y.id === i.rid);
+      return {
+        hint: i.kind === 'snmp_down' ? 'Router hidup; hanya SNMP yang tidak menjawab. Periksa di MikroTik: SNMP aktif, community sama, dan IP server diizinkan (firewall UDP 161).'
+          : 'Periksa listrik, koneksi internet, atau tunnel VPN router. Bila ping untuk router ini tidak aktif, NOC belum bisa membedakan router mati dari SNMP yang tidak menjawab.',
+        act: admin && r ? { label: 'Uji SNMP', run: () => snmpTest(r) } : { label: 'Buka router', run: goR },
+      };
     }
-    for (const i of (S.dashInc || []).filter(i => !(RKINDS.includes(i.kind) && o.routers.some(r => r.id === i.rid && r.enabled && !r.ok && !r.pending))).slice(0, 8)) {
-      const sv = SEV[i.severity] || SEV.warning;
-      const x = { lv: sv[0] === 'crit' ? 1 : 2, tag: sv, t: i.title, d: [i.router, i.message, 'berlangsung ' + fmtDur(nowSec() - i.ts)].filter(Boolean).join(' · '),
-        act: i.rid ? { label: 'Buka router', run: goRouter(i.rid) } : { label: 'Buka event log', run: () => { location.hash = '#/event'; } } };
-      // Interface kritis/WAN mati: bila memang tidak dipakai lagi (mis. WAN pindah ke port lain), cukup berhenti dipantau
-      if (i.kind === 'iface_down' && i.rid && i.idx && admin) {
-        x.hint = 'Bila interface ini memang sudah tidak dipakai (misalnya WAN pindah ke port lain), klik Berhenti pantau: tanda Kritis/WAN dilepas dan alert ini ditutup. Jangan lupa tandai interface penggantinya sebagai WAN di halaman router.';
-        x.act = { label: 'Berhenti pantau', run: () => stopWatchIface(i) };
-      }
-      items.push(x);
-    }
-    if (S.me.initial_password && admin) items.push({ lv: 2, tag: ['warn', 'PERIKSA'], t: 'Masih memakai sandi awal', d: 'Ganti sandi admin agar panel aman.', act: { label: 'Ganti sandi', run: () => { location.hash = '#/akun'; } } });
-    items.sort((a, b) => a.lv - b.lv);
-    S.chkItems = items;
-    const crit = items.filter(x => x.tag[0] === 'crit').length, warn = items.filter(x => x.tag[0] === 'warn').length;
-    $('#chkSum').textContent = crit + warn ? (crit ? crit + ' kritis · ' : '') + warn + ' perlu diperiksa' : 'tidak ada masalah mendesak';
-    const chev = '<svg class="noc-chk-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    $('#checks').innerHTML = items.length ? items.map((x, i) => '<div class="noc-chk' + (x.act ? ' is-link" role="button" tabindex="0" data-i="' + i + '"' : '"') + '><span class="tag ' + x.tag[0] + '">' + x.tag[1] + '</span><div class="noc-chk-b"><b>' + esc(x.t) + '</b>' +
-      (x.d ? '<div class="muted">' + esc(x.d) + '</div>' : '') + '</div>' + (x.act ? chev : '') + '</div>').join('')
-      : '<div class="noc-chk"><span class="tag ok">AMAN</span><div class="noc-chk-b"><b>Semua normal</b><div class="muted">Semua router online dan tidak ada alert aktif.</div></div></div>';
+    if (i.kind === 'iface_down' && i.rid && i.idx && admin) return {
+      hint: 'Bila interface ini memang sudah tidak dipakai (misalnya WAN pindah ke port lain), klik Berhenti pantau: tanda Kritis/WAN dilepas dan alert ini ditutup. Jangan lupa tandai interface penggantinya sebagai WAN di halaman router.',
+      act: { label: 'Berhenti pantau', run: () => stopWatchIface(i) },
+    };
+    if (i.rid && S.page !== 'rdetail') return { act: { label: 'Buka router', run: goR } };
+    return null;
   }
   async function stopWatchIface(i) {
     try {
       await api('/api/iface_meta', { rid: i.rid, idx: String(i.idx), critical: false, wan: false });
       await resultDlg('ok', 'Berhasil', 'Interface tidak dipantau lagi. Alert-nya tertutup pada polling berikutnya.');
-      kick('ovw'); setTimeout(() => kick('dinc'), 6000);
+      setTimeout(() => { kick('ovinc'); kick('inc'); }, 6000);
     } catch (e) {
       await resultDlg('err', 'Gagal', '<p>' + esc(e.message) + '</p><p class="muted">Tidak ada yang diubah.</p>');
     }
   }
-  async function openCheck(i) {
-    const x = (S.chkItems || [])[i]; if (!x || !x.act) return;
-    const msg = '<p><span class="tag ' + x.tag[0] + '">' + esc(x.tag[1]) + '</span></p>' + (x.d ? '<p>' + esc(x.d) + '</p>' : '') + (x.hint ? '<p class="muted">' + esc(x.hint) + '</p>' : '');
-    const c = await confirmDlg(x.t, msg, x.act.label, false, '', 'Tutup');
+  async function openInc(id) {
+    const i = S.incById[id]; if (!i) return;
+    const x = incAction(i); if (!x) return;
+    const sv = SEV[i.severity] || SEV.warning;
+    const msg = '<p><span class="tag ' + sv[0] + '">' + esc(sv[1]) + '</span></p>' +
+      '<p>' + esc([i.router, i.message, 'berlangsung ' + fmtDur(nowSec() - i.ts)].filter(Boolean).join(' · ')) + '</p>' +
+      (x.hint ? '<p class="muted">' + esc(x.hint) + '</p>' : '');
+    const c = await confirmDlg(i.title, msg, x.act.label, false, '', 'Tutup');
     if (c.ok) x.act.run();
   }
-  $('#checks').addEventListener('click', e => { const el = e.target.closest('[data-i]'); if (el) openCheck(+el.dataset.i); });
-  $('#checks').addEventListener('keydown', e => {
-    const el = e.target.closest('[data-i]');
-    if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openCheck(+el.dataset.i); }
+  document.addEventListener('click', e => { const el = e.target.closest('.inc[data-inc]'); if (el) openInc(el.dataset.inc); });
+  document.addEventListener('keydown', e => {
+    const el = e.target.closest && e.target.closest('.inc[data-inc]');
+    if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openInc(el.dataset.inc); }
   });
   function renderSummary() {
     const o = S.ovw; if (!o) return;

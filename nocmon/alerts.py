@@ -183,6 +183,13 @@ class AlertEngine:
             if not (fire or recover):
                 if not st["active"] and not bad and st["good"] > 50 and not st["flips"]:
                     self.states.pop(key, None)
+                # Router yang masih bermasalah: penyebabnya bisa berubah (mis. kini membalas ping tapi
+                # SNMP diam) → judul/jenis insiden terbuka diperbarui tanpa notifikasi baru.
+                if (st["active"] and bad and st.get("incident") and kind in ("router_down", "snmp_down")
+                        and st.get("title") != title_bad):
+                    st["title"] = title_bad
+                    self.db.exec("UPDATE incidents SET title=?, kind=?, severity=? WHERE id=? AND state='open'",
+                                 (title_bad, kind, severity, st["incident"]))
                 return
             # flapping: terlalu sering berganti status dalam jendela waktu
             st["flips"] = [t for t in st["flips"] if t > now - a["flap_window"]] + [now]
@@ -197,6 +204,7 @@ class AlertEngine:
                        VALUES(?,?,?,?,?,?,?,?, 'open')""",
                     (key, rid, kind, severity, subject, title_bad, detail, int(st["since"]))).lastrowid)
                 st["incident"] = iid
+                st["title"] = title_bad
                 ev = self._event("problem", rid, kind, severity, subject, title_bad, detail, st["since"], None)
             else:
                 dur = now - (st["since"] or now)
