@@ -1,4 +1,11 @@
 // Pilihan bahasa halaman login (English bawaan / Bahasa Indonesia); file terpisah karena CSP melarang skrip inline.
+// ikon mata di dalam kolom sandi: lihat / sembunyikan sandi
+document.addEventListener('click', function (e) {
+  var b = e.target.closest && e.target.closest('.pweye'); if (!b) return;
+  var i = document.getElementById(b.getAttribute('data-eye')); if (!i) return;
+  i.type = i.type === 'password' ? 'text' : 'password';
+  b.classList.toggle('on', i.type === 'text');
+});
 (function () {
   var lang = 'en';
   try { lang = localStorage.getItem('noc.lang') || 'en'; } catch (e) {}
@@ -9,12 +16,14 @@
   sel.onchange = function () { try { localStorage.setItem('noc.lang', sel.value); } catch (e) {} location.reload(); };
   if (lang === 'id') return;
   var D = {
-    'Monitoring jaringan MikroTik · masuk untuk melanjutkan': 'MikroTik network monitoring · sign in to continue',
+    'Monitoring jaringan MikroTik': 'MikroTik network monitoring',
     'Nama pengguna': 'Username', 'Sandi': 'Password', 'Masuk': 'Sign in',
     'Nama pengguna atau sandi salah.': 'Wrong username or password.',
     'Sesi formulir kedaluwarsa, silakan coba lagi.': 'The form session expired, please try again.'
   };
   document.title = 'Sign in — NOC Monitor';
+  var eye = document.querySelector('.pweye');
+  if (eye) { eye.title = 'Show password'; eye.setAttribute('aria-label', 'Show password'); }
   var els = document.querySelectorAll('[data-t], .err');
   for (var i = 0; i < els.length; i++) {
     var k = els[i].textContent.trim(), m;

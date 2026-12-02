@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.3.1 — 2026-12-03
+- Halaman masuk ditata sama dengan aplikasi lain: logo dan nama di dalam kartu, tanpa judul, kolom isian dan tombol lebih besar. Ikon mata untuk melihat sandi kini ada di dalam kolom Sandi
+
 ## 3.3.0 — 2026-12-03
 - Dasbor hanya ringkasan: "Perlu diperhatikan" dan tabel "Pemakaian data WAN" dihapus dari Dasbor (sudah diwakili KPI "Alert aktif", kartu ringkasan Event log, dan halaman Trafik). KPI "Alert aktif" bisa diklik → Event log
 - Event log: alert aktif bisa diklik → pop-up rincian dengan satu tombol tindakan (Uji SNMP, Berhenti pantau, Buka router)
