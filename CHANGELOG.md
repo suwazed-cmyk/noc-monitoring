@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.3.2 — 2026-12-03
+- gk-ui.css diperbarui (gaya menu samping aplikasi lain); tampilan NOC tidak berubah
+
 ## 3.3.1 — 2026-12-03
 - Halaman masuk ditata sama dengan aplikasi lain: logo dan nama di dalam kartu, tanpa judul, kolom isian dan tombol lebih besar. Ikon mata untuk melihat sandi kini ada di dalam kolom Sandi
 
