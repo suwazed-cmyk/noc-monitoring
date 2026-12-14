@@ -215,4 +215,9 @@ function attach(...emitters) {
   });
 }
 
-module.exports = { attach, publicConfig, update, test, format, EVENTS, _cfg: () => cfg };
+function setBaseUrl(url) {
+  cfg = { ...cfg, baseUrl: String(url).replace(/\/+$/, '') };
+  settings.setJson('notify', cfg);
+}
+
+module.exports = { setBaseUrl, attach, publicConfig, update, test, format, EVENTS, _cfg: () => cfg };

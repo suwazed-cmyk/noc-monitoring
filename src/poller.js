@@ -18,6 +18,23 @@ db.exec(`CREATE TABLE IF NOT EXISTS router_events (
 );
 CREATE INDEX IF NOT EXISTS idx_router_events ON router_events(router_id, ts);`);
 
+/**
+ * Tentukan cara ping tiap router.
+ * - ping_mode 'icmp' / 'snmp' / 'off': sesuai pilihan.
+ * - 'auto': bila ada alamat ping khusus -> ICMP ke alamat itu. Bila port SNMP bukan 161
+ *   (biasanya diteruskan/port-forward lewat server VPN/NAT) -> SNMP, karena ICMP ke alamat
+ *   itu hanya mengukur sampai server VPN, bukan sampai MikroTik. Selain itu ikut pengaturan umum.
+ */
+function pingPlan(r, global) {
+  const mode = r.ping_mode || 'auto';
+  const target = r.ping_host || r.host;
+  if (mode === 'off') return { method: 'off', target };
+  if (mode === 'icmp' || mode === 'snmp') return { method: mode, target };
+  if (r.ping_host) return { method: 'icmp', target };
+  if (Number(r.port) !== 161) return { method: 'snmp', target };
+  return { method: global, target };
+}
+
 const q = {
   routers: db.prepare('SELECT * FROM routers ORDER BY name COLLATE NOCASE'),
   router: db.prepare('SELECT * FROM routers WHERE id = ?'),
@@ -198,11 +215,13 @@ class Poller extends EventEmitter {
     this.pinging = true;
     try {
       const list = [...this.states.values()].filter((s) => s.router.enabled);
-      const method = Number(config.pingMethod) === 1 ? 'icmp' : 'snmp';
+      const global = Number(config.pingMethod) === 1 ? 'icmp' : 'snmp';
       await runLimited(list, 20, async (st) => {
+        const { method, target } = pingPlan(st.router, global);
+        if (method === 'off') { st.latest.ping = null; return; }
         let r;
         if (method === 'icmp') {
-          r = await ping(st.router.host, 3, 1000);
+          r = await ping(target, 3, 1000);
         } else {
           // sesi SNMP khusus ping: timeout 1 detik, tanpa percobaan ulang
           if (!st.pingClient || st.resetPingClient) {
@@ -213,7 +232,7 @@ class Poller extends EventEmitter {
           r = await snmpPing(st.pingClient, 3);
         }
         if (r.loss === null) return; // ping tidak tersedia di server
-        st.latest.ping = { ms: r.ms, loss: r.loss, at: Date.now(), method };
+        st.latest.ping = { ms: r.ms, loss: r.loss, at: Date.now(), method, target: method === 'icmp' ? target : null };
         addAvg(st.agg, 'pingMs', r.ms);
         addAvg(st.agg, 'pingLoss', r.loss);
       });

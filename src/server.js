@@ -91,6 +91,46 @@ app.post('/api/notify/test', auth.requireAuth, wrap(async (req, res) => {
   }
 }));
 
+/* ---------------- Domain & HTTPS (dipasang oleh deploy/domain-helper.sh sebagai root) ---------------- */
+const DATA_DIR = path.join(__dirname, '..', 'data');
+const DOMAIN_REQ = path.join(DATA_DIR, 'domain-request.json');
+const DOMAIN_STATUS = path.join(DATA_DIR, 'domain-status.json');
+const HELPER_UNIT = '/etc/systemd/system/noc-monitoring-domain.path';
+const DOMAIN_RE = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
+
+function domainStatus() {
+  let st = null;
+  try { st = JSON.parse(fs.readFileSync(DOMAIN_STATUS, 'utf8')); } catch (_) {}
+  return {
+    helper: fs.existsSync(HELPER_UNIT),
+    pending: fs.existsSync(DOMAIN_REQ),
+    behindProxy: !!config.trustProxy,
+    host: config.host,
+    status: st,
+  };
+}
+app.get('/api/domain', auth.requireAuth, (req, res) => {
+  const d = domainStatus();
+  // domain sudah aktif: isi otomatis alamat dashboard untuk tautan Telegram bila masih kosong
+  if (d.status?.state === 'ok' && d.status.url && !notify.publicConfig().baseUrl) notify.setBaseUrl(d.status.url);
+  res.json(d);
+});
+app.post('/api/domain', auth.requireAuth, (req, res) => {
+  const domain = String(req.body?.domain || '').trim().toLowerCase();
+  const email = String(req.body?.email || '').trim();
+  const cfToken = String(req.body?.cfToken || '').trim();
+  if (!DOMAIN_RE.test(domain)) return res.status(400).json({ error: 'Nama domain tidak valid. Contoh: noc.domainanda.com' });
+  if (email && !/^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$/.test(email)) return res.status(400).json({ error: 'Alamat email tidak valid' });
+  if (cfToken && !/^[A-Za-z0-9_-]{20,}$/.test(cfToken)) return res.status(400).json({ error: 'Format token API Cloudflare tidak valid' });
+  const d = domainStatus();
+  if (!d.helper) return res.status(409).json({ error: 'Pembantu domain belum terpasang di server. Jalankan ulang: sudo bash install.sh' });
+  if (d.pending || d.status?.state === 'running') return res.status(409).json({ error: 'Pemasangan domain sedang berjalan' });
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(DOMAIN_REQ, JSON.stringify({ domain, email, cfToken }), { mode: 0o600 });
+  fs.writeFileSync(DOMAIN_STATUS, JSON.stringify({ state: 'queued', message: 'Menunggu pembantu domain…', domain, at: Math.floor(Date.now() / 1000), log: '' }));
+  res.json(domainStatus());
+});
+
 /* ---------------- Backup database ---------------- */
 app.get('/api/backup', auth.requireAuth, wrap(async (req, res) => {
   const d = new Date();
@@ -138,6 +178,8 @@ function routerConfig(row) {
     v3_auth_proto: row.v3_auth_proto,
     v3_priv_proto: row.v3_priv_proto,
     enabled: !!row.enabled,
+    ping_mode: row.ping_mode || 'auto',
+    ping_host: row.ping_host || '',
     has_community: !!row.community,
     has_auth_key: !!row.v3_auth_key,
     has_priv_key: !!row.v3_priv_key,
@@ -169,6 +211,8 @@ function parseRouterBody(b, existing) {
     v3_priv_key: s(b.v3_priv_key),
     enabled: b.enabled === false || b.enabled === 0 || b.enabled === '0' ? 0 : 1,
     auto_name: 0,
+    ping_mode: ['auto', 'icmp', 'snmp', 'off'].includes(b.ping_mode) ? b.ping_mode : 'auto',
+    ping_host: s(b.ping_host) || null,
   };
   // Nama boleh kosong: diisi otomatis dari identity router (/system identity)
   if (!out.name) {
@@ -180,6 +224,7 @@ function parseRouterBody(b, existing) {
   if (out.snmp_version === '2c' && !out.community) out.community = 'public';
   if (!validHost(out.host)) return { error: `Alamat "${out.host}" tidak valid. Contoh: 10.10.100.10 atau vpn.domain.com` };
   if (out.port < 1 || out.port > 65535) return { error: 'Port tidak valid' };
+  if (out.ping_host && !validHost(out.ping_host)) return { error: `Alamat ping "${out.ping_host}" tidak valid` };
   if (out.snmp_version === '3') {
     if (!out.v3_user) return { error: 'Username SNMPv3 wajib diisi' };
     if (out.v3_level !== 'noAuthNoPriv' && out.v3_auth_key.length < 8) return { error: 'Auth password minimal 8 karakter' };
@@ -205,8 +250,8 @@ app.post('/api/routers', auth.requireAuth, (req, res) => {
   const info = db
     .prepare(
       `INSERT INTO routers (name, host, port, snmp_version, community, v3_user, v3_level, v3_auth_proto, v3_auth_key,
-       v3_priv_proto, v3_priv_key, enabled, auto_name) VALUES (@name, @host, @port, @snmp_version, @community, @v3_user, @v3_level,
-       @v3_auth_proto, @v3_auth_key, @v3_priv_proto, @v3_priv_key, @enabled, @auto_name)`
+       v3_priv_proto, v3_priv_key, enabled, auto_name, ping_mode, ping_host) VALUES (@name, @host, @port, @snmp_version, @community, @v3_user, @v3_level,
+       @v3_auth_proto, @v3_auth_key, @v3_priv_proto, @v3_priv_key, @enabled, @auto_name, @ping_mode, @ping_host)`
     )
     .run(p.data);
   const id = Number(info.lastInsertRowid);
@@ -224,6 +269,7 @@ app.put('/api/routers/:id', auth.requireAuth, (req, res) => {
     `UPDATE routers SET name=@name, host=@host, port=@port, snmp_version=@snmp_version, community=@community,
      v3_user=@v3_user, v3_level=@v3_level, v3_auth_proto=@v3_auth_proto, v3_auth_key=@v3_auth_key,
      v3_priv_proto=@v3_priv_proto, v3_priv_key=@v3_priv_key, enabled=@enabled, auto_name=@auto_name,
+     ping_mode=@ping_mode, ping_host=@ping_host,
      status = CASE WHEN @enabled = 1 THEN 'unknown' ELSE 'disabled' END WHERE id=@id`
   ).run({ ...p.data, id });
   poller.reload(id);

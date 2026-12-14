@@ -30,7 +30,7 @@ const FIELDS = {
   pingWarn: { min: 5, max: 2000, label: 'Ping kuning mulai', unit: 'ms' },
   pingBad: { min: 10, max: 5000, label: 'Ping merah mulai', unit: 'ms' },
 };
-if (config.pingMethod === undefined) config.pingMethod = 0;
+if (config.pingMethod === undefined) config.pingMethod = 1; // bawaan: ICMP (ping biasa)
 for (const [k, v] of Object.entries({ oltPollInterval: 20, oltStatusInterval: 30, onuRxWarn: -25, onuRxBad: -27, oltRxBad: -30, onuTempHot: 70, pingWarn: 60, pingBad: 150 })) if (config[k] === undefined) config[k] = v;
 
 // nilai dari .env dibatasi ke rentang yang sah (mis. POLL_INTERVAL=3 -> 5)

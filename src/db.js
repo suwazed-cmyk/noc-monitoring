@@ -84,6 +84,9 @@ CREATE INDEX IF NOT EXISTS idx_resource_ts ON resource_samples(ts);
 const cols = db.prepare('PRAGMA table_info(routers)').all().map((c) => c.name);
 if (!cols.includes('wan_mode')) db.exec("ALTER TABLE routers ADD COLUMN wan_mode TEXT NOT NULL DEFAULT 'auto'");
 if (!cols.includes('auto_name')) db.exec('ALTER TABLE routers ADD COLUMN auto_name INTEGER NOT NULL DEFAULT 0');
+// ping per router: 'auto' | 'icmp' | 'snmp' | 'off', dan alamat ping khusus (opsional)
+if (!cols.includes('ping_mode')) db.exec("ALTER TABLE routers ADD COLUMN ping_mode TEXT NOT NULL DEFAULT 'auto'");
+if (!cols.includes('ping_host')) db.exec('ALTER TABLE routers ADD COLUMN ping_host TEXT');
 
 // migrasi: interface dipantau hanya yang dipilih (bawaan kosong) + WAN otomatis
 const ifCols = db.prepare('PRAGMA table_info(interfaces)').all().map((c) => c.name);

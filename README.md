@@ -81,11 +81,22 @@ sudo bash install.sh
 
 # B. langsung dengan domain + HTTPS (Let's Encrypt)
 sudo bash install.sh --domain noc.domainanda.com --email anda@email.com
+
+# tambahkan --auto-update agar otomatis mengambil versi terbaru dari GitHub tiap malam
+sudo bash install.sh --auto-update
 ```
+
+- Bila server paket Ubuntu bawaan VPS tidak bisa dijangkau (timeout / 403 karena HTTP diblokir), skrip otomatis beralih ke mirror HTTPS `mirrors.edge.kernel.org` (file lama disimpan sebagai `*.sebelum-noc`).
+- Aplikasi berjalan sebagai layanan systemd: otomatis menyala saat VPS restart dan dinyalakan ulang bila crash.
+- `--auto-update`: setiap malam (±03:30) mengecek GitHub; bila ada versi baru, database dibackup, aplikasi diperbarui dan di-restart. Bila versi baru gagal berjalan, otomatis kembali ke versi sebelumnya.
 
 Setelah selesai, **segera buka alamatnya dan buat password** di halaman *Setup awal* (lihat bagian 3).
 
-### Pasang domain belakangan
+### Pasang domain dari web (otomatis)
+
+Setelah `install.sh`, domain bisa dipasang langsung dari dashboard: **Pengaturan → Panel → Domain** → isi nama domain → **Simpan**. Server (lewat layanan pembantu `noc-monitoring-domain`) memasang nginx dan sertifikat Let's Encrypt, lalu dashboard pindah ke `https://domain`. Bila port 80 diblokir penyedia VPS atau ingin memakai proxy Cloudflare (awan oranye), isi juga **Token API Cloudflare** (template *Edit zone DNS*); sertifikat lalu dibuat lewat DNS.
+
+### Pasang domain lewat terminal
 
 Agar dashboard dibuka lewat domain (bukan IP):
 
@@ -154,6 +165,8 @@ Nilai awal dari `.env`:
 | `POLL_CONCURRENCY` | 10 | router yang dipolling bersamaan |
 
 Router dianggap **Offline** setelah 2 kali polling gagal berturut-turut.
+
+**Ping** bawaan memakai ICMP. Per router bisa diatur di *Edit router → Pengaturan lanjutan*: Otomatis / ICMP / SNMP / Nonaktif, plus *Alamat ping* khusus. Pada mode Otomatis, router yang dipantau lewat port-forward (port SNMP selain 161, mis. lewat server VPN) di-ping lewat SNMP, karena ICMP ke alamat itu hanya mengukur sampai server VPN, bukan sampai MikroTik.
 
 ### Notifikasi Telegram
 

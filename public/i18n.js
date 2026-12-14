@@ -135,8 +135,8 @@
     'Latensi mulai nilai ini ditandai kuning (lambat).': 'Latency from this value is shown yellow (slow).',
     'Latensi mulai nilai ini ditandai merah. Packet loss atau timeout selalu merah.': 'Latency from this value is shown red. Packet loss or timeout is always red.',
     'Metode ping': 'Ping method', 'SNMP (tanpa ICMP)': 'SNMP (no ICMP)', 'ICMP (ping biasa)': 'ICMP (regular ping)',
-    'SNMP: mengukur waktu balasan SNMP (UDP 161), tidak perlu membuka ICMP di firewall router; angkanya sedikit lebih tinggi (+1–2 ms) karena termasuk waktu proses SNMP. ICMP: ping biasa, perlu ICMP diizinkan dari IP server.':
-      'SNMP: measures the SNMP reply time (UDP 161), no need to allow ICMP on the router firewall; slightly higher (+1–2 ms) because it includes SNMP processing. ICMP: regular ping, requires ICMP to be allowed from the server IP.',
+    'SNMP: mengukur waktu balasan SNMP (UDP 161), tidak perlu membuka ICMP di firewall router; angkanya sedikit lebih tinggi (+1–2 ms) karena termasuk waktu proses SNMP. ICMP: ping biasa, perlu ICMP diizinkan dari IP server. Berlaku untuk router dengan "Cara ping: Otomatis"; router lewat port-forward (port SNMP selain 161) tetap memakai SNMP.':
+      'SNMP: measures the SNMP reply time (UDP 161), no need to allow ICMP on the router firewall; slightly higher (+1–2 ms) because it includes SNMP processing. ICMP: regular ping, requires ICMP to be allowed from the server IP. Applies to routers with "Ping method: Automatic"; routers behind port forwarding (SNMP port other than 161) keep using SNMP.',
     'Polling OLT terpisah dari router. Batas warna redaman & suhu ONU di halaman OLT.': 'OLT polling is separate from routers. Color limits for ONU signal & temperature on the OLT page.',
     'Interval polling trafik OLT': 'OLT traffic polling interval',
     'Trafik port & trafik per ONU. Tidak perlu lebih cepat dari OLT memperbarui counternya (lihat keterangan di grafik Trafik Uplink).': 'Port traffic & per-ONU traffic. No need to be faster than the OLT refreshes its counters (see the note on the Uplink Traffic chart).',
@@ -213,6 +213,46 @@
     'Alamat tidak bisa dijangkau dari server (cek VPN/routing).': 'Address not reachable from the server (check VPN/routing).',
     'OLT merespon, tetapi data sistem kosong': 'OLT responded, but system data is empty', 'Router merespon, tetapi data sistem kosong': 'Router responded, but system data is empty',
     'Perangkat merespon, tetapi data sistem kosong': 'Device responded, but system data is empty',
+
+    // domain & HTTPS
+    'Domain & HTTPS': 'Domain & HTTPS', 'Buka dashboard lewat domain sendiri dengan HTTPS': 'Open the dashboard on your own domain with HTTPS',
+    'Buka dashboard lewat domain sendiri, bukan IP.': 'Open the dashboard on your own domain instead of an IP.',
+    'Sebelum memasang': 'Before you start', 'Pemasangan berjalan otomatis di server, ±1–3 menit.': 'Setup runs automatically on the server, ±1–3 minutes.',
+    'Status': 'Status', 'Belum dipasang': 'Not set up', 'Menunggu': 'Queued', 'Sedang memasang…': 'Setting up…', 'Aktif': 'Active', 'Sebagian': 'Partial', 'Gagal': 'Failed',
+    'Nama domain': 'Domain name', "Email (untuk Let's Encrypt)": "Email (for Let's Encrypt)", 'Token API Cloudflare (opsional)': 'Cloudflare API token (optional)',
+    'kosongkan bila port 80 terbuka': 'leave empty if port 80 is open', 'Log pemasangan': 'Setup log',
+    'Pasang domain': 'Set up domain', 'Pasang ulang / ganti domain': 'Set up again / change domain', 'Pemasangan domain dimulai': 'Domain setup started',
+    'Setelah berhasil, dashboard hanya bisa dibuka lewat': 'After it succeeds, the dashboard can only be opened at',
+    '. Akses lewat IP:3000 ditutup demi keamanan.': '. Access via IP:3000 is closed for security.',
+    'Menunggu pembantu domain…': 'Waiting for the domain helper…', 'Domain terpasang dengan HTTPS': 'Domain set up with HTTPS',
+    'Domain terpasang, tetapi sertifikat HTTPS gagal dibuat': 'Domain set up, but the HTTPS certificate could not be created',
+    'Pemasangan domain gagal (lihat log)': 'Domain setup failed (see log)', 'Server dimulai ulang…': 'Server restarting…',
+    'Pembantu domain belum terpasang di server ini. Jalankan sekali di VPS:': 'The domain helper is not installed on this server yet. Run once on the VPS:',
+    ', lalu muat ulang halaman ini.': ', then reload this page.', 'Nama domain tidak valid': 'Invalid domain name', 'Alamat email tidak valid': 'Invalid email address',
+    'Format token API Cloudflare tidak valid': 'Invalid Cloudflare API token format', 'Pemasangan domain sedang berjalan': 'Domain setup is already running',
+    'Nama domain tidak valid. Contoh: noc.domainanda.com': 'Invalid domain name. Example: noc.yourdomain.com',
+    'Pembantu domain belum terpasang di server. Jalankan ulang: sudo bash install.sh': 'The domain helper is not installed on the server. Run again: sudo bash install.sh',
+    'Alamat dashboard untuk tautan di pesan (opsional)': 'Dashboard URL for message links (optional)',
+    'Di pengelola DNS domain (mis. Cloudflare), buat': 'In your domain DNS manager (e.g. Cloudflare), create an', 'record A': 'A record',
+    ': nama mis.': ': name e.g.', 'IP VPS ini': 'this VPS IP', '. Di Cloudflare pilih': '. In Cloudflare choose', 'DNS only': 'DNS only', '(awan abu-abu).': '(grey cloud).',
+    'Pastikan': 'Make sure', 'port 80 dan 443': 'ports 80 and 443', 'masuk ke VPS terbuka (firewall VPS & panel penyedia).': 'are open inbound on the VPS (VPS firewall & provider panel).',
+    'Isi domain & email, klik': 'Fill in the domain & email, click', '. Server memasang nginx dan sertifikat HTTPS gratis Let\'s Encrypt (diperpanjang otomatis).': ". The server installs nginx and a free Let's Encrypt HTTPS certificate (renewed automatically).",
+    'Setelah berhasil, dashboard dibuka lewat': 'After it succeeds, the dashboard is opened at', '. Akses lewat': '. Access via', 'ditutup.': 'is closed.',
+    'Dipakai bila port 80 diblokir penyedia VPS, atau bila ingin memakai proxy Cloudflare (awan oranye). Sertifikat dibuat lewat DNS.': 'Used when the VPS provider blocks port 80, or to use the Cloudflare proxy (orange cloud). The certificate is issued via DNS.',
+    'pilih zona domain Anda → buat, lalu salin tokennya.': 'choose your domain zone → create, then copy the token.',
+    '→ pilih zona domain Anda → buat, lalu salin tokennya.': '→ choose your domain zone → create, then copy the token.', 'template': 'template',
+
+    // ping per router
+    'Pengaturan lanjutan (community / SNMP v3 / ping)': 'Advanced settings (community / SNMP v3 / ping)', 'Cara ping': 'Ping method',
+    'Otomatis': 'Automatic', 'SNMP (lewat port SNMP)': 'SNMP (via the SNMP port)', 'Nonaktif': 'Off', 'Alamat ping (opsional)': 'Ping address (optional)',
+    'kosongkan = alamat router': 'empty = router address',
+    'Otomatis: router dengan port SNMP selain 161 (diteruskan lewat server VPN/NAT) di-ping lewat SNMP, karena ICMP ke alamat itu hanya sampai server VPN, bukan ke MikroTik. Isi': 'Automatic: routers with an SNMP port other than 161 (forwarded through a VPN/NAT server) are pinged via SNMP, because ICMP to that address only reaches the VPN server, not the MikroTik. Fill in',
+    'Alamat ping': 'Ping address', 'bila MikroTik bisa di-ping langsung dari server di alamat lain (mis. IP VPN-nya).': 'if the MikroTik can be pinged directly from the server at another address (e.g. its VPN IP).',
+
+    'Domain': 'Domain', 'Panel': 'Panel', 'Domain, sesi login & password dashboard': 'Domain, login session & dashboard password', 'Arahkan record A domain ke': 'Point the domain A record to', ', lalu isi di bawah. HTTPS dipasang otomatis.': ', then enter it below. HTTPS is set up automatically.',
+    'IP VPS ini': 'this VPS IP', 'Memasang…': 'Setting up…', 'Opsi lanjutan': 'Advanced options', 'Email (opsional)': 'Email (optional)',
+    'untuk pemberitahuan sertifikat': 'for certificate notices', 'hanya bila port 80 diblokir': 'only if port 80 is blocked',
+    'Fitur ini butuh pemasang terbaru di server. Jalankan sekali di VPS:': 'This feature needs the latest installer on the server. Run once on the VPS:',
   };
 
   const MON_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -264,6 +304,9 @@
     [/^(.+) harus angka bulat (.+)$/, (m, a, b) => `${T(a)} must be a whole number ${b}`],
     [/^Alamat "(.+)" tidak valid\. Contoh: (.+)$/, (m, a, b) => `Address "${a}" is invalid. Example: ${b}`],
     [/^Gagal mengirim: (.+)$/, (m, r) => `Failed to send: ${T(r)}`],
+    [/^Alamat ping "(.+)" tidak valid$/, (m, r) => `Ping address "${r}" is invalid`],
+    [/^Memasang domain (.+)…$/, (m, r) => `Setting up domain ${r}…`],
+    [/^Domain aktif\. Membuka (.+)…$/, (m, r) => `Domain active. Opening ${r}…`],
   ];
 
   const cache = new Map();

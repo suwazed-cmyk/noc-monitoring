@@ -1067,7 +1067,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       m('', ICON.swap, 'Pemakaian hari ini', duo(r.today?.rx, r.today?.tx, fmtBytes), isNum(todayB) ? `total ${fmtBytes(todayB)}` : 'sejak 00:00'),
       m('', ICON.users, 'User PPPoE', fmtNum(r.counts?.pppoe), 'sesi aktif'),
       m('', ICON.wifi, 'User Hotspot', fmtNum(r.counts?.hotspot), r.counts?.hotspotSource === 'queue' ? 'perkiraan via queue' : 'sesi aktif'),
-      m(pingCls, ICON.pulse, 'Ping', p ? fmtPing(p, false) : '–', p ? `${lossTxt}${lossTxt ? ' · ' : ''}${p.method === 'icmp' ? 'ICMP' : 'SNMP'}` : 'server → router'),
+      m(pingCls, ICON.pulse, 'Ping', p ? fmtPing(p, false) : '–', p ? `${lossTxt}${lossTxt ? ' · ' : ''}${p.method === 'icmp' ? `ICMP${p.target && p.target !== r.host ? ` ${esc(p.target)}` : ''}` : 'SNMP'}` : 'server → router'),
       m(slaCls, ICON.clock, 'Uptime SLA', fmtSla(sla), r.sla ? `30 hari · 24 jam ${fmtSla(r.sla.d1)}` : 'menghitung…'),
     ].join('');
   }
@@ -1464,7 +1464,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       fields: [
         ['pingWarn', 'Latensi mulai nilai ini ditandai kuning (lambat).'],
         ['pingBad', 'Latensi mulai nilai ini ditandai merah. Packet loss atau timeout selalu merah.'],
-        ['pingMethod', 'SNMP: mengukur waktu balasan SNMP (UDP 161), tidak perlu membuka ICMP di firewall router; angkanya sedikit lebih tinggi (+1–2 ms) karena termasuk waktu proses SNMP. ICMP: ping biasa, perlu ICMP diizinkan dari IP server.'],
+        ['pingMethod', 'SNMP: mengukur waktu balasan SNMP (UDP 161), tidak perlu membuka ICMP di firewall router; angkanya sedikit lebih tinggi (+1–2 ms) karena termasuk waktu proses SNMP. ICMP: ping biasa, perlu ICMP diizinkan dari IP server. Berlaku untuk router dengan "Cara ping: Otomatis"; router lewat port-forward (port SNMP selain 161) tetap memakai SNMP.'],
       ],
     },
     {
@@ -1489,7 +1489,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     },
     {
       title: 'Login',
-      tab: 'akun',
+      tab: 'panel',
       desc: '',
       fields: [['sessionHours', 'Setelah waktu ini Anda perlu login ulang.']],
       password: true,
@@ -1501,7 +1501,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     ['olt', 'OLT & ONU', 'olt', 'Interval polling OLT & batas warna redaman / suhu ONU'],
     ['data', 'Penyimpanan', 'disk', 'Lama riwayat disimpan & isi database'],
     ['notif', 'Notifikasi', 'bell', 'Kirim pemberitahuan ke Telegram (chat, grup, atau topik grup)'],
-    ['akun', 'Login & Keamanan', 'tag', 'Lama sesi login & password dashboard'],
+    ['panel', 'Panel', 'globe', 'Domain, sesi login & password dashboard'],
   ];
   function setSetTab(t, first) {
     S.setTab = t;
@@ -1583,14 +1583,17 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         </section>`
       ).join('')}
     </form>
-    <section class="card set-card" data-tab="akun">${pwHtml}</section>
+    <section class="card set-card" data-tab="panel">${pwHtml}</section>
     <section class="card set-card" data-tab="notif" id="notif-card"><div class="muted">Memuat…</div></section>
-    <section class="card set-card" data-tab="notif">${NOTIF_HELP}</section>`;
+    <section class="card set-card" data-tab="notif">${NOTIF_HELP}</section>
+    <section class="card set-card" data-tab="panel" id="dom-card"><div class="muted">Memuat…</div></section>`;
     $('#set-body').className = 'set-grid';
     $('#set-act').hidden = false;
     loadNotify();
+    loadDomain();
     $$('#set-tabs button').forEach((b) => (b.onclick = () => setSetTab(b.dataset.t)));
-    const ht = location.hash.split('/')[2];
+    let ht = location.hash.split('/')[2];
+    if (ht === 'akun' || ht === 'domain') ht = 'panel';
     setSetTab(SET_TABS.some((t) => t[0] === ht) ? ht : S.setTab || 'poll', true);
 
     $('#set-form').onsubmit = async (e) => {
@@ -1633,6 +1636,78 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     </ol>
     <div class="hint">Notifikasi dikirim dari server ini, jadi server perlu bisa mengakses <span class="mono">api.telegram.org</span>.</div>`;
 
+  /* ---------- Pengaturan: domain & HTTPS ---------- */
+  const DOM_STATE = { queued: ['Menunggu', 'warn'], running: ['Sedang memasang…', 'warn'], ok: ['Aktif', 'ok'], partial: ['Sebagian', 'warn'], error: ['Gagal', 'bad'] };
+  let domTimer = null;
+
+  async function loadDomain(poll) {
+    const box = $('#dom-card');
+    if (!box) return clearTimeout(domTimer);
+    let d;
+    try { d = await api('GET', '/api/domain'); S.domFail = 0; } catch (e) {
+      // server sedang restart (pindah ke domain) -> coba lagi
+      if (poll && S.domTarget) {
+        S.domFail = (S.domFail || 0) + 1;
+        const m = $('#dom-st-msg');
+        if (S.domFail >= 6) {
+          // alamat IP:3000 sudah ditutup -> lanjutkan di domain baru
+          const url = `https://${S.domTarget}/#/settings/panel`;
+          if (m) m.innerHTML = `Alamat ini sudah ditutup. Melanjutkan di <a href="${esc(url)}">${esc(url)}</a> (atau <a href="http://${esc(S.domTarget)}/#/settings/panel">http://${esc(S.domTarget)}</a> bila HTTPS gagal).`;
+          setTimeout(() => (location.href = url), 4000);
+          return;
+        }
+        if (m) m.textContent = 'Server dimulai ulang…';
+        domTimer = setTimeout(() => loadDomain(true), 3000);
+      }
+      return;
+    }
+    const st = d.status;
+    const busy = d.pending || st?.state === 'queued' || st?.state === 'running';
+    const active = st?.state === 'ok' && st.url;
+    const [stTxt, stCls] = DOM_STATE[st?.state] || ['Belum dipasang', ''];
+    const onDomain = active && location.hostname === st.domain;
+    const form = $('#dom-form');
+    const keep = form ? { domain: form.domain.value, email: form.email.value, cfToken: form.cfToken.value } : null;
+    const showLog = st?.log && (busy || st.state === 'error' || st.state === 'partial');
+    box.innerHTML = `<form id="dom-form" autocomplete="off">
+      <div class="set-head"><h3>Domain</h3><div class="muted small">Arahkan record A domain ke <b data-notr>${/^[\d.]+$/.test(location.hostname) ? location.hostname : 'IP VPS ini'}</b>, lalu isi di bawah. HTTPS dipasang otomatis.</div></div>
+      ${!d.helper ? `<div class="dom-warn">Fitur ini butuh pemasang terbaru di server. Jalankan sekali di VPS: <span class="mono">cd /opt/noc-monitoring && sudo git pull && sudo bash install.sh</span></div>` : ''}
+      <div class="dom-row">
+        <input name="domain" placeholder="noc.domainanda.com" value="${esc(keep?.domain ?? st?.domain ?? '')}" ${busy ? 'disabled' : ''}>
+        <button type="submit" class="btn primary" ${busy || !d.helper ? 'disabled' : ''}>${busy ? 'Memasang…' : 'Simpan'}</button>
+      </div>
+      ${st && st.state !== 'queued' || busy ? `<div class="dom-status ${stCls}"><div><b>${stTxt}</b>${st?.message ? `<span class="muted small" id="dom-st-msg">${esc(T(st.message))}</span>` : ''}</div>
+        ${active ? `<a class="btn ${onDomain ? '' : 'primary'}" href="${esc(st.url)}" data-notr>${ICON.globe}<span>${esc(st.url)}</span></a>` : ''}</div>` : ''}
+      ${showLog ? `<pre class="dom-pre" data-notr>${esc(st.log)}</pre>` : ''}
+      <details class="dom-adv" ${keep?.email || keep?.cfToken ? 'open' : ''}><summary>Opsi lanjutan</summary>
+        <div class="form-grid">
+          <label class="field">Email (opsional)<input name="email" type="email" placeholder="untuk pemberitahuan sertifikat" value="${esc(keep?.email ?? '')}" ${busy ? 'disabled' : ''}></label>
+          <label class="field">Token API Cloudflare (opsional)<input name="cfToken" type="password" placeholder="hanya bila port 80 diblokir" value="${esc(keep?.cfToken ?? '')}" ${busy ? 'disabled' : ''}></label>
+        </div>
+      </details>
+    </form>`;
+    const pre = $('.dom-pre');
+    if (pre) pre.scrollTop = pre.scrollHeight;
+    $('#dom-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        await api('POST', '/api/domain', { domain: f.domain.value, email: f.email.value, cfToken: f.cfToken.value });
+        S.domTarget = f.domain.value.trim().toLowerCase();
+        toast('Pemasangan domain dimulai');
+        loadDomain(true);
+      } catch (err) { toast(err.message, true); }
+    };
+    clearTimeout(domTimer);
+    if (busy) domTimer = setTimeout(() => loadDomain(true), 3000);
+    else if (active && S.domTarget === st.domain && !onDomain) {
+      // baru selesai: pindah ke domain
+      S.domTarget = null;
+      toast(`Domain aktif. Membuka ${st.url}…`);
+      setTimeout(() => (location.href = `${st.url}/#/settings/panel`), 2500);
+    }
+  }
+
   async function loadNotify() {
     const box = $('#notif-card');
     if (!box) return;
@@ -1651,7 +1726,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         <label class="field">Token bot<input name="token" type="password" placeholder="${c.tokenSet ? `tersimpan (${esc(c.tokenHint)}) · kosongkan = tetap` : '123456789:AAE…'}" autocomplete="off"></label>
         <label class="field">Chat ID (grup / pribadi)<input name="chatId" value="${esc(c.chatId)}" placeholder="-1001234567890"></label>
         <label class="field">ID topik (opsional)<input name="threadId" value="${esc(c.threadId)}" placeholder="kosongkan bila tanpa topik" inputmode="numeric"></label>
-        <label class="field">Alamat dashboard (opsional)<input name="baseUrl" value="${esc(c.baseUrl)}" placeholder="https://noc.domainanda.com"></label>
+        <label class="field">Alamat dashboard untuk tautan di pesan (opsional)<input name="baseUrl" value="${esc(c.baseUrl)}" placeholder="https://noc.domainanda.com"></label>
         <label class="field">Bahasa pesan<select name="lang" data-notr><option value="id" ${c.lang !== 'en' ? 'selected' : ''}>Bahasa Indonesia</option><option value="en" ${c.lang === 'en' ? 'selected' : ''}>English</option></select></label>
       </div>
       <div class="hint">Alamat dashboard dipakai untuk tautan "Buka di dashboard" di setiap pesan.</div>
@@ -2364,8 +2439,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
           <label class="field full">Nama (opsional)<input name="name" value="${esc(cfg.name || '')}" placeholder="${K.namePh}"></label>
           <label class="check full"><input type="checkbox" name="enabled" ${cfg.enabled ? 'checked' : ''}> Aktifkan polling</label>
         </div>
-        <details ${cfg.snmp_version === '3' ? 'open' : ''}>
-          <summary class="muted" style="cursor:pointer;font-size:12.5px">Pengaturan lanjutan (community / SNMP v3)</summary>
+        <details ${cfg.snmp_version === '3' || (kind !== 'olt' && ((cfg.ping_mode && cfg.ping_mode !== 'auto') || cfg.ping_host)) ? 'open' : ''}>
+          <summary class="muted" style="cursor:pointer;font-size:12.5px">${kind === 'olt' ? 'Pengaturan lanjutan (community / SNMP v3)' : 'Pengaturan lanjutan (community / SNMP v3 / ping)'}</summary>
           <div class="form-grid" style="margin-top:12px">
             <label class="field full">Versi SNMP<select name="snmp_version">${opt('2c', cfg.snmp_version, 'v2c (community)')}${opt('3', cfg.snmp_version, 'v3 (user + password)')}</select></label>
             <label class="field full v2">Community<input name="community" ${edit && cfg.has_community ? 'placeholder="(tidak diubah)"' : `placeholder="${K.comm}"`}></label>
@@ -2376,6 +2451,9 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
             <label class="field v3 auth">Auth password<input name="v3_auth_key" type="password" ${ph(cfg.has_auth_key)}></label>
             <label class="field v3 priv">Privacy protocol<select name="v3_priv_proto">${opt('aes', cfg.v3_priv_proto, 'AES')}${opt('des', cfg.v3_priv_proto, 'DES')}</select></label>
             <label class="field v3 priv">Privacy password<input name="v3_priv_key" type="password" ${ph(cfg.has_priv_key)}></label>
+            ${kind === 'olt' ? '' : `<label class="field">Cara ping<select name="ping_mode">${opt('auto', cfg.ping_mode || 'auto', 'Otomatis')}${opt('icmp', cfg.ping_mode, 'ICMP (ping biasa)')}${opt('snmp', cfg.ping_mode, 'SNMP (lewat port SNMP)')}${opt('off', cfg.ping_mode, 'Nonaktif')}</select></label>
+            <label class="field">Alamat ping (opsional)<input name="ping_host" value="${esc(cfg.ping_host || '')}" placeholder="kosongkan = alamat router"></label>
+            <div class="hint full">Otomatis: router dengan port SNMP selain 161 (diteruskan lewat server VPN/NAT) di-ping lewat SNMP, karena ICMP ke alamat itu hanya sampai server VPN, bukan ke MikroTik. Isi <b>Alamat ping</b> bila MikroTik bisa di-ping langsung dari server di alamat lain (mis. IP VPN-nya).</div>`}
           </div>
         </details>
         <div id="rf-test"></div>

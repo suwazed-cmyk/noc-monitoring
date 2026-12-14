@@ -2,9 +2,13 @@
 # Pasang domain + HTTPS (Let's Encrypt) di depan NOC Monitoring lewat nginx.
 #
 #   sudo bash deploy/add-domain.sh noc.domainanda.com anda@email.com
+#   sudo bash deploy/add-domain.sh noc.domainanda.com anda@email.com --cf-credentials /etc/letsencrypt/cloudflare-noc.ini
 #
-# Syarat: record DNS A domain tersebut sudah mengarah ke IP VPS ini,
-# dan port 80 & 443 terbuka.
+# Bisa juga dari web: Pengaturan > Domain & HTTPS (lewat deploy/domain-helper.sh).
+#
+# Syarat: record DNS A domain tersebut mengarah ke IP VPS ini dan port 80 & 443 terbuka.
+# Dengan --cf-credentials (token API Cloudflare), sertifikat dibuat lewat DNS sehingga
+# tidak butuh port 80 dan tetap jalan walau proxy Cloudflare (awan oranye) aktif.
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -13,11 +17,13 @@ DOMAIN="${1:-}"
 EMAIL="${2:-}"
 PORT=""
 BANNER=1
+CF_CRED=
 shift $(( $# >= 2 ? 2 : $# )) || true
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) PORT="${2:-}"; shift 2 ;;
     --no-banner) BANNER=0; shift ;;
+    --cf-credentials) CF_CRED="${2:-}"; shift 2 ;;
     *) shift ;;
   esac
 done
@@ -35,15 +41,18 @@ MYIP="$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || true)"
 DNSIP="$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR==1{print $1}')"
 if [ -z "$DNSIP" ]; then
   die "$DOMAIN belum punya record DNS. Buat record A ke ${MYIP:-IP VPS ini} lalu ulangi (tunggu beberapa menit setelah dibuat)."
-elif [ -n "$MYIP" ] && [ "$DNSIP" != "$MYIP" ]; then
+elif [ -n "$MYIP" ] && [ "$DNSIP" != "$MYIP" ] && [ -z "$CF_CRED" ]; then
   echo "PERINGATAN: $DOMAIN mengarah ke $DNSIP, sedangkan IP VPS ini $MYIP."
   echo "Bila memakai Cloudflare proxy (awan oranye), ini normal. Bila tidak, sertifikat HTTPS akan gagal."
 fi
 
 say "Memasang nginx & certbot"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq nginx certbot python3-certbot-nginx >/dev/null
+# shellcheck source=deploy/apt-lib.sh
+source "$APP_DIR/deploy/apt-lib.sh"
+apt_update || die "apt-get update gagal. Cek koneksi internet VPS."
+PKGS=(nginx certbot python3-certbot-nginx)
+[ -n "$CF_CRED" ] && PKGS+=(python3-certbot-dns-cloudflare)
+apt-get install -y -qq "${PKGS[@]}" >/dev/null
 
 say "Konfigurasi nginx untuk $DOMAIN"
 SITE=/etc/nginx/sites-available/noc-monitoring-$DOMAIN
@@ -85,7 +94,13 @@ fi
 
 say "Meminta sertifikat HTTPS (Let's Encrypt)"
 if [ -n "$EMAIL" ]; then MAIL=(-m "$EMAIL"); else MAIL=(--register-unsafely-without-email); fi
-if certbot --nginx -d "$DOMAIN" --redirect --non-interactive --agree-tos "${MAIL[@]}"; then
+if [ -n "$CF_CRED" ]; then
+  [ -f "$CF_CRED" ] || die "File kredensial Cloudflare tidak ditemukan: $CF_CRED"
+  CB=(certbot run -a dns-cloudflare --dns-cloudflare-credentials "$CF_CRED" --dns-cloudflare-propagation-seconds 30 -i nginx)
+else
+  CB=(certbot --nginx)
+fi
+if "${CB[@]}" -d "$DOMAIN" --redirect --non-interactive --agree-tos "${MAIL[@]}"; then
   URL="https://$DOMAIN"
 else
   URL="http://$DOMAIN"
@@ -93,6 +108,7 @@ else
   echo "Cek DNS & port 80, lalu ulangi: sudo certbot --nginx -d $DOMAIN --redirect"
 fi
 
+echo "NOC_RESULT=$URL"
 if [ "$BANNER" -eq 1 ]; then
   cat <<DONE
 
@@ -104,3 +120,4 @@ if [ "$BANNER" -eq 1 ]; then
 ============================================================
 DONE
 fi
+[ "${URL#https}" != "$URL" ] || exit 3

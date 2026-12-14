@@ -5,8 +5,9 @@
 #   cd /opt/noc-monitoring
 #   sudo bash install.sh                                   # akses lewat http://IP_VPS:3000
 #   sudo bash install.sh --domain noc.domainanda.com --email anda@email.com   # domain + HTTPS
+#   sudo bash install.sh --auto-update                    # + perbarui otomatis dari GitHub tiap malam
 #
-# Opsi: --domain NAMA  --email EMAIL  --port 3000  --user nocmon
+# Opsi: --domain NAMA  --email EMAIL  --port 3000  --user nocmon  --auto-update
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,6 +16,7 @@ RUN_USER=nocmon
 PORT=3000
 DOMAIN=""
 EMAIL=""
+AUTO_UPDATE=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -22,6 +24,7 @@ while [ $# -gt 0 ]; do
     --email) EMAIL="${2:-}"; shift 2 ;;
     --port) PORT="${2:-}"; shift 2 ;;
     --user) RUN_USER="${2:-}"; shift 2 ;;
+    --auto-update) AUTO_UPDATE=1; shift ;;
     -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
     *) echo "Opsi tidak dikenal: $1"; exit 1 ;;
   esac
@@ -34,10 +37,12 @@ die() { printf '\n\033[1;31mGAGAL:\033[0m %s\n' "$*" >&2; exit 1; }
 [[ "$PORT" =~ ^[0-9]+$ ]] || die "Port tidak valid: $PORT"
 command -v apt-get >/dev/null || die "Skrip ini untuk Ubuntu/Debian (apt)."
 
+# shellcheck source=deploy/apt-lib.sh
+source "$APP_DIR/deploy/apt-lib.sh"
+
 say "Memasang paket dasar"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq curl ca-certificates build-essential python3 iputils-ping >/dev/null
+apt_update || die "apt-get update gagal. Cek koneksi internet VPS (lihat pesan di atas)."
+apt-get install -y -qq curl ca-certificates build-essential python3 iputils-ping git >/dev/null
 
 NODE_MAJOR=0
 command -v node >/dev/null && NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
@@ -97,6 +102,58 @@ systemctl daemon-reload
 systemctl enable --now "$SERVICE" >/dev/null
 sleep 2
 systemctl is-active --quiet "$SERVICE" || { journalctl -u "$SERVICE" -n 30 --no-pager; die "Layanan gagal berjalan (lihat log di atas)."; }
+
+if [ "$AUTO_UPDATE" -eq 1 ]; then
+  say "Mengaktifkan pembaruan otomatis dari GitHub (tiap malam ±03:30)"
+  cat > /etc/systemd/system/$SERVICE-update.service <<UNIT
+[Unit]
+Description=Perbarui NOC Monitoring dari GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $APP_DIR/deploy/update.sh --quiet
+UNIT
+  cat > /etc/systemd/system/$SERVICE-update.timer <<UNIT
+[Unit]
+Description=Pembaruan harian NOC Monitoring
+
+[Timer]
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable --now "$SERVICE-update.timer" >/dev/null
+  echo "Aktif. Matikan dengan: sudo systemctl disable --now $SERVICE-update.timer"
+fi
+
+say "Memasang pembantu domain (pasang domain & HTTPS dari halaman Pengaturan)"
+cat > /etc/systemd/system/$SERVICE-domain.service <<UNIT
+[Unit]
+Description=NOC Monitoring - pasang domain & HTTPS atas permintaan dashboard
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $APP_DIR/deploy/domain-helper.sh
+UNIT
+cat > /etc/systemd/system/$SERVICE-domain.path <<UNIT
+[Unit]
+Description=NOC Monitoring - pantau permintaan domain dari dashboard
+
+[Path]
+PathExists=$APP_DIR/data/domain-request.json
+Unit=$SERVICE-domain.service
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now "$SERVICE-domain.path" >/dev/null
 
 IP="$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
 
