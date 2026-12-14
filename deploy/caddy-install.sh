@@ -33,5 +33,12 @@ if ! grep -qsxF "$CADDY_IMPORT" "$CF"; then
     printf '\n%s\n' "$CADDY_IMPORT" >>"$CF"   # Caddyfile buatan sendiri: cukup tambah import
   fi
 fi
+# Situs lama tanpa kompresi: tambahkan "encode zstd gzip" (halaman jauh lebih ringan)
+for f in /etc/caddy/sites/noc-monitoring.caddy /etc/caddy/sites/gerbangku-lite.caddy; do
+  if [ -f "$f" ] && ! grep -q 'encode ' "$f"; then
+    sed -i 's|^\([[:space:]]*\)reverse_proxy |\1encode zstd gzip\n\1reverse_proxy |' "$f"
+    systemctl is-active --quiet caddy && systemctl reload caddy >/dev/null 2>&1 || true
+  fi
+done
 # Tanpa situs sama sekali Caddy dimatikan agar port 80 tidak terbuka percuma
 ls /etc/caddy/sites/*.caddy >/dev/null 2>&1 || systemctl disable --now caddy >/dev/null 2>&1 || true

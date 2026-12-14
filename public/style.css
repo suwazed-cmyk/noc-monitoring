@@ -768,7 +768,7 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 4%, transparent
 .oport .muted { font-size: 11.5px; text-align: right; }
 
 /* riwayat kejadian */
-.evlist { margin: 0 -18px; max-height: 360px; overflow: auto; }
+.evlist { margin: 0 -18px; }
 .evlist.sm { margin: 0; max-height: 200px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .ev { display: flex; align-items: center; gap: 10px; padding: 9px 18px; border-top: 1px solid var(--surface-2); font-size: 13px; white-space: nowrap; min-width: 0; }
 .evlist.sm .ev { padding: 8px 12px; }
@@ -1206,3 +1206,46 @@ html, body { min-width: 1240px; }
 .dom-adv { margin-bottom: 16px; }
 .dom-adv summary { cursor: pointer; font-size: 12.5px; color: var(--muted); font-weight: 600; margin-bottom: 10px; }
 #dom-card { order: -1; }
+
+/* ---------- halaman (pager) untuk daftar panjang ---------- */
+.pg-slot:empty { display: none; }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0 6px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+.rlist .pager { padding: 10px 18px 6px; }
+.pg-info { font-variant-numeric: tabular-nums; }
+.pg-btns { display: flex; align-items: center; gap: 4px; }
+.pg-b { min-width: 30px; height: 30px; padding: 0 8px; border-radius: var(--radius-sm); border: 1px solid var(--line-2); background: var(--surface); color: var(--text-2); font: inherit; font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums; }
+.pg-b:hover:not(:disabled) { background: var(--btn-hover); }
+.pg-b.on, .pg-b.on:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: #fff; cursor: default; }
+.pg-b:disabled { opacity: .4; cursor: default; }
+.pg-gap { padding: 0 4px; color: var(--faint); }
+
+/* ---------- keterbacaan: label & kepala tabel tanpa huruf kapital semua, sedikit lebih besar ---------- */
+.rhead, th, .ttab thead td, .fk .l, .kpi .l, .mini .l, .kv span, .meta-item .l, .stat-list .l, .tdir-h, .pstat small,
+.chart-foot .pstat small, #o-p-overview .chart-foot .pstat small, .st-l, .ev-gh, .dom-status .l {
+  text-transform: none; letter-spacing: .01em; font-size: 12px;
+}
+.rhead, th, .ttab thead td { font-weight: 650; }
+
+/* ---------- aksesibilitas: fokus keyboard terlihat jelas ---------- */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.btn:focus-visible, .pg-b:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset: 1px; }
+.rrow:focus-visible { outline-offset: -2px; }
+
+/* ---------- tombol mata password ---------- */
+.pw-wrap { position: relative; display: block; }
+.pw-wrap input { width: 100%; padding-right: 40px; }
+.pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 6px; }
+.pw-eye:hover { color: var(--text); background: var(--surface-2); }
+.pw-eye svg { width: 18px; height: 18px; }
+
+/* login: bahasa + tema di satu baris; tanpa ikon samar yang terpotong */
+.login-wm { display: none; }
+.login-lang { align-items: center; }
+.login-theme { display: grid; place-items: center; width: 28px; height: 28px; margin-left: 6px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--surface); color: var(--muted); cursor: pointer; }
+.login-theme:hover { color: var(--text); }
+.login-theme svg { width: 15px; height: 15px; }
+.btn.primary:disabled { opacity: .55; cursor: not-allowed; }
+
+/* kartu KPI: ikon samar tidak lagi terpotong tepi kartu */
+.mini.v2 .mi { right: 12px; width: 64px; height: 64px; }
+.mini.v2 .mi svg { width: 64px; height: 64px; }

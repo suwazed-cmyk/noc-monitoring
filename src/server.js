@@ -487,9 +487,14 @@ app.get('/api/interfaces/:id/history', auth.requireAuth, (req, res) => {
   res.json({ bucket, since, rows });
 });
 
+// ?paged=1 -> { rows, total } untuk tampilan berhalaman; tanpa itu tetap array (kompatibel)
+const pageArgs = (q, max) => ({ limit: Math.min(max, Math.max(1, Number(q.limit) || 30)), offset: Math.max(0, Math.floor(Number(q.offset) || 0)) });
 app.get('/api/routers/:id/events', auth.requireAuth, (req, res) => {
-  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 30));
-  res.json(db.prepare('SELECT ts, type, detail FROM router_events WHERE router_id = ? ORDER BY ts DESC LIMIT ?').all(Number(req.params.id), limit));
+  const id = Number(req.params.id);
+  const { limit, offset } = pageArgs(req.query, 200);
+  const rows = db.prepare('SELECT ts, type, detail FROM router_events WHERE router_id = ? ORDER BY ts DESC LIMIT ? OFFSET ?').all(id, limit, offset);
+  if (!req.query.paged) return res.json(rows);
+  res.json({ rows, total: db.prepare('SELECT COUNT(*) AS n FROM router_events WHERE router_id = ?').get(id).n });
 });
 
 /* ---------------- OLT ---------------- */
@@ -607,11 +612,13 @@ app.get('/api/olt-fleet/history', auth.requireAuth, (req, res) => {
 
 app.get('/api/olts/:id/events', auth.requireAuth, (req, res) => {
   const id = Number(req.params.id);
-  const limit = Math.min(500, Number(req.query.limit) || 100);
-  const rows = req.query.idx
-    ? db.prepare('SELECT * FROM olt_events WHERE olt_id = ? AND idx = ? ORDER BY ts DESC LIMIT ?').all(id, Number(req.query.idx), limit)
-    : db.prepare('SELECT * FROM olt_events WHERE olt_id = ? ORDER BY ts DESC LIMIT ?').all(id, limit);
-  res.json(rows);
+  const { limit, offset } = pageArgs({ limit: req.query.limit || 100, offset: req.query.offset }, 500);
+  const byIdx = req.query.idx !== undefined;
+  const where = byIdx ? 'olt_id = ? AND idx = ?' : 'olt_id = ?';
+  const args = byIdx ? [id, Number(req.query.idx)] : [id];
+  const rows = db.prepare(`SELECT * FROM olt_events WHERE ${where} ORDER BY ts DESC LIMIT ? OFFSET ?`).all(...args, limit, offset);
+  if (!req.query.paged) return res.json(rows);
+  res.json({ rows, total: db.prepare(`SELECT COUNT(*) AS n FROM olt_events WHERE ${where}`).get(...args).n });
 });
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak ada' }));

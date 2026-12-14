@@ -15,6 +15,51 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   };
   const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
+  /* ---------- halaman (pager) untuk daftar panjang ----------
+     PG.slice(key, list, per) memotong daftar sesuai halaman aktif; PG.html(key, info) membuat tombol
+     1 2 3 … ; PG.on(key, fn) mendaftarkan fungsi gambar ulang saat halaman diganti. */
+  const PG = {
+    page: {}, fn: {},
+    on(key, fn) { this.fn[key] = fn; },
+    reset(key) { this.page[key] = 1; },
+    info(key, total, per) {
+      const pages = Math.max(1, Math.ceil(total / per));
+      const p = Math.min(Math.max(1, this.page[key] || 1), pages);
+      this.page[key] = p;
+      return { key, p, pages, total, per, from: total ? (p - 1) * per + 1 : 0, to: Math.min(total, p * per) };
+    },
+    slice(key, list, per) {
+      const i = this.info(key, list.length, per);
+      return Object.assign(i, { rows: list.slice(i.from ? i.from - 1 : 0, i.to) });
+    },
+    html(i) {
+      if (!i || i.pages <= 1) return '';
+      const nums = [];
+      for (let n = 1; n <= i.pages; n++) {
+        if (n === 1 || n === i.pages || Math.abs(n - i.p) <= 1) nums.push(n);
+        else if (nums[nums.length - 1] !== '…') nums.push('…');
+      }
+      const b = (n, label, dis, aria) => `<button type="button" class="pg-b${n === i.p && !aria ? ' on' : ''}" data-pgk="${i.key}" data-pg="${n}" ${dis ? 'disabled' : ''} aria-label="${aria || `Halaman ${n}`}"${n === i.p && !aria ? ' aria-current="page"' : ''}>${label}</button>`;
+      return `<div class="pager" data-notr-num><span class="pg-info">${i.from}–${i.to} dari ${i.total}</span><div class="pg-btns">
+        ${b(i.p - 1, '‹', i.p <= 1, 'Halaman sebelumnya')}${nums.map((n) => (n === '…' ? '<span class="pg-gap">…</span>' : b(n, n))).join('')}${b(i.p + 1, '›', i.p >= i.pages, 'Halaman berikutnya')}</div></div>`;
+    },
+    // pasang pager tepat setelah elemen daftar (dibuat bila belum ada)
+    put(el, i) {
+      if (!el) return;
+      let pg = el.nextElementSibling;
+      if (!pg || !pg.classList.contains('pg-slot')) { pg = document.createElement('div'); pg.className = 'pg-slot'; el.after(pg); }
+      const h = this.html(i);
+      if (pg.dataset.h !== h) { pg.innerHTML = h; pg.dataset.h = h; }
+    },
+  };
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pgk]');
+    if (!b || b.disabled) return;
+    e.preventDefault();
+    PG.page[b.dataset.pgk] = Number(b.dataset.pg);
+    PG.fn[b.dataset.pgk]?.();
+  });
+
   function fmtBps(v) {
     if (!isNum(v)) return '–';
     const u = ['bps', 'Kbps', 'Mbps', 'Gbps', 'Tbps'];
@@ -135,6 +180,32 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   }
   const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
+  /* ---------- tombol mata untuk semua isian password ---------- */
+  const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>';
+  function addEyes(root) {
+    for (const inp of root.querySelectorAll ? root.querySelectorAll('input[type=password]:not([data-eye])') : []) {
+      inp.dataset.eye = '1';
+      const w = document.createElement('span');
+      w.className = 'pw-wrap';
+      inp.before(w);
+      w.append(inp);
+      w.insertAdjacentHTML('beforeend', `<button type="button" class="pw-eye" tabindex="-1" aria-label="Tampilkan password" title="Tampilkan password">${EYE}</button>`);
+    }
+  }
+  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) addEyes(n); }).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('.pw-eye');
+    if (!b) return;
+    e.preventDefault();
+    const inp = b.parentElement.querySelector('input');
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    b.innerHTML = show ? EYE_OFF : EYE;
+    const t = window.I18N?.T ? window.I18N.T(show ? 'Sembunyikan password' : 'Tampilkan password') : '';
+    b.setAttribute('aria-label', t); b.title = t;
+  });
+
   /* ================= login ================= */
   async function showLogin() {
     S.socket?.disconnect();
@@ -146,19 +217,20 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     $('#app').innerHTML = `
       <div class="login-wrap">
         <form class="login" id="login-form">
-          <span class="login-wm">${ICON.router}</span>
           <div class="login-brand">${logo()}<div><b>NOC Monitoring</b><small>MikroTik · OLT · ONU</small></div></div>
           <label class="field">Password
             <input type="password" name="password" autocomplete="current-password" autofocus required>
           </label>
-          <button class="btn primary block" type="submit">Masuk</button>
+          <button class="btn primary block" type="submit" disabled>Masuk</button>
           <div class="err" id="login-err"></div>
           ${langSwitch()}
         </form>
       </div>`;
+    const lf = $('#login-form');
+    lf.password.addEventListener('input', () => { $('button[type=submit]', lf).disabled = !lf.password.value; });
     $('#login-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const btn = $('button', e.target);
+      const btn = $('button[type=submit]', e.target);
       btn.disabled = true;
       try {
         await api('POST', '/api/login', { password: e.target.password.value });
@@ -166,12 +238,14 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       } catch (err) {
         $('#login-err').textContent = err.message;
       } finally {
-        btn.disabled = false;
+        btn.disabled = !e.target.password.value;
       }
     });
   }
 
-  const langSwitch = () => `<div class="login-lang" data-notr>${Object.entries(LANG_NAME).map(([k, [code, name]]) => `<a href="#" data-lang="${k}" class="${k === CUR_LANG ? 'on' : ''}" title="${name}">${code}</a>`).join('<span>·</span>')}</div>`;
+  const langSwitch = () => `<div class="login-lang"><span data-notr>${Object.entries(LANG_NAME).map(([k, [code, name]]) => `<a href="#" data-lang="${k}" class="${k === CUR_LANG ? 'on' : ''}" title="${name}" aria-label="${name}">${code}</a>`).join('<span>·</span>')}</span>
+    <button type="button" class="login-theme" id="theme-btn" title="Ganti tema gelap/terang" aria-label="Ganti tema gelap/terang">${document.documentElement.dataset.theme === 'light' ? ICON.sun : ICON.moon}</button></div>`;
+  document.addEventListener('click', (e) => { if (e.target.closest('.login-theme')) toggleTheme(); });
   document.addEventListener('click', (e) => {
     const a = e.target.closest('.login-lang [data-lang]');
     if (!a) return;
@@ -184,7 +258,6 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     $('#app').innerHTML = `
       <div class="login-wrap">
         <form class="login setup" id="setup-form">
-          <span class="login-wm">${ICON.router}</span>
           <div class="login-brand">${logo()}<div><b>Selamat datang</b><small>Setup awal · buat password dashboard</small></div></div>
           <p class="setup-note">Aplikasi baru dipasang dan belum punya password. Buat password untuk masuk ke dashboard. Password disimpan terenkripsi di database dan bisa diganti nanti di Pengaturan.</p>
           <label class="field">Password baru
@@ -202,7 +275,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     $('#setup-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = e.target;
-      const btn = $('button', f);
+      const btn = $('button[type=submit]', f);
       if (f.password.value !== f.confirm.value) return ($('#setup-err').textContent = 'Konfirmasi password tidak sama');
       btn.disabled = true;
       try {
@@ -288,25 +361,25 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
           <a class="side-brand" href="#/">${logo()}<span><b>NOC Monitoring</b><small>MikroTik · OLT</small></span></a>
           <nav class="side-nav" id="nav">
             <div class="side-label">Menu</div>
-            <a href="#/" data-nav="fleet" title="Dashboard">${ICON.dash}<span class="nl">Dashboard</span></a>
-            <a href="#/routers" data-nav="router" title="Router">${ICON.router}<span class="nl">Router</span><span class="side-badge" id="side-count"></span></a>
-            <a href="#/olts" data-nav="olt" title="OLT">${ICON.olt}<span class="nl">OLT</span><span class="side-badge" id="side-olt"></span></a>
-            <a href="#/settings" data-nav="settings" title="Pengaturan">${ICON.gear}<span class="nl">Pengaturan</span></a>
+            <a href="#/" data-nav="fleet" title="Dashboard" aria-label="Dashboard">${ICON.dash}<span class="nl">Dashboard</span></a>
+            <a href="#/routers" data-nav="router" title="Router" aria-label="Router">${ICON.router}<span class="nl">Router</span><span class="side-badge" id="side-count"></span></a>
+            <a href="#/olts" data-nav="olt" title="OLT" aria-label="OLT">${ICON.olt}<span class="nl">OLT</span><span class="side-badge" id="side-olt"></span></a>
+            <a href="#/settings" data-nav="settings" title="Pengaturan" aria-label="Pengaturan">${ICON.gear}<span class="nl">Pengaturan</span></a>
           </nav>
           <div class="side-foot"><span>NOC Monitoring</span><span>v1.0</span></div>
         </aside>
         <div class="side-shade" id="side-shade"></div>
         <div class="main">
           <header class="topbar">
-            <button class="btn icon" id="side-btn" title="Tampilkan/sembunyikan menu">${ICON.menu}</button>
+            <button class="btn icon" id="side-btn" title="Tampilkan/sembunyikan menu" aria-label="Tampilkan/sembunyikan menu">${ICON.menu}</button>
             <div class="top-title" id="top-title"></div>
             <div class="spacer"></div>
             <span class="live" id="live" title="Koneksi live ke server"><i></i><span>Live</span></span>
             <div class="dd top-dd" id="lang-dd">
-              <button class="btn top-pill" aria-haspopup="menu" aria-expanded="false" title="Bahasa">${ICON.globe}<span>${LANG_NAME[CUR_LANG][0]}</span>${ICON.caret}</button>
+              <button class="btn top-pill" aria-haspopup="menu" aria-expanded="false" title="Bahasa" aria-label="Bahasa">${ICON.globe}<span>${LANG_NAME[CUR_LANG][0]}</span>${ICON.caret}</button>
               <div class="dd-menu" role="menu" hidden>${Object.entries(LANG_NAME).map(([k, [code, name]]) => `<button role="menuitem" data-lang="${k}" class="${k === CUR_LANG ? 'on' : ''}" data-notr><b>${code}</b>${name}</button>`).join('')}</div>
             </div>
-            <button class="btn icon" id="theme-btn" title="Ganti tema gelap/terang"></button>
+            <button class="btn icon" id="theme-btn" title="Ganti tema gelap/terang" aria-label="Ganti tema gelap/terang"></button>
             <div class="dd top-dd" id="user-dd">
               <button class="btn top-pill user-pill" aria-haspopup="menu" aria-expanded="false"><span class="avatar">${ICON.user}</span><span data-notr>admin</span>${ICON.caret}</button>
               <div class="dd-menu" role="menu" hidden>
@@ -519,11 +592,13 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     $('#f-add').onclick = () => openRouterForm();
     $('#f-search').oninput = (e) => {
       S.filter = e.target.value;
+      PG.reset('routers');
       drawList();
     };
     $$('#f-status button').forEach((b) => {
       b.onclick = () => {
         F.status = b.dataset.s;
+        PG.reset('routers');
         $$('#f-status button').forEach((x) => x.classList.toggle('on', x === b));
         drawList();
       };
@@ -546,7 +621,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const down = all.filter((r) => r.status === 'down').length;
     sub.textContent = all.length ? `${all.length} router dipantau` : 'Belum ada router';
     const bd = $('#f-badge');
-    if (bd) bd.innerHTML = !all.length ? '' : down ? `<span class="badge down">${down} offline</span>` : '<span class="badge up">Semua online</span>';
+    if (bd) bd.innerHTML = !all.length ? '' : down ? `<span class="badge down">${down} offline</span>` : '<span class="badge up">Semua router online</span>';
   }
 
   // ringkasan gabungan semua OLT di Dashboard (download & upload selalu terpisah)
@@ -597,6 +672,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const id = Number(c.dataset.olt);
     const k = c.dataset.sort;
     S.olt = { id, range: 'rt', filter: c.dataset.f || 'all', search: '', tab: c.dataset.tab, sort: k ? { k, dir: k === 'temp' ? -1 : 1 } : null };
+    PG.reset('onus'); PG.reset('oev');
     location.hash = `#/olt/${id}${c.dataset.tab === 'overview' ? '' : '/' + c.dataset.tab}`;
   });
 
@@ -737,11 +813,15 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     if (!S.routers.size) {
       box.innerHTML = `<div class="empty-list"><h3>Belum ada router</h3><p class="muted">Tambahkan router MikroTik pertama Anda untuk mulai memantau.</p>
         <button class="btn primary" onclick="document.getElementById('f-add').click()">${ICON.plus}<span>Tambah router</span></button></div>`;
+      PG.put(box, null);
       return;
     }
+    const pg = PG.slice('routers', list, 20);
+    PG.on('routers', drawList);
     box.innerHTML =
-      list.map((r) => `<a class="rrow ${r.status}" href="#/router/${r.id}" data-id="${r.id}">${rowInner(r)}</a>`).join('') ||
+      pg.rows.map((r) => `<a class="rrow ${r.status}" href="#/router/${r.id}" data-id="${r.id}">${rowInner(r)}</a>`).join('') ||
       `<div class="empty-list muted">Tidak ada router yang cocok.</div>`;
+    PG.put(box, pg);
   }
 
 
@@ -911,7 +991,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   /* ================= detail router ================= */
   async function renderDetail(id) {
     S.view = 'detail';
-    if (S.detail.id !== id) S.detail = { id, range: S.detail.range || 'rt', ifaceId: null, ifacePicked: false };
+    if (S.detail.id !== id) { S.detail = { id, range: S.detail.range || 'rt', ifaceId: null, ifacePicked: false }; PG.reset('rev'); PG.reset('ifaces'); }
     const r = S.routers.get(id);
     if (!r) {
       $('#view').innerHTML = `<div class="page"><a href="#/routers">← Kembali</a><div class="card">Router tidak ditemukan.</div></div>`;
@@ -1076,7 +1156,10 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const list = r.interfaces
       .filter((f) => f.monitored)
       .sort((a, b) => b.is_uplink - a.is_uplink || a.name.localeCompare(b.name));
-    const rows = list
+    const pg = PG.slice('ifaces', list, 15);
+    PG.on('ifaces', () => { const rr = S.routers.get(S.detail.id); if (rr) detailIfaces(rr); });
+    PG.put($('#d-ifaces')?.closest('.table-wrap'), pg);
+    const rows = pg.rows
       .map(
         (f) => `<tr>
           <td><b>${esc(f.name)}</b>${f.is_uplink ? ' <span class="badge wan">WAN</span>' : ''}</td>
@@ -1148,9 +1231,15 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const box = $('#d-events');
     if (!box) return;
     S.detail.evAt = Date.now();
+    PG.on('rev', () => loadRouterEvents(id));
     try {
-      const rows = await api('GET', `/api/routers/${id}/events?limit=50`);
+      const per = 10, p = PG.page.rev || 1;
+      const res = await api('GET', `/api/routers/${id}/events?limit=${per}&offset=${(p - 1) * per}&paged=1`);
       if (S.view !== 'detail' || S.detail.id !== id) return;
+      const pg = PG.info('rev', res.total, per);
+      if (pg.p !== p) return loadRouterEvents(id);
+      const rows = res.rows;
+      PG.put(box, pg);
       const TXT = { down: 'Offline', up: 'Online kembali', wan: 'WAN berpindah' };
       box.innerHTML = rows.length
         ? rows.map((e) => `<div class="ev ${e.type === 'up' ? 'online' : e.type === 'down' ? 'offline' : 'wan'}"><span class="dot ${e.type === 'down' ? 'down' : e.type === 'up' ? 'up' : 'warn'}"></span>
@@ -1793,14 +1882,18 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const down = list.filter((o) => o.status === 'down').length;
     $('#ol-count').textContent = `(${list.length})`;
     $('#ol-sub').textContent = list.length ? `${list.length} OLT · ${fmtNum(onus)} ONU · ${fmtNum(onl)} online · ${fmtNum(onus - onl)} offline` : 'Belum ada OLT';
-    $('#ol-badge').innerHTML = !list.length ? '' : down ? `<span class="badge down">${down} OLT offline</span>` : '<span class="badge up">Semua online</span>';
+    $('#ol-badge').innerHTML = !list.length ? '' : down ? `<span class="badge down">${down} OLT offline</span>` : '<span class="badge up">Semua OLT online</span>';
     if (!list.length) {
       box.innerHTML = `<div class="empty-list"><h3>Belum ada OLT</h3><p class="muted">Tambahkan OLT C-Data Anda: cukup IP, port SNMP & community (read-only).</p>
         <button class="btn primary" onclick="document.getElementById('ol-add').click()">${ICON.plus}<span>Tambah OLT</span></button></div>`;
+      PG.put(box, null);
       return;
     }
     const dash = '<span class="muted">–</span>';
-    box.innerHTML = list
+    const pg = PG.slice('olts', list, 20);
+    PG.on('olts', drawOltList);
+    PG.put(box, pg);
+    box.innerHTML = pg.rows
       .map((o) => {
         const sm = o.summary || {};
         const thr = o.thr || THR0;
@@ -1824,7 +1917,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   /* ---------- detail OLT ---------- */
   async function renderOltDetail(id) {
     S.view = 'olt';
-    if (S.olt.id !== id) S.olt = { id, range: S.olt.range || 'rt', filter: 'all', search: '', sort: null, tab: 'overview' };
+    if (S.olt.id !== id) { S.olt = { id, range: S.olt.range || 'rt', filter: 'all', search: '', sort: null, tab: 'overview' }; PG.reset('onus'); PG.reset('oev'); }
     const ht = location.hash.split('/')[3];
     if (OLT_TABS.some((t) => t[0] === ht)) S.olt.tab = ht;
     $('#view').innerHTML = `<div class="page"><div class="card muted" style="padding:18px">Memuat OLT…</div></div>`;
@@ -1941,11 +2034,12 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     $$('#o-filter button').forEach((b) => {
       b.onclick = () => {
         O.filter = b.dataset.f;
+        PG.reset('onus');
         $$('#o-filter button').forEach((x) => x.classList.toggle('on', x === b));
         drawOnus();
       };
     });
-    $('#o-search').oninput = (e) => { O.search = e.target.value; drawOnus(); };
+    $('#o-search').oninput = (e) => { O.search = e.target.value; PG.reset('onus'); drawOnus(); };
     $('#o-onuhead').onclick = (e) => {
       const h = e.target.closest('[data-s]');
       if (!h) return;
@@ -1998,7 +2092,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     $('#o-kpis').innerHTML = [
       m(sm.total ? (sm.offline ? '' : 'ok') : '', ICON.onu, 'ONU online', `${fmtNum(sm.online)} / ${fmtNum(sm.total)}`, offSub),
       m('', ICON.updown, 'Trafik uplink', duo(u?.rx, u?.tx), upSubTxt),
-      m(isNum(rxAvg) ? { bad: 'hot', warn: 'warnc', ok: 'ok' }[rxCls(rxAvg, thr)] || '' : '', ICON.signal, 'Rata-rata redaman', isNum(rxAvg) ? fmtDbm(rxAvg) : '–', rxOn.length ? `dari ${fmtNum(rxOn.length)} ONU online` : '&nbsp;'),
+      m(isNum(rxAvg) ? { bad: 'hot', warn: 'warnc', ok: 'ok' }[rxCls(rxAvg, thr)] || '' : '', ICON.signal, 'Rata-rata redaman', isNum(rxAvg) ? fmtDbm(rxAvg) : '–', rxOn.length ? `dari ${fmtNum(rxOn.length)} ONU yang terbaca` : '&nbsp;'),
       m(sm.weak ? 'hot' : sm.warn ? 'warnc' : 'ok', ICON.signal, 'Redaman buruk', fmtNum(sm.weak), sm.worst ? `terburuk ${esc(sm.worst.name)} <span class="t-${wcls === 'hot' ? 'bad' : wcls === 'warnc' ? 'warn' : 'ok'}">${fmtDbm(sm.worst.rx)}</span>` : `≤ ${thr.onuRxBad} dBm`),
       ...(rs ? [m(pcls(rs.temp, 60, 70), ICON.temp, 'Suhu OLT', fmtTemp(rs.temp), 'suhu perangkat OLT')] : []),
       m(hcls, ICON.temp, 'Suhu ONU tertinggi', sm.hottest ? fmtTemp(sm.hottest.temp) : '–', sm.hottest ? esc(sm.hottest.name) : '&nbsp;'),
@@ -2157,8 +2251,11 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       });
     }
     $('#o-onu-count').textContent = `(${all.length})`;
+    const pg = PG.slice('onus', list, 50);
+    PG.on('onus', drawOnus);
+    PG.put(box, pg);
     box.innerHTML =
-      list
+      pg.rows
         .map((x) => `<div class="rrow ${x.status === 'online' ? 'up' : 'down'}" data-idx="${x.idx}" role="button" tabindex="0">${cols.map(([k]) => onuCell(k, x, o, tab)).join('')}</div>`)
         .join('') || `<div class="empty-list muted">${all.length ? 'Tidak ada ONU yang cocok.' : 'Belum ada data ONU.'}</div>`;
   }
@@ -2268,9 +2365,15 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const id = S.olt.id;
     const box = $('#o-events');
     if (!box) return;
+    PG.on('oev', loadOltEvents);
     try {
-      const rows = await api('GET', `/api/olts/${id}/events?limit=50`);
+      const per = 10, p = PG.page.oev || 1;
+      const res = await api('GET', `/api/olts/${id}/events?limit=${per}&offset=${(p - 1) * per}&paged=1`);
       if (S.view !== 'olt' || S.olt.id !== id) return;
+      const pg = PG.info('oev', res.total, per);
+      if (pg.p !== p) return loadOltEvents();
+      const rows = res.rows;
+      PG.put(box, pg);
       box.innerHTML = rows.length ? rows.map(evRow).join('') : '<div class="empty-list muted">Belum ada kejadian tercatat. Kejadian dicatat saat ONU putus atau tersambung kembali.</div>';
     } catch (_) {}
   }
@@ -2280,6 +2383,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
 
   /* ---------- detail ONU (modal) ---------- */
   function openOnu(oltId, idx, range = '24h') {
+    if (S.onuOpen !== `${oltId}:${idx}`) { S.onuOpen = `${oltId}:${idx}`; PG.reset('onuev'); }
     const o = S.olts.get(oltId);
     const x = o?.onus?.find((u) => u.idx === idx);
     if (!x) return;
@@ -2292,7 +2396,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
           <div class="rbar-ic ${on ? 'up' : 'down'}">${ICON.onu}</div>
           <div><h2>${esc(onuLabel(x))} <span class="badge ${on ? 'up' : 'down'}">${on ? 'Online' : 'Offline'}</span></h2>
             <div class="muted small">${esc(x.port || '')} · ONU ${x.no ?? ''} · <span class="mono">${esc(x.sn || '')}</span></div></div>
-          <button class="btn icon" id="onu-x" title="Tutup">✕</button>
+          <button class="btn icon" id="onu-x" title="Tutup" aria-label="Tutup">✕</button>
         </div>
         <div class="kvs">
           ${on
@@ -2321,7 +2425,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     $$('#onu-range button').forEach((b) => (b.onclick = () => { close(); openOnu(oltId, idx, b.dataset.r); }));
     (async () => {
       try {
-        const [h, ev] = await Promise.all([api('GET', `/api/olts/${oltId}/onus/${idx}/history?range=${range}`), api('GET', `/api/olts/${oltId}/events?idx=${idx}&limit=30`)]);
+        const [h, ev] = await Promise.all([api('GET', `/api/olts/${oltId}/onus/${idx}/history?range=${range}`), api('GET', `/api/olts/${oltId}/events?idx=${idx}&limit=200`)]);
         if (!$('#onu-c-opt')) return;
         const opt = fillTimeline({ bucket: h.opticBucket, since: h.since, rows: h.optics });
         setChart('onuopt', 'onu-c-opt', opt.map((r) => axisLabel(r.t, range)),
@@ -2335,7 +2439,15 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         $('#onu-usage').innerHTML = h.traffic.length
           ? `<div class="kv"><span>Total download ${RT[range]}</span><b class="rx">${fmtBytes(tot('rx'))}</b></div><div class="kv"><span>Total upload ${RT[range]}</span><b class="tx">${fmtBytes(tot('tx'))}</b></div>`
           : '';
-        $('#onu-ev').innerHTML = ev.length ? ev.map(evRow).join('') : '<div class="empty-list muted">Belum ada kejadian untuk ONU ini.</div>';
+        const drawEv = () => {
+          const el = $('#onu-ev');
+          if (!el) return;
+          const pg = PG.slice('onuev', ev, 8);
+          el.innerHTML = ev.length ? pg.rows.map(evRow).join('') : '<div class="empty-list muted">Belum ada kejadian untuk ONU ini.</div>';
+          PG.put(el, pg);
+        };
+        PG.on('onuev', drawEv);
+        drawEv();
       } catch (_) {}
     })();
   }

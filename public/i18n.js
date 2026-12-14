@@ -9,7 +9,8 @@
 (function () {
   'use strict';
   let lang = 'id';
-  try { lang = localStorage.getItem('msm-lang') || ((navigator.language || '').toLowerCase().startsWith('id') ? 'id' : 'en'); } catch (_) {}
+  // bawaan bahasa Indonesia; bahasa Inggris hanya bila dipilih (disimpan di browser)
+  try { lang = localStorage.getItem('msm-lang') || 'id'; } catch (_) {}
   if (lang !== 'en') lang = 'id';
   document.documentElement.lang = lang;
 
@@ -24,7 +25,7 @@
     'Lihat router': 'View routers', 'Lihat OLT': 'View OLTs', 'Tambah router': 'Add router', 'Tambah OLT': 'Add OLT',
     'Edit router': 'Edit router', 'Edit OLT': 'Edit OLT', 'Hapus router': 'Delete router', 'Hapus OLT': 'Delete OLT',
     'Atur interface': 'Configure interfaces', 'Tes koneksi': 'Test connection', 'Mengetes…': 'Testing…', '✔ Terhubung': '✔ Connected',
-    'Semua online': 'All online', 'Semua WAN': 'All WAN', 'semua online': 'all online', 'Mati': 'Mati',
+    'Semua online': 'All online', 'Halaman sebelumnya': 'Previous page', 'Tampilkan password': 'Show password', 'Sembunyikan password': 'Hide password', 'Ganti tema gelap/terang': 'Toggle dark/light theme', 'Halaman berikutnya': 'Next page', 'Semua router online': 'All routers online', 'Semua OLT online': 'All OLTs online', 'Semua WAN': 'All WAN', 'semua online': 'all online', 'Mati': 'Mati',
     'Update terakhir': 'Last update', 'Menunggu data…': 'Waiting for data…', 'Menunggu data router…': 'Waiting for router data…', 'Menunggu data OLT…': 'Waiting for OLT data…',
     'Router tidak ditemukan.': 'Router not found.', 'Sesi berakhir, silakan login ulang': 'Session expired, please sign in again',
     // ---- login & setup ----
@@ -57,7 +58,7 @@
     'Download': 'Download', 'Upload': 'Upload', 'Total data': 'Total data', 'total data': 'total data', 'Komposisi data': 'Data split',
     'Puncak': 'Peak', 'Terendah': 'Lowest', 'Tertinggi': 'Highest', 'Rata-rata': 'Average', 'Sekarang': 'Now', 'Maks': 'Max', 'Min': 'Min', 'Loss': 'Loss',
     'CPU rata-rata': 'CPU avg', 'CPU maks': 'CPU max', 'RAM': 'RAM', 'Memori': 'Memory', 'Suhu maks': 'Max temp', 'Suhu rata-rata': 'Avg temp',
-    'PPPoE': 'PPPoE', 'Hotspot': 'Hotspot', 'Total': 'Total', 'Latensi': 'Latency', 'Packet loss': 'Packet loss', 'Suhu': 'Temperature',
+    'PPPoE': 'PPPoE', 'Hotspot': 'Hotspot', 'Total': 'Total', 'Latensi': 'Latency', 'Packet loss': 'Packet loss', 'Suhu': 'Temp.',
     'Hari ini ↓': 'Today ↓', 'Hari ini ↑': 'Today ↑', 'Rata-rata ↓': 'Average ↓', 'Rata-rata ↑': 'Average ↑', 'Baik': 'Good', 'Perlu cek': 'Check',
     'tidak ada data': 'no data', 'Realtime': 'Realtime',
     '1 jam': '1 hour', '6 jam': '6 hours', '12 jam': '12 hours', '24 jam': '24 hours', '7 hari': '7 days', '30 hari': '30 days', '1 tahun': '1 year',
@@ -131,7 +132,7 @@
     'Percobaan ulang SNMP': 'SNMP retries', 'Jumlah percobaan ulang bila tidak ada jawaban.': 'Number of retries when there is no reply.',
     'Router dipolling bersamaan': 'Routers polled at once', 'Jumlah router yang dipolling bersamaan.': 'Number of routers polled at the same time.',
     'Latensi & packet loss dari server ke tiap router.': 'Latency & packet loss from the server to each router.',
-    'Ping kuning mulai': 'Ping yellow from', 'Ping merah mulai': 'Ping red from',
+    'Ping kuning mulai': 'Ping warning from', 'Ping merah mulai': 'Ping critical from',
     'Latensi mulai nilai ini ditandai kuning (lambat).': 'Latency from this value is shown yellow (slow).',
     'Latensi mulai nilai ini ditandai merah. Packet loss atau timeout selalu merah.': 'Latency from this value is shown red. Packet loss or timeout is always red.',
     'Metode ping': 'Ping method', 'SNMP (tanpa ICMP)': 'SNMP (no ICMP)', 'ICMP (ping biasa)': 'ICMP (regular ping)',
@@ -273,6 +274,9 @@
     [/^gabungan (\d+) (WAN|OLT)$/, (m, n, w) => `${n} ${w} combined`],
     [/^gabungan (\d+) ONU online$/, (m, n) => `${n} online ONUs combined`],
     [/^dari (\S+) ONU online$/, (m, n) => `from ${n} online ONUs`],
+    [/^dari (\S+) ONU yang terbaca$/, (m, n) => `from ${n} ONUs with a reading`],
+    [/^Halaman (\d+)$/, (m, n) => `Page ${n}`],
+    [/^(\d+)–(\d+) dari (\d+)$/, (m, a, b, n) => `${a}–${b} of ${n}`],
     [/^Update terakhir (.+)$/, (m, t) => `Last update ${t}`],
     [/^terpakai (\S+)$/, (m, p) => `${p} used`],
     [/^kapasitas (.+)$/, (m, p) => `capacity ${p}`],

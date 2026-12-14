@@ -54,6 +54,7 @@ mkdir -p /etc/caddy/sites
 cat >/etc/caddy/sites/noc-monitoring.caddy <<CADDY
 # Ditulis NOC Monitoring
 $DOMAIN {
+	encode zstd gzip
 	reverse_proxy 127.0.0.1:$PORT
 }
 CADDY
