@@ -14,6 +14,7 @@ APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE=noc-monitoring
 RUN_USER=nocmon
 PORT=3000
+PORT_SET=0
 DOMAIN=""
 EMAIL=""
 AUTO_UPDATE=0
@@ -22,7 +23,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --domain) DOMAIN="${2:-}"; shift 2 ;;
     --email) EMAIL="${2:-}"; shift 2 ;;
-    --port) PORT="${2:-}"; shift 2 ;;
+    --port) PORT="${2:-}"; PORT_SET=1; shift 2 ;;
     --user) RUN_USER="${2:-}"; shift 2 ;;
     --auto-update) AUTO_UPDATE=1; shift ;;
     -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
@@ -42,7 +43,7 @@ source "$APP_DIR/deploy/apt-lib.sh"
 
 say "Memasang paket dasar"
 apt_update || die "apt-get update gagal. Cek koneksi internet VPS (lihat pesan di atas)."
-apt-get install -y -qq curl ca-certificates build-essential python3 iputils-ping git >/dev/null
+apt-get install -y -qq curl ca-certificates build-essential python3 iputils-ping iproute2 git >/dev/null
 
 NODE_MAJOR=0
 command -v node >/dev/null && NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
@@ -63,20 +64,50 @@ cd "$APP_DIR"
 sudo -u "$RUN_USER" -H npm ci --omit=dev --no-audit --no-fund --loglevel=error
 
 say "Menyiapkan file .env"
+NEW_ENV=0
 if [ ! -f .env ]; then
   cp .env.example .env
   TZ_SYS="$(timedatectl show -p Timezone --value 2>/dev/null || echo Asia/Makassar)"
-  sed -i "s|^PORT=.*|PORT=$PORT|; s|^TZ=.*|TZ=${TZ_SYS:-Asia/Makassar}|" .env
+  sed -i "s|^TZ=.*|TZ=${TZ_SYS:-Asia/Makassar}|; s|^HOST=.*|HOST=0.0.0.0|" .env
   chown "$RUN_USER":"$RUN_USER" .env
   chmod 600 .env
+  NEW_ENV=1
   echo ".env dibuat (zona waktu ${TZ_SYS:-Asia/Makassar})"
 else
-  echo ".env sudah ada, tidak diubah"
+  echo ".env sudah ada, isinya dipertahankan"
 fi
+# domain: aplikasi hanya menerima koneksi dari nginx. Tanpa --domain, HOST tidak diubah
+# (domain yang dipasang lewat web tetap aman saat install.sh dijalankan ulang).
 if [ -n "$DOMAIN" ]; then
   sed -i 's|^HOST=.*|HOST=127.0.0.1|; s|^TRUST_PROXY=.*|TRUST_PROXY=1|' .env
+fi
+
+say "Memeriksa port aplikasi"
+OLD_PORT="$(grep -E '^PORT=' .env | cut -d= -f2)"
+[ "$PORT_SET" -eq 1 ] || [ "$NEW_ENV" -eq 1 ] || PORT="${OLD_PORT:-$PORT}"
+# lepas port milik layanan ini sendiri dulu (saat install.sh dijalankan ulang)
+systemctl stop "$SERVICE" 2>/dev/null || true
+port_busy() {
+  if command -v ss >/dev/null; then ss -ltnH "( sport = :$1 )" 2>/dev/null | grep -q .
+  else (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; fi
+}
+port_owner() { ss -ltnpH "( sport = :$1 )" 2>/dev/null | grep -o 'users:(("[^"]*"' | head -1 | cut -d'"' -f2; }
+WANT="$PORT"
+while port_busy "$PORT"; do
+  PORT=$((PORT + 1))
+  [ "$PORT" -le $((WANT + 100)) ] || die "Tidak ada port kosong antara $WANT dan $((WANT + 100))."
+done
+if [ "$PORT" != "$WANT" ]; then
+  echo "Port $WANT sudah dipakai program lain ($(port_owner "$WANT" || echo '?')), memakai port $PORT."
 else
-  sed -i 's|^HOST=.*|HOST=0.0.0.0|' .env
+  echo "Port $PORT kosong."
+fi
+sed -i "s|^PORT=.*|PORT=$PORT|" .env
+grep -q '^PORT=' .env || echo "PORT=$PORT" >> .env
+# domain yang sudah terpasang: arahkan nginx ke port baru
+if [ -n "$OLD_PORT" ] && [ "$OLD_PORT" != "$PORT" ] && ls /etc/nginx/sites-available/noc-monitoring-* >/dev/null 2>&1; then
+  sed -i "s|proxy_pass http://127.0.0.1:$OLD_PORT;|proxy_pass http://127.0.0.1:$PORT;|" /etc/nginx/sites-available/noc-monitoring-*
+  nginx -t >/dev/null 2>&1 && systemctl reload nginx && echo "nginx diarahkan ke port $PORT"
 fi
 
 say "Memasang layanan systemd '$SERVICE'"
@@ -99,7 +130,8 @@ Environment=NODE_ENV=production
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
-systemctl enable --now "$SERVICE" >/dev/null
+systemctl enable "$SERVICE" >/dev/null
+systemctl restart "$SERVICE"
 sleep 2
 systemctl is-active --quiet "$SERVICE" || { journalctl -u "$SERVICE" -n 30 --no-pager; die "Layanan gagal berjalan (lihat log di atas)."; }
 
@@ -157,9 +189,12 @@ systemctl enable --now "$SERVICE-domain.path" >/dev/null
 
 IP="$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
 
+WEB_URL="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("url","") if d.get("state")=="ok" else "")' "$APP_DIR/data/domain-status.json" 2>/dev/null || true)"
 if [ -n "$DOMAIN" ]; then
   bash "$APP_DIR/deploy/add-domain.sh" "$DOMAIN" "$EMAIL" --port "$PORT" --no-banner
   URL="https://$DOMAIN"
+elif [ -n "$WEB_URL" ] && grep -q '^HOST=127.0.0.1' .env; then
+  URL="$WEB_URL"
 else
   if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
     ufw allow "$PORT"/tcp >/dev/null && echo "Firewall (ufw): port $PORT dibuka"

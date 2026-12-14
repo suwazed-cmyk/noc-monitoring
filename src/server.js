@@ -637,6 +637,16 @@ olts.on('update', (state) => {
 });
 olts.on('removed', (id) => io.to('auth').emit('olt:removed', id));
 
+server.on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    console.error(`GAGAL: port ${config.port} sudah dipakai program lain.`);
+    console.error(`Ganti PORT di file .env (mis. PORT=${config.port + 1}) lalu restart, atau jalankan ulang: sudo bash install.sh (memilih port kosong otomatis).`);
+  } else if (e.code === 'EACCES') {
+    console.error(`GAGAL: tidak punya izin memakai port ${config.port}. Pakai port di atas 1024.`);
+  } else console.error('GAGAL menjalankan server:', e.message);
+  process.exit(1);
+});
+
 server.listen(config.port, config.host, () => {
   console.log(`NOC Monitoring berjalan di http://${config.host}:${config.port}`);
   notify.attach(poller, olts);
