@@ -1,8 +1,10 @@
-# /etc/nginx/sites-available/snmp-monitor
+# Contoh konfigurasi nginx. deploy/add-domain.sh membuat file ini otomatis.
 # Set di .env: HOST=127.0.0.1 dan TRUST_PROXY=1
 server {
     listen 80;
-    server_name monitor.domainanda.com;
+    server_name noc.domainanda.com;
+
+    client_max_body_size 1m;
 
     location / {
         proxy_pass http://127.0.0.1:3000;
@@ -17,4 +19,4 @@ server {
         proxy_read_timeout 300s;
     }
 }
-# HTTPS gratis: sudo apt install certbot python3-certbot-nginx && sudo certbot --nginx -d monitor.domainanda.com
+# HTTPS gratis: sudo certbot --nginx -d noc.domainanda.com

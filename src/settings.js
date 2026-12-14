@@ -27,9 +27,16 @@ const FIELDS = {
   onuRxBad: { min: -40, max: 0, label: 'Redaman ONU buruk', unit: 'dBm' },
   oltRxBad: { min: -40, max: 0, label: 'Rx di OLT buruk', unit: 'dBm' },
   onuTempHot: { min: 30, max: 100, label: 'Suhu ONU panas', unit: '°C' },
+  pingWarn: { min: 5, max: 2000, label: 'Ping kuning mulai', unit: 'ms' },
+  pingBad: { min: 10, max: 5000, label: 'Ping merah mulai', unit: 'ms' },
 };
 if (config.pingMethod === undefined) config.pingMethod = 0;
-for (const [k, v] of Object.entries({ oltPollInterval: 20, oltStatusInterval: 30, onuRxWarn: -25, onuRxBad: -27, oltRxBad: -30, onuTempHot: 70 })) if (config[k] === undefined) config[k] = v;
+for (const [k, v] of Object.entries({ oltPollInterval: 20, oltStatusInterval: 30, onuRxWarn: -25, onuRxBad: -27, oltRxBad: -30, onuTempHot: 70, pingWarn: 60, pingBad: 150 })) if (config[k] === undefined) config[k] = v;
+
+// nilai dari .env dibatasi ke rentang yang sah (mis. POLL_INTERVAL=3 -> 5)
+for (const [k, f] of Object.entries(FIELDS)) {
+  if (typeof config[k] === 'number' && !f.options) config[k] = Math.min(f.max, Math.max(f.min, config[k]));
+}
 
 const defaultsFrom = () => Object.fromEntries(Object.keys(FIELDS).map((k) => [k, config[k]]));
 const defaults = defaultsFrom();
@@ -70,6 +77,9 @@ function update(input) {
   }
   if (merged.onuRxBad >= merged.onuRxWarn) {
     return { error: 'Batas redaman buruk harus lebih rendah (lebih negatif) dari batas waspada' };
+  }
+  if (merged.pingBad <= merged.pingWarn) {
+    return { error: 'Batas ping merah harus lebih besar dari batas kuning' };
   }
   if (merged.storeInterval < merged.pollInterval) {
     return { error: 'Interval simpan tidak boleh lebih kecil dari interval polling' };
@@ -112,6 +122,16 @@ function verifyPassword(input) {
   const a = crypto.createHash('sha256').update(pw).digest();
   const b = crypto.createHash('sha256').update(config.password).digest();
   return crypto.timingSafeEqual(a, b);
+}
+
+/** simpan/baca objek JSON di tabel settings (dipakai notifikasi) */
+function getJson(key, def) {
+  const row = qGet.get(key);
+  if (!row) return def;
+  try { return JSON.parse(row.value); } catch (_) { return def; }
+}
+function setJson(key, val) {
+  qSet.run(key, JSON.stringify(val));
 }
 
 /** true bila belum ada password (DB maupun .env): tampilkan setup wizard */
@@ -162,5 +182,7 @@ function stats() {
 
 module.exports = {
   needsSetup,
+  getJson,
+  setJson,
   sessionSecret,
   FIELDS, defaults, values, update, resetDefaults, verifyPassword, setPassword, sessionEpoch, stats };

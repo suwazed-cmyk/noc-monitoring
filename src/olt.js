@@ -461,13 +461,22 @@ class OltPoller extends EventEmitter {
       if (ts - st.lastStatus >= (config.oltStatusInterval || 30)) {
         const stat = await collectStatus(c);
         const saveOptic = ts - st.lastOpticSave >= OPTIC_SAVE_EVERY;
+        const wentDown = [], wentUp = [], wentWeak = [];
+        const badRx = thresholds().onuRxBad;
         db.transaction(() => {
           for (const [idx, s] of stat) {
             const o = st.onus.get(idx);
             if (!o) continue;
+            const label = o.name || `ONU ${o.onu_no ?? idx}`;
             if (o.status && o.status !== s.status) {
-              q.insEvent.run(st.olt.id, idx, ts, s.status === 1 ? 'online' : 'offline', s.status === 1 ? null : s.last_cause, o.name || `ONU ${o.onu_no ?? idx}`);
+              q.insEvent.run(st.olt.id, idx, ts, s.status === 1 ? 'online' : 'offline', s.status === 1 ? null : s.last_cause, label);
+              if (s.status === 1) wentUp.push({ name: label, port: o.port });
+              else if (o.status === 1) wentDown.push({ name: label, port: o.port, cause: s.last_cause });
             }
+            // redaman baru melewati batas buruk (hanya saat online)
+            const weakNow = s.status === 1 && typeof s.rx === 'number' && s.rx <= badRx;
+            if (weakNow && o._weak === false) wentWeak.push({ name: label, rx: s.rx });
+            o._weak = s.status === 1 && typeof s.rx === 'number' ? weakNow : o._weak ?? (s.status === 1 ? false : undefined);
             Object.assign(o, s);
             o.last_up = s.status === 1 && isFinite(s.online_secs) && s.online_secs !== null ? ts - s.online_secs : null;
             q.updStatus.run({ olt_id: st.olt.id, idx, ts, ...s });
@@ -476,24 +485,36 @@ class OltPoller extends EventEmitter {
         })();
         if (saveOptic) st.lastOpticSave = ts;
         st.lastStatus = ts;
+        const base = { id: st.olt.id, name: st.olt.name, host: st.olt.host };
+        if (wentDown.length) this.emit('event', { kind: 'onu_down', ...base, onus: wentDown });
+        if (wentUp.length) this.emit('event', { kind: 'onu_up', ...base, onus: wentUp });
+        if (wentWeak.length) this.emit('event', { kind: 'onu_weak', ...base, onus: wentWeak, limit: badRx });
       }
 
       st.failures = 0;
       st.updatedAt = ts;
       q.updSeen.run(ts, st.olt.id);
       if (st.olt.status !== 'up') {
+        const was = st.olt.status;
         st.olt.status = 'up';
         st.olt.last_error = null;
         q.updOltStatus.run('up', null, st.olt.id);
+        if (was === 'down') this.emit('event', { kind: 'olt_up', id: st.olt.id, name: st.olt.name, host: st.olt.host, downFor: st.downSince ? ts - st.downSince : null });
+        st.downSince = null;
       }
     } catch (e) {
       st.failures++;
       const msg = isTimeout(e) ? 'Timeout: OLT tidak merespon SNMP' : e.message;
       if (st.failures >= FAIL_LIMIT || st.olt.status !== 'up') {
+        const was = st.olt.status;
         st.olt.status = 'down';
         st.olt.last_error = msg;
         q.updOltStatus.run('down', msg, st.olt.id);
         st.uplink = null;
+        if (was === 'up') {
+          st.downSince = now();
+          this.emit('event', { kind: 'olt_down', id: st.olt.id, name: st.olt.name, host: st.olt.host, error: msg });
+        }
       }
     } finally {
       st.busy = false;

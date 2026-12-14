@@ -9,6 +9,8 @@ Monitoring banyak router MikroTik (RouterOS **v6 & v7**) lewat **SNMP v2c / v3**
 - **Resource**: CPU, RAM, disk, uptime, suhu board & CPU, voltase, model/board, versi RouterOS, firmware, serial
 - Data disimpan ke **SQLite** (rata-rata per menit, otomatis dihapus setelah `RETENTION_DAYS`)
 - Dashboard web: nilai terkini live (Socket.IO), grafik riwayat 1 jam · 6 jam · 12 jam · 24 jam · 7 hari · 30 hari (diperbarui tiap menit), mode gelap/terang, responsif
+- **Notifikasi Telegram** ke chat pribadi, grup, atau **topik** tertentu di grup; jenis notifikasi bisa dipilih (router/OLT offline, WAN pindah, ONU putus massal, redaman memburuk, dll)
+- **Riwayat kejadian** router & OLT, **backup database** sekali klik, batas warna ping bisa diatur
 - Login satu password (dibuat lewat **setup wizard** saat pertama dibuka), tambah/edit/hapus router dari dashboard (hapus router = semua datanya ikut terhapus)
 
 Stack: Node.js ≥ 18, Express, Socket.IO, net-snmp, better-sqlite3, Chart.js.
@@ -64,39 +66,48 @@ Aplikasi cukup tahu IP router yang bisa dijangkau dari VPS:
 
 ---
 
-## 2. Install di VPS (Ubuntu)
+## 2. Install di VPS (Ubuntu/Debian)
+
+Satu perintah. Skrip memasang Node.js 20 (bila belum ada), dependensi, file `.env`, dan layanan systemd `noc-monitoring` yang jalan otomatis saat VPS menyala.
 
 ```bash
-# Node.js 20 LTS
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-sudo apt install -y nodejs build-essential
+sudo apt install -y git
+sudo git clone https://github.com/suwazed-cmyk/noc-monitoring /opt/noc-monitoring
+cd /opt/noc-monitoring
 
-# Salin folder project ke VPS, contoh ke /opt
-sudo mkdir -p /opt/mikrotik-snmp-monitor && sudo chown $USER /opt/mikrotik-snmp-monitor
-# (upload isi zip ke /opt/mikrotik-snmp-monitor, mis. lewat scp / WinSCP)
-cd /opt/mikrotik-snmp-monitor
-npm install --omit=dev
+# A. akses lewat IP:      http://IP_VPS:3000
+sudo bash install.sh
 
-cp .env.example .env
-nano .env        # cek PORT, HOST, TZ. DASHBOARD_PASSWORD boleh dikosongkan
-
-npm start        # coba jalankan: buka http://IP_VPS:3000
+# B. langsung dengan domain + HTTPS (Let's Encrypt)
+sudo bash install.sh --domain noc.domainanda.com --email anda@email.com
 ```
 
-### Jalan otomatis (systemd)
+Setelah selesai, **segera buka alamatnya dan buat password** di halaman *Setup awal* (lihat bagian 3).
+
+### Pasang domain belakangan
+
+Agar dashboard dibuka lewat domain (bukan IP):
+
+1. Di pengelola DNS domain Anda, buat **record A**: `noc.domainanda.com` → IP VPS.
+2. Di VPS:
+   ```bash
+   cd /opt/noc-monitoring
+   sudo bash deploy/add-domain.sh noc.domainanda.com anda@email.com
+   ```
+   Skrip memasang nginx + sertifikat HTTPS gratis (diperpanjang otomatis), mengalihkan http → https, dan menutup akses langsung ke port 3000 (aplikasi hanya menerima koneksi dari nginx).
+3. Isi **Pengaturan → Notifikasi → Alamat dashboard** dengan `https://noc.domainanda.com` agar tautan di pesan Telegram memakai domain.
+
+Bisa dijalankan lagi untuk domain lain. Bila memakai Cloudflare, set SSL/TLS ke *Full*.
+
+### Perintah berguna
 
 ```bash
-sudo cp deploy/mikrotik-snmp-monitor.service /etc/systemd/system/
-sudo nano /etc/systemd/system/mikrotik-snmp-monitor.service   # cek User & WorkingDirectory
-sudo systemctl daemon-reload
-sudo systemctl enable --now mikrotik-snmp-monitor
-journalctl -u mikrotik-snmp-monitor -f      # lihat log
+sudo systemctl status noc-monitoring     # status
+sudo journalctl -u noc-monitoring -f     # log
+sudo bash deploy/update.sh               # perbarui dari GitHub (database dibackup dulu)
 ```
 
-### Akses dashboard
-
-- **Langsung**: `HOST=0.0.0.0`, buka port: `sudo ufw allow 3000/tcp`
-- **Lewat nginx + domain/HTTPS** (disarankan): lihat `deploy/nginx.conf.example`, set `HOST=127.0.0.1` dan `TRUST_PROXY=1`
+Pemasangan manual (tanpa skrip): `npm ci --omit=dev`, salin `.env.example` ke `.env`, lalu `npm start`. Contoh unit systemd di `deploy/noc-monitoring.service`, contoh nginx di `deploy/nginx.conf.example`.
 
 ---
 
@@ -143,6 +154,16 @@ Nilai awal dari `.env`:
 
 Router dianggap **Offline** setelah 2 kali polling gagal berturut-turut.
 
+### Notifikasi Telegram
+
+**Pengaturan → Notifikasi**: isi token bot (dari @BotFather), Chat ID (grup diawali `-100…`), dan **ID topik** bila grup memakai Topik. Klik **Kirim tes**, pilih jenis notifikasi, aktifkan, lalu **Simpan**. Panduan lengkap ada di halaman tersebut.
+
+Bila banyak ONU putus dalam satu pembacaan (bawaan ≥ 5), dikirim **satu pesan ringkasan** beserta penyebabnya (dying gasp / LOS), bukan satu pesan per ONU.
+
+### Backup
+
+**Pengaturan → Penyimpanan → Unduh backup** mengunduh salinan database lengkap. Untuk memulihkan: hentikan layanan, ganti `data/monitor.db` dengan file backup, jalankan lagi.
+
 ## 5. Uji tanpa router asli
 
 ```bash
@@ -150,7 +171,8 @@ npm install            # termasuk dev
 npm test               # uji parser data RouterOS v6 & v7
 node test/fake-agent.js 16161 public   # agen SNMP tiruan MikroTik
 # lalu tambah router host 127.0.0.1 port 16161 community public di dashboard
-node test/fake-olt.js docs/snmpwalk-olt.txt 16162   # OLT tiruan dari hasil snmpwalk
+node test/fake-olt.js                  # OLT tiruan (contoh walk anonim test/sample-olt-walk.txt)
+# atau dari snmpwalk OLT Anda sendiri: node test/fake-olt.js docs/snmpwalk-olt.txt 16162
 # lalu tambah OLT host 127.0.0.1 port 16162; tulis "5" ke /tmp/fake-olt-down untuk memutus ONU 5
 ```
 

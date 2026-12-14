@@ -12,6 +12,9 @@ const auth = require('./auth');
 const settings = require('./settings');
 const C = require('./collector');
 const { SnmpClient } = require('./snmp');
+const notify = require('./notify');
+const fs = require('fs');
+const os = require('os');
 
 // SESSION_SECRET kosong -> rahasia acak yang disimpan di database
 if (config.sessionSecretGenerated) config.sessionSecret = settings.sessionSecret();
@@ -69,8 +72,34 @@ app.post('/api/logout', (req, res) => {
 });
 
 app.get('/api/me', auth.requireAuth, (req, res) =>
-  res.json({ ok: true, pollInterval: config.pollInterval, storeInterval: config.storeInterval })
+  res.json({ ok: true, pollInterval: config.pollInterval, storeInterval: config.storeInterval, pingWarn: config.pingWarn, pingBad: config.pingBad })
 );
+
+/* ---------------- Notifikasi Telegram ---------------- */
+app.get('/api/notify', auth.requireAuth, (req, res) => res.json(notify.publicConfig()));
+app.put('/api/notify', auth.requireAuth, (req, res) => {
+  const r = notify.update(req.body);
+  if (r.error) return res.status(400).json({ error: r.error });
+  res.json(notify.publicConfig());
+});
+app.post('/api/notify/test', auth.requireAuth, wrap(async (req, res) => {
+  try {
+    await notify.test(req.body);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(400).json({ error: `Gagal mengirim: ${e.name === 'AbortError' ? 'Telegram tidak terjangkau (timeout)' : e.message}` });
+  }
+}));
+
+/* ---------------- Backup database ---------------- */
+app.get('/api/backup', auth.requireAuth, wrap(async (req, res) => {
+  const d = new Date();
+  const p2 = (n) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`;
+  const tmp = path.join(os.tmpdir(), `noc-backup-${process.pid}-${Date.now()}.db`);
+  await db.backup(tmp);
+  res.download(tmp, `noc-monitoring-${stamp}.db`, () => fs.unlink(tmp, () => {}));
+}));
 
 /* ---------------- Pengaturan ---------------- */
 app.get('/api/settings', auth.requireAuth, (req, res) =>
@@ -413,6 +442,11 @@ app.get('/api/interfaces/:id/history', auth.requireAuth, (req, res) => {
   res.json({ bucket, since, rows });
 });
 
+app.get('/api/routers/:id/events', auth.requireAuth, (req, res) => {
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 30));
+  res.json(db.prepare('SELECT ts, type, detail FROM router_events WHERE router_id = ? ORDER BY ts DESC LIMIT ?').all(Number(req.params.id), limit));
+});
+
 /* ---------------- OLT ---------------- */
 const getOltRow = (id) => db.prepare('SELECT * FROM olts WHERE id = ?').get(id);
 
@@ -558,7 +592,8 @@ olts.on('update', (state) => {
 olts.on('removed', (id) => io.to('auth').emit('olt:removed', id));
 
 server.listen(config.port, config.host, () => {
-  console.log(`MikroTik SNMP Monitor berjalan di http://${config.host}:${config.port}`);
+  console.log(`NOC Monitoring berjalan di http://${config.host}:${config.port}`);
+  notify.attach(poller, olts);
   poller.start();
   olts.start();
 });

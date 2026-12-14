@@ -11,6 +11,13 @@ const INFO_EVERY = 600; // detik, refresh info perangkat
 const FAIL_LIMIT = 2; // gagal berturut-turut sebelum dianggap down
 const RT_WINDOW = 1800; // detik data realtime yang disimpan di memori (30 menit)
 
+db.exec(`CREATE TABLE IF NOT EXISTS router_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  router_id INTEGER NOT NULL REFERENCES routers(id) ON DELETE CASCADE,
+  ts INTEGER NOT NULL, type TEXT NOT NULL, detail TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_router_events ON router_events(router_id, ts);`);
+
 const q = {
   routers: db.prepare('SELECT * FROM routers ORDER BY name COLLATE NOCASE'),
   router: db.prepare('SELECT * FROM routers WHERE id = ?'),
@@ -29,6 +36,8 @@ const q = {
   updInfo: db.prepare(`UPDATE routers SET sys_name=@sys_name, model=@model, board=@board, ros_version=@ros_version,
     firmware=@firmware, serial=@serial WHERE id=@id`),
   updStatus: db.prepare('UPDATE routers SET status = ?, last_error = ? WHERE id = ?'),
+  insEvent: db.prepare('INSERT INTO router_events (router_id, ts, type, detail) VALUES (?, ?, ?, ?)'),
+  lastDown: db.prepare("SELECT ts FROM router_events WHERE router_id = ? AND type = 'down' ORDER BY ts DESC LIMIT 1"),
   updSeen: db.prepare('UPDATE routers SET last_seen = ? WHERE id = ?'),
   insRes: db.prepare(`INSERT INTO resource_samples (router_id, ts, cpu, mem_used, mem_total, disk_used, disk_total,
     temperature, cpu_temperature, voltage, uptime, pppoe, hotspot, ping_ms, ping_loss)
@@ -307,9 +316,16 @@ class Poller extends EventEmitter {
       r.last_seen = now();
       r.last_error = null;
       if (r.status !== 'up') {
+        const was = r.status;
         r.status = 'up';
         q.updStatus.run('up', null, r.id);
         q.updSeen.run(r.last_seen, r.id);
+        if (was === 'down') {
+          const d = q.lastDown.get(r.id);
+          const downFor = d ? now() - d.ts : null;
+          q.insEvent.run(r.id, now(), 'up', null);
+          this.emit('event', { kind: 'router_up', id: r.id, name: r.name, host: r.host, downFor });
+        }
       }
     } catch (err) {
       st.failures++;
@@ -323,6 +339,8 @@ class Poller extends EventEmitter {
         st.latest.traffic.clear();
         st.counters.clear();
         q.updStatus.run('down', msg, r.id);
+        q.insEvent.run(r.id, now(), 'down', msg);
+        this.emit('event', { kind: 'router_down', id: r.id, name: r.name, host: r.host, error: msg });
       }
     } finally {
       st.busy = false;
@@ -444,9 +462,14 @@ class Poller extends EventEmitter {
       for (const f of st.ifaces) if (f.is_uplink && !ids.includes(f.id)) q.unWan.run(f.id);
       for (const id of ids) q.setWan.run(id);
     })();
+    const before = st.ifaces.filter((f) => f.is_uplink).map((f) => f.name).join(', ');
     st.ifaces = q.ifaces.all(r.id);
     const names = st.ifaces.filter((f) => f.is_uplink).map((f) => f.name).join(', ');
     console.log(`[wan] ${r.name}: WAN otomatis -> ${names} (${w.source})`);
+    if (before && before !== names) {
+      q.insEvent.run(r.id, now(), 'wan', `${before} → ${names}`);
+      this.emit('event', { kind: 'wan_change', id: r.id, name: r.name, host: r.host, from: before, to: names });
+    }
   }
 
   /** Pengaturan interface per router: daftar yang dipantau + WAN ('auto' atau id interface) */
@@ -610,6 +633,7 @@ class Poller extends EventEmitter {
       const a = db.prepare('DELETE FROM traffic_samples WHERE ts < ?').run(cutoff).changes;
       const b = db.prepare('DELETE FROM resource_samples WHERE ts < ?').run(cutoff).changes;
       db.prepare('DELETE FROM wan_samples WHERE ts < ?').run(cutoff);
+      db.prepare('DELETE FROM router_events WHERE ts < ?').run(now() - 365 * 86400);
       const dcut = now() - config.dailyRetentionDays * 86400;
       for (const t of ['daily_resource', 'daily_traffic', 'daily_wan']) db.prepare(`DELETE FROM ${t} WHERE day < ?`).run(dcut);
       if (a + b > 0) console.log(`[cleanup] hapus ${a} sampel trafik & ${b} sampel resource lama`);

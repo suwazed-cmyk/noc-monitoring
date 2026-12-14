@@ -2,7 +2,7 @@
 /**
  * Agen SNMP tiruan OLT dari file hasil snmpwalk (untuk uji tanpa OLT asli).
  * Jalankan: node test/fake-olt.js [file-walk] [port] [community]
- * Bawaan: docs/snmpwalk-olt.txt (hasil snmpwalk OLT Anda sendiri, tidak ikut di repo), port 16162, community public.
+ * Bawaan: docs/snmpwalk-olt.txt, port 16162, community public.
  *
  * Supaya ada trafik, counter ifHC & trafik ONU dinaikkan terus.
  * Untuk mensimulasikan ONU putus: tulis nomor ONU ke /tmp/fake-olt-down (mis. "5,9").
@@ -12,7 +12,9 @@ const path = require('path');
 const dgram = require('dgram');
 const { Ber } = require('asn1-ber');
 
-const file = process.argv[2] || path.join(__dirname, '..', 'docs', 'snmpwalk-olt.txt');
+// walk OLT Anda sendiri (docs/snmpwalk-olt.txt, tidak ikut di repo) atau contoh anonim bawaan
+const own = path.join(__dirname, '..', 'docs', 'snmpwalk-olt.txt');
+const file = process.argv[2] || (fs.existsSync(own) ? own : path.join(__dirname, 'sample-olt-walk.txt'));
 const port = Number(process.argv[3] || 16162);
 const community = process.argv[4] || 'public';
 
@@ -21,7 +23,7 @@ const T = { int: 0x02, str: 0x04, oid: 0x06, ip: 0x40, c32: 0x41, g32: 0x42, tt:
 /* ---------- baca file walk ---------- */
 const data = new Map(); // oid -> { t, v }
 const extra = path.join(path.dirname(file), 'snmpwalk-olt-34592.txt'); // CPU/memori/suhu OLT (jalur 34592)
-const text = fs.readFileSync(file, 'utf8') + (fs.existsSync(extra) ? '\n' + fs.readFileSync(extra, 'utf8') : '');
+const text = fs.readFileSync(file, 'latin1') + (file !== extra && fs.existsSync(extra) && file === own ? '\n' + fs.readFileSync(extra, 'latin1') : '');
 for (const line of text.split(/\r?\n/)) {
   const m = line.match(/^\.?([\d.]+) = ([\w-]+): ?(.*)$/);
   if (!m) continue;

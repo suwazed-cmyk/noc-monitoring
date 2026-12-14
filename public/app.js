@@ -1,4 +1,4 @@
-/* MikroTik SNMP Monitor - dashboard */
+/* NOC Monitoring - dashboard */
 (() => {
   'use strict';
 
@@ -145,7 +145,7 @@
       <div class="login-wrap">
         <form class="login" id="login-form">
           <span class="login-wm">${ICON.router}</span>
-          <div class="login-brand">${logo()}<div><b>MikroTik SNMP Monitor</b><small>Trafik · PPPoE · Hotspot · Resource</small></div></div>
+          <div class="login-brand">${logo()}<div><b>NOC Monitoring</b><small>MikroTik · OLT · ONU</small></div></div>
           <label class="field">Password
             <input type="password" name="password" autocomplete="current-password" autofocus required>
           </label>
@@ -205,6 +205,10 @@
     });
   }
 
+  // batas warna ping (bisa diatur di Pengaturan)
+  const PW = () => S.pingWarn || 60;
+  const PB = () => S.pingBad || 150;
+
   const svg = (d) => `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const ICON = {
     grid: svg('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'),
@@ -224,6 +228,7 @@
     pulse: svg('<path d="M3 12h4l3-8 4 16 3-8h4"/>'),
     cpu: svg('<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>'),
     mem: svg('<rect x="2" y="7" width="20" height="10" rx="2"/><path d="M6 7v10M10 7v10M14 7v10M18 7v10"/>'),
+    bell: svg('<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'),
     disk: svg('<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/>'),
     temp: svg('<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/>'),
     down: svg('<path d="M12 4v16M5 13l7 7 7-7"/>'),
@@ -251,7 +256,7 @@
     $('#app').innerHTML = `
       <div class="shell" id="shell">
         <aside class="side" id="side">
-          <a class="side-brand" href="#/">${logo()}<span><b>SNMP Monitor</b><small>MikroTik · Fleet</small></span></a>
+          <a class="side-brand" href="#/">${logo()}<span><b>NOC Monitoring</b><small>MikroTik · OLT</small></span></a>
           <nav class="side-nav" id="nav">
             <div class="side-label">Menu</div>
             <a href="#/" data-nav="fleet" title="Dashboard">${ICON.dash}<span class="nl">Dashboard</span></a>
@@ -298,6 +303,8 @@
     try {
       const me = await api('GET', '/api/me');
       S.pollInterval = me.pollInterval;
+      S.pingWarn = me.pingWarn || 60;
+      S.pingBad = me.pingBad || 150;
       const list = await api('GET', '/api/routers');
       S.routers = new Map(list.map((r) => [r.id, r]));
       const ol = await api('GET', '/api/olts').catch(() => []);
@@ -415,29 +422,23 @@
           <div class="section-head dsec"><h2>${ICON.olt}OLT & ONU</h2><a class="btn sm" href="#/olts">Lihat OLT</a></div>
           <div class="minis fleet-minis" id="f-olt"></div>
         </div>
-        <div class="section-head">
-          <h2>Grafik</h2>
-          <div class="seg" id="f-range">${RANGES.map(([k, l]) => `<button data-r="${k}" class="${F.range === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-        </div>
         <div class="traffic-row">
           <div class="card chart-card tchart">
-            <div class="card-head"><div><h3>Network Traffic</h3><div class="sub">Gabungan WAN semua router</div></div></div>
+            <div class="card-head"><div><h3>Network Traffic</h3><div class="sub">Gabungan WAN semua router</div></div>
+              <label class="range-pick" title="Rentang waktu untuk semua grafik di halaman ini">${ICON.clock}<select id="f-range">${RANGES.map(([k, l]) => `<option value="${k}" ${F.range === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
             <div class="chart-box"><canvas id="fc-wan"></canvas></div>
           </div>
           <div class="card tstats" id="f-tstats"></div>
         </div>
         <div class="chart-grid" id="f-cgrid">
-          <div class="card chart-card"><div class="card-head"><div><h3>Total User Aktif</h3><div class="sub">PPPoE & hotspot semua router</div></div><div class="pstat" id="fc-users-stat"></div></div><div class="chart-box"><canvas id="fc-users"></canvas></div></div>
-          <div class="card chart-card" id="fc-onl-card" hidden><div class="card-head"><div><h3>ONU Online</h3><div class="sub">Gabungan semua OLT</div></div><div class="pstat" id="fc-onl-stat"></div></div><div class="chart-box"><canvas id="fc-onl"></canvas></div></div>
+          <div class="card chart-card"><div class="card-head"><div><h3>Total User Aktif</h3><div class="sub">PPPoE & hotspot semua router</div></div></div><div class="chart-box"><canvas id="fc-users"></canvas></div><div class="chart-foot"><div class="pstat" id="fc-users-stat"></div></div></div>
+          <div class="card chart-card" id="fc-onl-card" hidden><div class="card-head"><div><h3>ONU Online</h3><div class="sub">Gabungan semua OLT</div></div></div><div class="chart-box"><canvas id="fc-onl"></canvas></div><div class="chart-foot"><div class="pstat" id="fc-onl-stat"></div></div></div>
         </div>
       </div>`;
-    $$('#f-range button').forEach((b) => {
-      b.onclick = () => {
-        F.range = b.dataset.r;
-        $$('#f-range button').forEach((x) => x.classList.toggle('on', x === b));
-        renderFleetCharts();
-      };
-    });
+    $('#f-range').onchange = (e) => {
+      F.range = e.target.value;
+      renderFleetCharts();
+    };
     drawSummary();
     drawOltSummary();
     renderFleetCharts();
@@ -584,7 +585,7 @@
   function fmtPing(p, withLoss = true) {
     if (!p || (p.ms === null && !p.loss)) return '<span class="muted">–</span>';
     if (p.ms === null) return '<span class="ping bad">timeout</span>';
-    const cls = p.loss > 0 || p.ms >= 150 ? 'bad' : p.ms >= 60 ? 'warn' : 'ok';
+    const cls = p.loss > 0 || p.ms >= PB() ? 'bad' : p.ms >= PW() ? 'warn' : 'ok';
     const ms = p.ms < 10 ? p.ms.toFixed(1) : Math.round(p.ms);
     return `<span class="ping ${cls}">${ms} ms</span>${withLoss && p.loss > 0 ? `<small class="loss">loss ${p.loss}%</small>` : ''}`;
   }
@@ -623,7 +624,7 @@
     const m = (cls, icon, l, v, sub) =>
       `<div class="mini v2 click ${cls}" data-go="${link}" role="button" tabindex="0"><div class="mi-top"><span class="l">${l}</span><span class="mi">${icon}</span></div><b>${v}</b><small>${sub || '&nbsp;'}</small></div>`;
     const avgPing = pings.length ? avgOf(pings.map((p) => p.ms)) : null;
-    const pingCls = lossy.length || (isNum(avgPing) && avgPing >= 150) ? 'hot' : isNum(avgPing) && avgPing >= 60 ? 'warnc' : isNum(avgPing) ? 'ok' : '';
+    const pingCls = lossy.length || (isNum(avgPing) && avgPing >= PB()) ? 'hot' : isNum(avgPing) && avgPing >= PW() ? 'warnc' : isNum(avgPing) ? 'ok' : '';
     const avgCpu = avgOf(cpus);
     const avgTemp = avgOf(temps);
     const pppoe = sum((r) => r.counts?.pppoe), hs = sum((r) => r.counts?.hotspot);
@@ -666,7 +667,7 @@
     const p = r.ping;
     const pingTxt = !p || (p.ms === null && !p.loss) ? dash
       : p.ms === null ? '<span class="ping bad">timeout</span>'
-      : `<span class="ping ${p.loss > 0 || p.ms >= 150 ? 'bad' : p.ms >= 60 ? 'warn' : 'ok'}">${p.ms < 10 ? p.ms.toFixed(1) : Math.round(p.ms)} ms</span>`;
+      : `<span class="ping ${p.loss > 0 || p.ms >= PB() ? 'bad' : p.ms >= PW() ? 'warn' : 'ok'}">${p.ms < 10 ? p.ms.toFixed(1) : Math.round(p.ms)} ms</span>`;
     const lossTxt = p && isNum(p.loss) ? `<span class="${p.loss > 0 ? 't-bad' : 'muted'}">${p.loss}%</span>` : dash;
     const bar = (v) => (isNum(v) ? `<span class="cbar"><b>${fmtPct(v)}</b><i class="bar"><i class="${level(v)}" style="width:${Math.min(100, v)}%"></i></i></span>` : dash);
     const sub = r.status === 'down' && r.last_error ? `<span class="err" title="${esc(r.last_error)}">${esc(shortErr(r.last_error))}</span>` : esc(r.host);
@@ -930,6 +931,10 @@
             <tbody id="d-ifaces"></tbody>
           </table></div>
         </div>
+        <div class="card list-card">
+          <div class="card-head"><div><h3>Riwayat Kejadian</h3><div class="sub">Router offline / online kembali & WAN berpindah</div></div></div>
+          <div id="d-events" class="evlist"><div class="empty-list muted">Memuat…</div></div>
+        </div>
       </div>`;
     $('#d-edit').onclick = async () => {
       try {
@@ -1013,7 +1018,7 @@
     const sla = r.sla?.d30;
     const slaCls = !isNum(sla) ? '' : sla >= 99.5 ? 'ok' : sla >= 98 ? 'warnc' : 'hot';
     const fmtSla = (v) => (isNum(v) ? `${v >= 99.995 ? '100' : v.toFixed(2).replace('.', ',')}%` : '–');
-    const pingCls = !p ? '' : p.ms === null || p.loss > 0 || p.ms >= 150 ? 'hot' : p.ms >= 60 ? 'warnc' : '';
+    const pingCls = !p ? '' : p.ms === null || p.loss > 0 || p.ms >= PB() ? 'hot' : p.ms >= PW() ? 'warnc' : '';
     const lossTxt = p && isNum(p.loss) ? `<span class="${p.loss > 0 ? 't-bad' : ''}">loss ${p.loss}%</span>` : '';
     $('#d-kpis').innerHTML = [
       m('', ICON.updown, 'Trafik WAN', duo(r.uplink?.rx, r.uplink?.tx), esc(wan)),
@@ -1097,7 +1102,23 @@
     if (b) b.textContent = fmtBps(tx);
   }
 
+  async function loadRouterEvents(id) {
+    const box = $('#d-events');
+    if (!box) return;
+    S.detail.evAt = Date.now();
+    try {
+      const rows = await api('GET', `/api/routers/${id}/events?limit=50`);
+      if (S.view !== 'detail' || S.detail.id !== id) return;
+      const TXT = { down: 'Offline', up: 'Online kembali', wan: 'WAN berpindah' };
+      box.innerHTML = rows.length
+        ? rows.map((e) => `<div class="ev ${e.type === 'up' ? 'online' : e.type === 'down' ? 'offline' : 'wan'}"><span class="dot ${e.type === 'down' ? 'down' : e.type === 'up' ? 'up' : 'warn'}"></span>
+            <span class="ev-t mono">${fmtTime(e.ts, true)}</span><b>${TXT[e.type] || esc(e.type)}</b><span class="ev-m">${esc(e.detail || '')}</span></div>`).join('')
+        : '<div class="empty-list muted">Belum ada kejadian tercatat. Dicatat saat router offline, online kembali, atau WAN berpindah.</div>';
+    } catch (_) {}
+  }
+
   function updateDetail(r, first) {
+    if (first || Date.now() - (S.detail.evAt || 0) > 30000) loadRouterEvents(r.id);
     detailHeader(r);
     const curIf = r.interfaces.find((f) => f.id === S.detail.ifaceId);
     if (curIf) setLiveTraffic('#d-tstats', curIf.rx, curIf.tx);
@@ -1398,6 +1419,8 @@
       tab: 'poll',
       desc: 'Latensi & packet loss dari server ke tiap router.',
       fields: [
+        ['pingWarn', 'Latensi mulai nilai ini ditandai kuning (lambat).'],
+        ['pingBad', 'Latensi mulai nilai ini ditandai merah. Packet loss atau timeout selalu merah.'],
         ['pingMethod', 'SNMP: mengukur waktu balasan SNMP (UDP 161), tidak perlu membuka ICMP di firewall router; angkanya sedikit lebih tinggi (+1–2 ms) karena termasuk waktu proses SNMP. ICMP: ping biasa, perlu ICMP diizinkan dari IP server.'],
       ],
     },
@@ -1434,6 +1457,7 @@
     ['poll', 'Polling & Koneksi', 'pulse', 'Seberapa sering data router diambil, timeout SNMP & metode ping'],
     ['olt', 'OLT & ONU', 'olt', 'Interval polling OLT & batas warna redaman / suhu ONU'],
     ['data', 'Penyimpanan', 'disk', 'Lama riwayat disimpan & isi database'],
+    ['notif', 'Notifikasi', 'bell', 'Kirim pemberitahuan ke Telegram (chat, grup, atau topik grup)'],
     ['akun', 'Login & Keamanan', 'tag', 'Lama sesi login & password dashboard'],
   ];
   function setSetTab(t, first) {
@@ -1443,6 +1467,7 @@
     secs.forEach((x) => (x.hidden = x.dataset.tab !== t));
     $('#set-body').classList.toggle('one', secs.filter((x) => !x.hidden).length < 2);
     $('#set-sub').textContent = SET_TABS.find((x) => x[0] === t)[3];
+    $('#set-act').hidden = t === 'notif';
     if (!first) history.replaceState(null, '', `#/settings/${t}`);
   }
 
@@ -1493,7 +1518,9 @@
       <div><span class="l">Sampel trafik</span><b>${fmtNum(stats.trafficSamples)}</b></div>
       <div><span class="l">Sampel resource</span><b>${fmtNum(stats.resourceSamples)}</b></div>
       <div><span class="l">Data tertua</span><b>${stats.oldest ? fmtTime(stats.oldest, true) : '–'}</b></div>
-    </div><div class="hint mono" style="margin-top:8px">${esc(stats.dbPath)}</div>`;
+    </div><div class="hint mono" style="margin-top:8px">${esc(stats.dbPath)}</div>
+    <div class="backup-row"><div><b>Backup database</b><div class="hint">Unduh salinan lengkap database (router, OLT, riwayat, pengaturan). Simpan di tempat aman: berisi community SNMP.</div></div>
+      <a class="btn" href="/api/backup" download>${ICON.disk}<span>Unduh backup</span></a></div>`;
     const pwHtml = `<div class="set-head"><h3>Ganti password dashboard</h3><div class="muted small">Password untuk masuk ke dashboard ini.</div></div>
     <form id="pw-form" class="pw-form" autocomplete="off">
       <div class="form-grid">
@@ -1513,9 +1540,12 @@
         </section>`
       ).join('')}
     </form>
-    <section class="card set-card" data-tab="akun">${pwHtml}</section>`;
+    <section class="card set-card" data-tab="akun">${pwHtml}</section>
+    <section class="card set-card" data-tab="notif" id="notif-card"><div class="muted">Memuat…</div></section>
+    <section class="card set-card" data-tab="notif">${NOTIF_HELP}</section>`;
     $('#set-body').className = 'set-grid';
     $('#set-act').hidden = false;
+    loadNotify();
     $$('#set-tabs button').forEach((b) => (b.onclick = () => setSetTab(b.dataset.t)));
     const ht = location.hash.split('/')[2];
     setSetTab(SET_TABS.some((t) => t[0] === ht) ? ht : S.setTab || 'poll', true);
@@ -1526,6 +1556,8 @@
       try {
         const r = await api('PUT', '/api/settings', body);
         S.pollInterval = r.values.pollInterval;
+        S.pingWarn = r.values.pingWarn;
+        S.pingBad = r.values.pingBad;
         toast(r.changed.length ? 'Pengaturan disimpan & langsung berlaku' : 'Tidak ada perubahan');
       } catch (err) { toast(err.message, true); }
     };
@@ -1544,6 +1576,62 @@
         f.reset();
         toast('Password diganti');
       } catch (err) { toast(err.message, true); }
+    };
+  }
+
+  /* ---------- Pengaturan: notifikasi Telegram ---------- */
+  const NOTIF_HELP = `<div class="set-head"><h3>Cara menyiapkan</h3><div class="muted small">Sekali saja, ±5 menit.</div></div>
+    <ol class="howto">
+      <li><b>Buat bot:</b> chat <span class="mono">@BotFather</span> di Telegram → <span class="mono">/newbot</span> → ikuti langkahnya. Salin <b>token</b> yang diberikan.</li>
+      <li><b>Masukkan bot ke grup</b> tujuan. Bila grup memakai <b>Topik</b>, bot cukup jadi anggota biasa (beri izin kirim pesan).</li>
+      <li><b>Chat ID grup:</b> kirim pesan apa saja di grup, lalu buka <span class="mono">https://api.telegram.org/bot&lt;TOKEN&gt;/getUpdates</span> di browser. Cari <span class="mono">"chat":{"id":-100…}</span>. Angka itu (diawali <span class="mono">-100</span>) adalah Chat ID. Untuk chat pribadi, kirim <span class="mono">/start</span> ke bot lalu cari id Anda dengan cara yang sama.</li>
+      <li><b>ID topik</b> (opsional): kirim pesan di dalam topik yang diinginkan, lalu di getUpdates cari <span class="mono">"message_thread_id"</span>. Atau klik kanan pesan di topik → <i>Copy Message Link</i>: tautan <span class="mono">t.me/c/…/<b>123</b>/456</span>, angka <b>123</b> adalah ID topik. Kosongkan untuk kirim ke topik umum / chat biasa.</li>
+      <li>Klik <b>Kirim tes</b>. Bila pesan tes masuk, centang jenis notifikasi, aktifkan, lalu <b>Simpan</b>.</li>
+    </ol>
+    <div class="hint">Notifikasi dikirim dari server ini, jadi server perlu bisa mengakses <span class="mono">api.telegram.org</span>.</div>`;
+
+  async function loadNotify() {
+    const box = $('#notif-card');
+    if (!box) return;
+    let c;
+    try { c = await api('GET', '/api/notify'); } catch (e) { box.textContent = e.message; return; }
+    const groups = {};
+    for (const [k, v] of Object.entries(c.eventList)) (groups[v.group] ||= []).push([k, v]);
+    const st = c.status || {};
+    const stTxt = st.lastError && (!st.lastOk || st.lastErrorAt > st.lastOk)
+      ? `<span class="t-bad">Pengiriman terakhir gagal: ${esc(st.lastError)}</span>`
+      : st.lastOk ? `<span class="t-ok">Terakhir terkirim ${fmtTime(Math.floor(st.lastOk / 1000), true)}</span> · ${fmtNum(st.sent)} pesan sejak server menyala` : '';
+    box.innerHTML = `<form id="notif-form" autocomplete="off">
+      <div class="set-head"><h3>Telegram</h3><div class="muted small">Pemberitahuan otomatis saat ada kejadian penting.</div></div>
+      <label class="switch-row"><input type="checkbox" name="enabled" ${c.enabled ? 'checked' : ''}><span><b>Aktifkan notifikasi</b><small>Matikan sementara tanpa menghapus pengaturan.</small></span></label>
+      <div class="form-grid">
+        <label class="field">Token bot<input name="token" type="password" placeholder="${c.tokenSet ? `tersimpan (${esc(c.tokenHint)}) · kosongkan = tetap` : '123456789:AAE…'}" autocomplete="off"></label>
+        <label class="field">Chat ID (grup / pribadi)<input name="chatId" value="${esc(c.chatId)}" placeholder="-1001234567890"></label>
+        <label class="field">ID topik (opsional)<input name="threadId" value="${esc(c.threadId)}" placeholder="kosongkan bila tanpa topik" inputmode="numeric"></label>
+        <label class="field">Alamat dashboard (opsional)<input name="baseUrl" value="${esc(c.baseUrl)}" placeholder="https://noc.domainanda.com"></label>
+      </div>
+      <div class="hint">Alamat dashboard dipakai untuk tautan "Buka di dashboard" di setiap pesan.</div>
+      <div class="ev-pick">${Object.entries(groups).map(([g, items]) => `<div class="ev-group"><div class="ev-gh">${esc(g)}</div>${items.map(([k, v]) => `<label class="chk"><input type="checkbox" name="ev_${k}" ${c.events[k] ? 'checked' : ''}><span>${esc(v.label)}</span></label>`).join('')}</div>`).join('')}</div>
+      <label class="field inline">Dianggap "banyak ONU putus" bila minimal
+        <span class="unit-input sm"><input name="massMin" type="number" min="2" max="500" value="${c.massMin}"><span>ONU</span></span></label>
+      <div class="hint">Bila sejumlah ONU putus dalam satu pembacaan status, dikirim <b>satu pesan ringkasan</b>, bukan satu pesan per ONU. Pada jumlah di bawahnya, ONU putus dikirim hanya bila "ONU putus (satu per satu)" dicentang.</div>
+      <div class="notif-act"><span class="small" id="notif-st">${stTxt}</span>
+        <button type="button" class="btn" id="notif-test">${ICON.bell}<span>Kirim tes</span></button>
+        <button type="submit" class="btn primary">Simpan</button></div>
+    </form>`;
+    const f = $('#notif-form');
+    const body = () => ({
+      enabled: f.enabled.checked, token: f.token.value, chatId: f.chatId.value, threadId: f.threadId.value, baseUrl: f.baseUrl.value, massMin: Number(f.massMin.value),
+      events: Object.fromEntries(Object.keys(c.eventList).map((k) => [k, f[`ev_${k}`].checked])),
+    });
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      try { await api('PUT', '/api/notify', body()); toast('Pengaturan notifikasi disimpan'); loadNotify(); } catch (err) { toast(err.message, true); }
+    };
+    $('#notif-test').onclick = async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      try { await api('POST', '/api/notify/test', body()); toast('Pesan tes terkirim. Cek Telegram Anda.'); } catch (err) { toast(err.message, true); } finally { b.disabled = false; }
     };
   }
 

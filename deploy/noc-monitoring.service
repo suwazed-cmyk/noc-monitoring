@@ -1,13 +1,13 @@
+# Contoh unit systemd. install.sh membuat file ini otomatis di /etc/systemd/system/.
 [Unit]
-Description=MikroTik SNMP Monitor
+Description=NOC Monitoring (MikroTik & OLT via SNMP)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-# Ganti 'suwada' & path jika berbeda
-User=suwada
-WorkingDirectory=/opt/mikrotik-snmp-monitor
+User=nocmon
+WorkingDirectory=/opt/noc-monitoring
 ExecStart=/usr/bin/node src/server.js
 Restart=always
 RestartSec=5

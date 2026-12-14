@@ -1,5 +1,5 @@
 /* =====================================================================
-   MikroTik SNMP Monitor — gaya mengikuti sistem desain Bilingku (gk-ui):
+   NOC Monitoring — gaya mengikuti sistem desain Bilingku (gk-ui):
    sidebar navy, slate, aksen biru, Plus Jakarta Sans + JetBrains Mono.
    ===================================================================== */
 @font-face{font-family:"Plus Jakarta Sans";font-style:normal;font-display:swap;font-weight:200 800;src:url(fonts/bk-jakarta-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
@@ -1123,3 +1123,35 @@ html, body { min-width: 1240px; }
 /* legenda grafik lebih dekat ke garis kepala kartu */
 .chart-card > .card-head + .chart-box, .chart-card > .card-head ~ .chart-box { margin-top: -8px; }
 .login.setup .setup-note { margin: -4px 0 2px; font-size: 13px; line-height: 1.55; color: var(--muted); }
+
+/* ===== Pengaturan: backup ===== */
+.backup-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.backup-row b { font-size: 13.5px; }
+.backup-row .btn { flex: none; }
+
+/* ===== Pengaturan: notifikasi ===== */
+#notif-form { display: grid; gap: 14px; }
+.switch-row { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); cursor: pointer; }
+.switch-row input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); }
+.switch-row span { display: flex; flex-direction: column; gap: 2px; }
+.switch-row small { color: var(--muted); font-size: 12px; }
+.ev-pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.ev-group { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 7px; align-content: start; }
+.ev-gh { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--label); }
+.chk { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.chk input { width: 15px; height: 15px; accent-color: var(--accent); }
+.field.inline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.unit-input.sm { width: 140px; }
+.notif-act { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 4px; border-top: 1px solid var(--line); padding-top: 14px; }
+.notif-act #notif-st { margin-right: auto; color: var(--muted); }
+.howto { margin: 0; padding-left: 20px; display: grid; gap: 10px; font-size: 13px; line-height: 1.55; color: var(--text-2); }
+.howto .mono { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; word-break: break-all; }
+
+/* riwayat kejadian router */
+.dot.warn { background: var(--warn-dot, #f59e0b); }
+#notif-form > *:not(.set-head) { margin-left: 18px; margin-right: 18px; }
+#notif-form > .notif-act { margin-bottom: 16px; }
+#notif-form > .switch-row { margin-top: 4px; }
+.ev-pick { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.howto { margin: 4px 18px 12px 18px; }
+.howto + .hint { margin: 0 18px 18px; }
