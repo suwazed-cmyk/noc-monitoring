@@ -108,7 +108,6 @@ Agar dashboard dibuka lewat domain (bukan IP):
    sudo bash deploy/add-domain.sh noc.domainanda.com
    ```
    Skrip memakai Caddy: sertifikat HTTPS gratis (diperpanjang otomatis), http dialihkan ke https, dan akses langsung ke port aplikasi ditutup (aplikasi hanya menerima koneksi dari Caddy). Konfigurasi ada di `/etc/caddy/sites/noc-monitoring.caddy`, sehingga bisa berdampingan dengan Gerbangku Lite di Caddy yang sama.
-3. Isi **Pengaturan → Notifikasi → Alamat dashboard** dengan `https://noc.domainanda.com` agar tautan di pesan Telegram memakai domain.
 
 Bisa dijalankan lagi untuk domain lain. Bila memakai Cloudflare, set SSL/TLS ke *Full*.
 
@@ -177,7 +176,11 @@ Bila banyak ONU putus dalam satu pembacaan (bawaan ≥ 5), dikirim **satu pesan 
 
 ### Backup
 
-**Pengaturan → Penyimpanan → Unduh backup** mengunduh salinan database lengkap. Untuk memulihkan: hentikan layanan, ganti `data/monitor.db` dengan file backup, jalankan lagi.
+**Pengaturan → Penyimpanan → Unduh backup** mengunduh salinan database lengkap (router, OLT, riwayat, pengaturan, password dashboard).
+
+**Pengaturan → Penyimpanan → Pulihkan dari backup**: pilih berkas `.db`, server memeriksa isinya dan menampilkan jumlah router/OLT, lalu setelah dikonfirmasi database diganti dan aplikasi dijalankan ulang otomatis. Database sebelumnya disimpan sebagai `data/monitor.db.sebelum-pulih`. Setelah pulih, login dengan password yang ada di backup.
+
+Cara manual lewat terminal: hentikan layanan, ganti `data/monitor.db` dengan berkas backup (hapus `monitor.db-wal` dan `monitor.db-shm`), lalu jalankan lagi.
 
 ## 5. Uji tanpa router asli
 

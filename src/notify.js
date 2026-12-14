@@ -23,7 +23,6 @@ const DEFAULT = {
   chatId: '',
   threadId: '',
   massMin: 5,
-  baseUrl: '',
   lang: 'id',
   events: Object.fromEntries(Object.entries(EVENTS).map(([k, v]) => [k, v.def])),
 };
@@ -35,6 +34,7 @@ let sending = false;
 
 function load() {
   const c = { ...DEFAULT, ...settings.getJson('notify', {}) };
+  delete c.baseUrl; // tautan dashboard di pesan sudah tidak dipakai
   c.events = { ...DEFAULT.events, ...(c.events || {}) };
   return c;
 }
@@ -60,7 +60,6 @@ function update(body) {
   if (b.clearToken) next.token = '';
   next.chatId = String(b.chatId ?? '').trim();
   next.threadId = String(b.threadId ?? '').trim();
-  next.baseUrl = String(b.baseUrl ?? '').trim().replace(/\/+$/, '');
   const m = parseInt(b.massMin, 10);
   next.massMin = Number.isFinite(m) && m >= 2 && m <= 500 ? m : DEFAULT.massMin;
   next.lang = b.lang === 'en' ? 'en' : 'id';
@@ -68,7 +67,6 @@ function update(body) {
   if (next.token && !/^\d+:[\w-]{20,}$/.test(next.token)) return { error: 'Format token bot tidak valid (contoh: 123456789:AAE…)' };
   if (next.chatId && !/^-?\d+$/.test(next.chatId) && !/^@\w{4,}$/.test(next.chatId)) return { error: 'Chat ID harus angka (grup diawali -100…) atau @namakanal' };
   if (next.threadId && !/^\d+$/.test(next.threadId)) return { error: 'ID topik harus angka' };
-  if (next.baseUrl && !/^https?:\/\/[^\s]+$/i.test(next.baseUrl)) return { error: 'Alamat dashboard harus diawali http:// atau https://' };
   if (next.enabled && (!next.token || !next.chatId)) return { error: 'Isi token bot dan chat ID sebelum mengaktifkan notifikasi' };
   cfg = next;
   settings.setJson('notify', cfg);
@@ -81,7 +79,7 @@ const MSG = {
     'Router offline': 'Router offline', 'Router online kembali': 'Router back online', 'Offline selama': 'Offline for', 'WAN berpindah': 'WAN changed',
     'OLT offline': 'OLT offline', 'OLT online kembali': 'OLT back online', 'ONU putus bersamaan': 'ONUs down at once', 'Penyebab': 'Cause',
     'ONU putus': 'ONU down', 'ONU tersambung kembali': 'ONU reconnected', 'Redaman ONU memburuk': 'ONU signal degraded', 'tidak diketahui': 'unknown',
-    'lainnya': 'other', 'dan': 'and', 'lainnya2': 'more', 'Buka di dashboard': 'Open in dashboard',
+    'lainnya': 'other', 'dan': 'and', 'lainnya2': 'more',
     'Tes notifikasi NOC Monitoring': 'NOC Monitoring test notification', 'Notifikasi akan dikirim ke chat': 'Notifications will be sent to this chat',
     ' / topik': ' / topic', ' ini.': '.',
     'dying gasp (listrik padam)': 'dying gasp (power loss)', 'LOS (kabel/optik putus)': 'LOS (fiber/cable cut)', 'reboot': 'reboot',
@@ -97,7 +95,6 @@ function dur(sec) {
   return `${d}d ${p(h)}:${p(m)}:${p(s)}`;
 }
 const time = () => new Date().toLocaleString(cfg.lang === 'en' ? 'en-GB' : 'id-ID', { hour12: false });
-const link = (path) => (cfg.baseUrl ? `\n<a href="${esc(cfg.baseUrl + path)}">${L('Buka di dashboard')}</a>` : '');
 const list = (onus, fn, max = 15) => {
   const rows = onus.slice(0, max).map(fn);
   if (onus.length > max) rows.push(cfg.lang === 'en' ? `… and ${onus.length - max} more` : `… dan ${onus.length - max} lainnya`);
@@ -110,30 +107,30 @@ function format(e) {
   const on = (k) => cfg.events[k];
   switch (e.kind) {
     case 'router_down':
-      return on('router_down') && `🔴 <b>${L('Router offline')}</b>\n<b>${esc(e.name)}</b> (${esc(e.host)})\n${esc(e.error || '')}\n🕒 ${time()}${link(`/#/router/${e.id}`)}`;
+      return on('router_down') && `🔴 <b>${L('Router offline')}</b>\n<b>${esc(e.name)}</b> (${esc(e.host)})\n${esc(e.error || '')}\n🕒 ${time()}`;
     case 'router_up':
-      return on('router_up') && `🟢 <b>${L('Router online kembali')}</b>\n<b>${esc(e.name)}</b> (${esc(e.host)})${e.downFor ? `\n${L('Offline selama')} ${dur(e.downFor)}` : ''}\n🕒 ${time()}${link(`/#/router/${e.id}`)}`;
+      return on('router_up') && `🟢 <b>${L('Router online kembali')}</b>\n<b>${esc(e.name)}</b> (${esc(e.host)})${e.downFor ? `\n${L('Offline selama')} ${dur(e.downFor)}` : ''}\n🕒 ${time()}`;
     case 'wan_change':
-      return on('wan_change') && `🔄 <b>${L('WAN berpindah')}</b>\n<b>${esc(e.name)}</b>: ${esc(e.from)} → <b>${esc(e.to)}</b>\n🕒 ${time()}${link(`/#/router/${e.id}`)}`;
+      return on('wan_change') && `🔄 <b>${L('WAN berpindah')}</b>\n<b>${esc(e.name)}</b>: ${esc(e.from)} → <b>${esc(e.to)}</b>\n🕒 ${time()}`;
     case 'olt_down':
-      return on('olt_down') && `🔴 <b>${L('OLT offline')}</b>\n<b>${esc(e.name)}</b> (${esc(e.host)})\n${esc(e.error || '')}\n🕒 ${time()}${link(`/#/olt/${e.id}`)}`;
+      return on('olt_down') && `🔴 <b>${L('OLT offline')}</b>\n<b>${esc(e.name)}</b> (${esc(e.host)})\n${esc(e.error || '')}\n🕒 ${time()}`;
     case 'olt_up':
-      return on('olt_up') && `🟢 <b>${L('OLT online kembali')}</b>\n<b>${esc(e.name)}</b> (${esc(e.host)})${e.downFor ? `\n${L('Offline selama')} ${dur(e.downFor)}` : ''}\n🕒 ${time()}${link(`/#/olt/${e.id}`)}`;
+      return on('olt_up') && `🟢 <b>${L('OLT online kembali')}</b>\n<b>${esc(e.name)}</b> (${esc(e.host)})${e.downFor ? `\n${L('Offline selama')} ${dur(e.downFor)}` : ''}\n🕒 ${time()}`;
     case 'onu_down': {
       const mass = e.onus.length >= cfg.massMin;
       if (mass && on('onu_mass')) {
         const causes = {};
         for (const o of e.onus) causes[o.cause || 'lainnya'] = (causes[o.cause || 'lainnya'] || 0) + 1;
         const ringkas = Object.entries(causes).map(([c, n]) => `${n}× ${L(CAUSE[c] || c)}`).join(', ');
-        return `🚨 <b>${e.onus.length} ${L('ONU putus bersamaan')}</b>\nOLT <b>${esc(e.name)}</b>\n${L('Penyebab')}: ${esc(ringkas)}\n${list(e.onus, (o) => `• ${esc(o.name)}`)}\n🕒 ${time()}${link(`/#/olt/${e.id}/running`)}`;
+        return `🚨 <b>${e.onus.length} ${L('ONU putus bersamaan')}</b>\nOLT <b>${esc(e.name)}</b>\n${L('Penyebab')}: ${esc(ringkas)}\n${list(e.onus, (o) => `• ${esc(o.name)}`)}\n🕒 ${time()}`;
       }
       if (!on('onu_down')) return null;
-      return `🟠 <b>${L('ONU putus')}</b> · OLT ${esc(e.name)}\n${list(e.onus, (o) => `• <b>${esc(o.name)}</b>: ${esc(L(CAUSE[o.cause] || '') || o.cause || L('tidak diketahui'))}`)}\n🕒 ${time()}${link(`/#/olt/${e.id}/running`)}`;
+      return `🟠 <b>${L('ONU putus')}</b> · OLT ${esc(e.name)}\n${list(e.onus, (o) => `• <b>${esc(o.name)}</b>: ${esc(L(CAUSE[o.cause] || '') || o.cause || L('tidak diketahui'))}`)}\n🕒 ${time()}`;
     }
     case 'onu_up':
       return on('onu_up') && `🟢 <b>${L('ONU tersambung kembali')}</b> · OLT ${esc(e.name)}\n${list(e.onus, (o) => `• ${esc(o.name)}`)}\n🕒 ${time()}`;
     case 'onu_weak':
-      return on('onu_weak') && `🟡 <b>${L('Redaman ONU memburuk')}</b> (≤ ${e.limit} dBm) · OLT ${esc(e.name)}\n${list(e.onus, (o) => `• <b>${esc(o.name)}</b>: ${o.rx.toFixed(2)} dBm`)}\n🕒 ${time()}${link(`/#/olt/${e.id}/optical`)}`;
+      return on('onu_weak') && `🟡 <b>${L('Redaman ONU memburuk')}</b> (≤ ${e.limit} dBm) · OLT ${esc(e.name)}\n${list(e.onus, (o) => `• <b>${esc(o.name)}</b>: ${o.rx.toFixed(2)} dBm`)}\n🕒 ${time()}`;
     default:
       return null;
   }
@@ -215,9 +212,5 @@ function attach(...emitters) {
   });
 }
 
-function setBaseUrl(url) {
-  cfg = { ...cfg, baseUrl: String(url).replace(/\/+$/, '') };
-  settings.setJson('notify', cfg);
-}
 
-module.exports = { setBaseUrl, attach, publicConfig, update, test, format, EVENTS, _cfg: () => cfg };
+module.exports = { attach, publicConfig, update, test, format, EVENTS, _cfg: () => cfg };

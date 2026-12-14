@@ -111,8 +111,6 @@ function domainStatus() {
 }
 app.get('/api/domain', auth.requireAuth, (req, res) => {
   const d = domainStatus();
-  // domain sudah aktif: isi otomatis alamat dashboard untuk tautan Telegram bila masih kosong
-  if (d.status?.state === 'ok' && d.status.url && !notify.publicConfig().baseUrl) notify.setBaseUrl(d.status.url);
   res.json(d);
 });
 app.post('/api/domain', auth.requireAuth, wrap(async (req, res) => {
@@ -139,6 +137,84 @@ app.get('/api/backup', auth.requireAuth, wrap(async (req, res) => {
   await db.backup(tmp);
   res.download(tmp, `noc-monitoring-${stamp}.db`, () => fs.unlink(tmp, () => {}));
 }));
+
+/* ---------------- Pulihkan dari backup ----------------
+   1) POST /api/restore/check  (badan = berkas .db mentah) -> berkas diperiksa & disimpan sementara
+   2) POST /api/restore/apply  { id }  -> database sekarang disimpan sebagai monitor.db.sebelum-pulih,
+      diganti berkas backup, lalu aplikasi berhenti dan dijalankan ulang otomatis oleh systemd. */
+const RESTORE_MAX = 4 * 1024 * 1024 * 1024; // 4 GB
+const restoreTmp = (id) => path.join(path.dirname(config.dbPath), `.restore-${id}.db`);
+function inspectBackup(file) {
+  const fd = fs.openSync(file, 'r');
+  const head = Buffer.alloc(16);
+  fs.readSync(fd, head, 0, 16, 0);
+  fs.closeSync(fd);
+  if (head.toString('latin1') !== 'SQLite format 3\0') throw new Error('Berkas ini bukan database backup NOC Monitoring');
+  const Database = require('better-sqlite3');
+  const b = new Database(file, { readonly: true, fileMustExist: true });
+  try {
+    const ok = b.pragma('quick_check', { simple: true });
+    if (ok !== 'ok') throw new Error('Berkas backup rusak (' + ok + ')');
+    const tables = new Set(b.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name));
+    if (!tables.has('routers') || !tables.has('settings')) throw new Error('Berkas ini bukan database backup NOC Monitoring');
+    const n = (t) => (tables.has(t) ? b.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n : 0);
+    const mx = (t) => (tables.has(t) ? b.prepare(`SELECT MAX(ts) AS m FROM ${t}`).get().m || 0 : 0);
+    return {
+      routers: n('routers'), olts: n('olts'),
+      newest: Math.max(mx('traffic_samples'), mx('resource_samples'), mx('olt_samples'), mx('router_events')) || null,
+      hasPassword: !!b.prepare("SELECT value FROM settings WHERE key = 'password_hash'").get(),
+    };
+  } finally {
+    b.close();
+    for (const ext of ['-wal', '-shm']) fs.rmSync(file + ext, { force: true });
+  }
+}
+app.post('/api/restore/check', auth.requireAuth, (req, res) => {
+  if (!/^application\/octet-stream/.test(req.headers['content-type'] || '')) return res.status(415).json({ error: 'Kirim berkas backup (.db)' });
+  // bersihkan berkas sementara lama (> 1 jam)
+  const dir = path.dirname(config.dbPath);
+  for (const f of fs.readdirSync(dir)) if (/^\.restore-[a-f0-9]+\.db$/.test(f)) {
+    try { if (Date.now() - fs.statSync(path.join(dir, f)).mtimeMs > 3600e3) fs.unlinkSync(path.join(dir, f)); } catch (_) {}
+  }
+  const id = require('crypto').randomBytes(8).toString('hex');
+  const tmp = restoreTmp(id);
+  const out = fs.createWriteStream(tmp, { mode: 0o600 });
+  let size = 0, failed = false;
+  const fail = (code, msg) => { if (failed) return; failed = true; out.destroy(); fs.unlink(tmp, () => {}); res.status(code).json({ error: msg }); };
+  req.on('data', (c) => { size += c.length; if (size > RESTORE_MAX) { req.destroy(); fail(413, 'Berkas terlalu besar'); } });
+  req.on('error', () => fail(400, 'Unggahan terputus'));
+  req.pipe(out);
+  out.on('error', (e) => fail(500, 'Gagal menyimpan berkas: ' + e.message));
+  out.on('finish', () => {
+    if (failed) return;
+    try {
+      const info = inspectBackup(tmp);
+      res.json({ id, size, ...info });
+    } catch (e) { fail(400, e.message); }
+  });
+});
+app.post('/api/restore/apply', auth.requireAuth, (req, res) => {
+  const id = String(req.body?.id || '');
+  if (!/^[a-f0-9]{16}$/.test(id) || !fs.existsSync(restoreTmp(id))) return res.status(400).json({ error: 'Berkas backup tidak ditemukan, unggah ulang' });
+  let info;
+  try { info = inspectBackup(restoreTmp(id)); } catch (e) { return res.status(400).json({ error: e.message }); }
+  res.json({ ok: true, ...info });
+  console.log('Memulihkan database dari backup… aplikasi akan dijalankan ulang.');
+  setTimeout(() => {
+    try { db.close(); } catch (_) {}
+    const cur = config.dbPath;
+    try {
+      for (const ext of ['-wal', '-shm']) fs.rmSync(cur + ext, { force: true });
+      if (fs.existsSync(cur)) fs.renameSync(cur, cur + '.sebelum-pulih');
+      fs.renameSync(restoreTmp(id), cur);
+      for (const ext of ['-wal', '-shm']) fs.rmSync(restoreTmp(id) + ext, { force: true });
+    } catch (e) {
+      console.error('Gagal memulihkan:', e.message);
+      if (!fs.existsSync(cur) && fs.existsSync(cur + '.sebelum-pulih')) fs.renameSync(cur + '.sebelum-pulih', cur);
+    }
+    process.exit(0); // systemd (Restart=always) menjalankan ulang dengan database baru
+  }, 400);
+});
 
 /* ---------------- Pengaturan ---------------- */
 app.get('/api/settings', auth.requireAuth, (req, res) =>

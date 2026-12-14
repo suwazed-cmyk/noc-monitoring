@@ -25,7 +25,7 @@
     'Lihat router': 'View routers', 'Lihat OLT': 'View OLTs', 'Tambah router': 'Add router', 'Tambah OLT': 'Add OLT',
     'Edit router': 'Edit router', 'Edit OLT': 'Edit OLT', 'Hapus router': 'Delete router', 'Hapus OLT': 'Delete OLT',
     'Atur interface': 'Configure interfaces', 'Tes koneksi': 'Test connection', 'Mengetes…': 'Testing…', '✔ Terhubung': '✔ Connected',
-    'Semua online': 'All online', 'Halaman sebelumnya': 'Previous page', 'Tampilkan password': 'Show password', 'Sembunyikan password': 'Hide password', 'Ganti tema gelap/terang': 'Toggle dark/light theme', 'Halaman berikutnya': 'Next page', 'Semua router online': 'All routers online', 'Semua OLT online': 'All OLTs online', 'Semua WAN': 'All WAN', 'semua online': 'all online', 'Mati': 'Mati',
+    'Semua online': 'All online', 'Halaman sebelumnya': 'Previous page', 'Pulihkan dari backup': 'Restore from backup', 'Pilih berkas…': 'Choose file…', 'Memeriksa backup': 'Checking backup', 'Memeriksa isi berkas…': 'Checking file contents…', 'Backup tidak bisa dipakai': 'Backup cannot be used', 'Pulihkan dari backup?': 'Restore from backup?', 'Berkas': 'File', 'Data terbaru': 'Newest data', 'Pulihkan sekarang': 'Restore now', 'Memulihkan…': 'Restoring…', 'Database diganti, aplikasi sedang dijalankan ulang.': 'Database replaced, the app is restarting.', 'Unggahan gagal': 'Upload failed', 'Koneksi terputus saat mengunggah.': 'Connection lost while uploading.', 'Berkas ini bukan database backup NOC Monitoring': 'This file is not a NOC Monitoring database backup', 'Berkas backup tidak ditemukan, unggah ulang': 'Backup file not found, upload again', 'Berkas terlalu besar': 'File too large', 'Tampilkan password': 'Show password', 'Sembunyikan password': 'Hide password', 'Ganti tema gelap/terang': 'Toggle dark/light theme', 'Halaman berikutnya': 'Next page', 'Semua router online': 'All routers online', 'Semua OLT online': 'All OLTs online', 'Semua WAN': 'All WAN', 'semua online': 'all online', 'Mati': 'Mati',
     'Update terakhir': 'Last update', 'Menunggu data…': 'Waiting for data…', 'Menunggu data router…': 'Waiting for router data…', 'Menunggu data OLT…': 'Waiting for OLT data…',
     'Router tidak ditemukan.': 'Router not found.', 'Sesi berakhir, silakan login ulang': 'Session expired, please sign in again',
     // ---- login & setup ----
@@ -275,6 +275,7 @@
     [/^gabungan (\d+) ONU online$/, (m, n) => `${n} online ONUs combined`],
     [/^dari (\S+) ONU online$/, (m, n) => `from ${n} online ONUs`],
     [/^dari (\S+) ONU yang terbaca$/, (m, n) => `from ${n} ONUs with a reading`],
+    [/^Mengunggah… (\d+)%$/, (m, n) => `Uploading… ${n}%`],
     [/^Halaman (\d+)$/, (m, n) => `Page ${n}`],
     [/^(\d+)–(\d+) dari (\d+)$/, (m, a, b, n) => `${a}–${b} of ${n}`],
     [/^Update terakhir (.+)$/, (m, t) => `Last update ${t}`],

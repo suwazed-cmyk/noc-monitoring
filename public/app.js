@@ -1257,6 +1257,59 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     detailIfaces(r);
   }
 
+  /* ================= pulihkan dari backup ================= */
+  function restoreModal(html) {
+    $('#modal-root').innerHTML = `<div class="modal-bg"><div class="modal rs-modal" style="max-width:480px">${html}</div></div>`;
+    const c = $('#rs-cancel');
+    if (c) c.onclick = () => ($('#modal-root').innerHTML = '');
+  }
+  function restoreUpload(file) {
+    restoreModal(`<h2 style="font-size:17px">Memeriksa backup</h2>
+      <div class="muted small">${esc(file.name)} · ${fmtBytes(file.size)}</div>
+      <div class="rs-bar"><i id="rs-prog" style="width:0%"></i></div><div class="muted small" id="rs-st">Mengunggah… 0%</div>`);
+    const x = new XMLHttpRequest();
+    x.open('POST', '/api/restore/check');
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    x.upload.onprogress = (e) => {
+      if (!e.lengthComputable) return;
+      const p = Math.round((e.loaded / e.total) * 100);
+      const bar = $('#rs-prog'); if (bar) bar.style.width = p + '%';
+      const st = $('#rs-st'); if (st) st.textContent = p < 100 ? `Mengunggah… ${p}%` : 'Memeriksa isi berkas…';
+    };
+    x.onload = () => {
+      let d = null;
+      try { d = JSON.parse(x.responseText); } catch {}
+      if (x.status !== 200 || !d) return restoreModal(`<h2 style="font-size:17px">Backup tidak bisa dipakai</h2><p class="t-bad">${esc(d?.error || `HTTP ${x.status}`)}</p>
+        <div class="foot"><button type="button" class="btn" id="rs-cancel">Tutup</button></div>`);
+      restoreModal(`<h2 style="font-size:17px">Pulihkan dari backup?</h2>
+        <div class="rs-kvs">
+          <div><span>Berkas</span><b>${esc(file.name)}</b></div>
+          <div><span>Router</span><b>${fmtNum(d.routers)}</b></div>
+          <div><span>OLT</span><b>${fmtNum(d.olts)}</b></div>
+          <div><span>Data terbaru</span><b>${d.newest ? fmtTime(d.newest, true) : '–'}</b></div>
+        </div>
+        <p class="small">Seluruh isi database sekarang (router, OLT, riwayat, pengaturan) <b>diganti</b> dengan isi backup ini. Database sekarang disimpan sebagai <span class="mono">monitor.db.sebelum-pulih</span>.</p>
+        <p class="small muted">Aplikasi dijalankan ulang (±10 detik), lalu Anda perlu login lagi${d.hasPassword ? ' dengan <b>password yang ada di backup</b>' : ''}.</p>
+        <div class="foot"><button type="button" class="btn" id="rs-cancel">Batal</button><button type="button" class="btn danger solid" id="rs-go">Pulihkan sekarang</button></div>`);
+      $('#rs-go').onclick = async () => {
+        $('#rs-go').disabled = true;
+        try { await api('POST', '/api/restore/apply', { id: d.id }); } catch (err) { toast(err.message, true); $('#rs-go').disabled = false; return; }
+        restoreModal(`<h2 style="font-size:17px">Memulihkan…</h2><div class="muted small" id="rs-st">Database diganti, aplikasi sedang dijalankan ulang.</div><div class="rs-bar busy"><i></i></div>`);
+        S.socket?.disconnect();
+        const t0 = Date.now();
+        await new Promise((r) => setTimeout(r, 2500));
+        for (;;) {
+          try { const r = await fetch('/api/setup', { cache: 'no-store' }); if (r.ok) break; } catch (_) {}
+          if (Date.now() - t0 > 90000) { const st = $('#rs-st'); if (st) st.textContent = 'Aplikasi belum menyala lagi. Cek di VPS: sudo systemctl status noc-monitoring'; return; }
+          await new Promise((r) => setTimeout(r, 1500));
+        }
+        location.hash = '#/'; location.reload();
+      };
+    };
+    x.onerror = () => restoreModal(`<h2 style="font-size:17px">Unggahan gagal</h2><p class="t-bad">Koneksi terputus saat mengunggah.</p><div class="foot"><button type="button" class="btn" id="rs-cancel">Tutup</button></div>`);
+    x.send(file);
+  }
+
   /* ================= grafik ================= */
   function destroyCharts() {
     for (const c of Object.values(S.charts)) c?.destroy();
@@ -1652,7 +1705,9 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       <div><span class="l">Data tertua</span><b>${stats.oldest ? fmtTime(stats.oldest, true) : '–'}</b></div>
     </div><div class="hint mono" style="margin-top:8px">${esc(stats.dbPath)}</div>
     <div class="backup-row"><div><b>Backup database</b><div class="hint">Unduh salinan lengkap database (router, OLT, riwayat, pengaturan). Simpan di tempat aman: berisi community SNMP.</div></div>
-      <a class="btn" href="/api/backup" download>${ICON.disk}<span>Unduh backup</span></a></div>`;
+      <a class="btn" href="/api/backup" download>${ICON.disk}<span>Unduh backup</span></a></div>
+    <div class="backup-row"><div><b>Pulihkan dari backup</b><div class="hint">Ganti seluruh isi database dengan berkas backup (.db). Database sekarang disimpan dulu sebagai <span class="mono">monitor.db.sebelum-pulih</span>.</div></div>
+      <label class="btn" id="rs-pick">${ICON.disk}<span>Pilih berkas…</span><input type="file" id="rs-file" accept=".db,application/octet-stream" hidden></label></div>`;
     const pwHtml = `<div class="set-head"><h3>Ganti password dashboard</h3><div class="muted small">Password untuk masuk ke dashboard ini.</div></div>
     <form id="pw-form" class="pw-form" autocomplete="off">
       <div class="form-grid">
@@ -1703,6 +1758,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         renderSettings();
       } catch (err) { toast(err.message, true); }
     };
+    const rsf = $('#rs-file');
+    if (rsf) rsf.onchange = () => { const f = rsf.files[0]; rsf.value = ''; if (f) restoreUpload(f); };
     $('#pw-form').onsubmit = async (e) => {
       e.preventDefault();
       const f = e.target;
@@ -1809,10 +1866,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         <label class="field">Token bot<input name="token" type="password" placeholder="${c.tokenSet ? `tersimpan (${esc(c.tokenHint)}) · kosongkan = tetap` : '123456789:AAE…'}" autocomplete="off"></label>
         <label class="field">Chat ID (grup / pribadi)<input name="chatId" value="${esc(c.chatId)}" placeholder="-1001234567890"></label>
         <label class="field">ID topik (opsional)<input name="threadId" value="${esc(c.threadId)}" placeholder="kosongkan bila tanpa topik" inputmode="numeric"></label>
-        <label class="field">Alamat dashboard untuk tautan di pesan (opsional)<input name="baseUrl" value="${esc(c.baseUrl)}" placeholder="https://noc.domainanda.com"></label>
         <label class="field">Bahasa pesan<select name="lang" data-notr><option value="id" ${c.lang !== 'en' ? 'selected' : ''}>Bahasa Indonesia</option><option value="en" ${c.lang === 'en' ? 'selected' : ''}>English</option></select></label>
       </div>
-      <div class="hint">Alamat dashboard dipakai untuk tautan "Buka di dashboard" di setiap pesan.</div>
       <div class="ev-pick">${Object.entries(groups).map(([g, items]) => `<div class="ev-group"><div class="ev-gh">${esc(g)}</div>${items.map(([k, v]) => `<label class="chk"><input type="checkbox" name="ev_${k}" ${c.events[k] ? 'checked' : ''}><span>${esc(v.label)}</span></label>`).join('')}</div>`).join('')}</div>
       <label class="field inline">Dianggap "banyak ONU putus" bila minimal
         <span class="unit-input sm"><input name="massMin" type="number" min="2" max="500" value="${c.massMin}"><span>ONU</span></span></label>
@@ -1823,7 +1878,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     </form>`;
     const f = $('#notif-form');
     const body = () => ({
-      enabled: f.enabled.checked, lang: f.lang.value, token: f.token.value, chatId: f.chatId.value, threadId: f.threadId.value, baseUrl: f.baseUrl.value, massMin: Number(f.massMin.value),
+      enabled: f.enabled.checked, lang: f.lang.value, token: f.token.value, chatId: f.chatId.value, threadId: f.threadId.value, massMin: Number(f.massMin.value),
       events: Object.fromEntries(Object.keys(c.eventList).map((k) => [k, f[`ev_${k}`].checked])),
     });
     f.onsubmit = async (e) => {
