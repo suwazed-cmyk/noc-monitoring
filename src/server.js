@@ -1,0 +1,574 @@
+'use strict';
+const path = require('path');
+const http = require('http');
+const express = require('express');
+const { Server } = require('socket.io');
+const config = require('./config');
+
+const db = require('./db');
+const poller = require('./poller');
+const olts = require('./olt');
+const auth = require('./auth');
+const settings = require('./settings');
+const C = require('./collector');
+const { SnmpClient } = require('./snmp');
+
+// SESSION_SECRET kosong -> rahasia acak yang disimpan di database
+if (config.sessionSecretGenerated) config.sessionSecret = settings.sessionSecret();
+if (settings.needsSetup()) console.log('Belum ada password: buka dashboard di browser untuk membuat password (setup wizard).');
+
+const app = express();
+if (config.trustProxy) app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.use(express.json({ limit: '100kb' }));
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  next();
+});
+app.use(express.static(path.join(__dirname, '..', 'public')));
+const chartJsFile = path.join(path.dirname(require.resolve('chart.js')), 'chart.umd.min.js');
+app.get('/vendor/chart.umd.min.js', (req, res) => res.sendFile(chartJsFile));
+
+const wrap = (fn) => (req, res) =>
+  Promise.resolve(fn(req, res)).catch((e) => {
+    console.error(e);
+    res.status(500).json({ error: e.message || 'Kesalahan server' });
+  });
+
+/* ---------------- Setup pertama (buat password) ---------------- */
+app.get('/api/setup', (req, res) => res.json({ needed: settings.needsSetup() }));
+
+app.post('/api/setup', (req, res) => {
+  if (!settings.needsSetup()) return res.status(409).json({ error: 'Password sudah dibuat. Silakan login.' });
+  const pw = String(req.body?.password || '');
+  if (pw.length < 8) return res.status(400).json({ error: 'Password minimal 8 karakter' });
+  if (pw !== String(req.body?.confirm || '')) return res.status(400).json({ error: 'Konfirmasi password tidak sama' });
+  settings.setPassword(pw);
+  auth.setSessionCookie(req, res);
+  res.json({ ok: true });
+});
+
+/* ---------------- Auth ---------------- */
+app.post('/api/login', (req, res) => {
+  const ip = req.ip;
+  if (settings.needsSetup()) return res.status(409).json({ error: 'Password belum dibuat', setup: true });
+  if (!auth.loginAllowed(ip)) return res.status(429).json({ error: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.' });
+  if (!auth.checkPassword(req.body?.password)) {
+    auth.loginFailed(ip);
+    return res.status(401).json({ error: 'Password salah' });
+  }
+  auth.loginOk(ip);
+  auth.setSessionCookie(req, res);
+  res.json({ ok: true });
+});
+
+app.post('/api/logout', (req, res) => {
+  auth.clearSessionCookie(res);
+  res.json({ ok: true });
+});
+
+app.get('/api/me', auth.requireAuth, (req, res) =>
+  res.json({ ok: true, pollInterval: config.pollInterval, storeInterval: config.storeInterval })
+);
+
+/* ---------------- Pengaturan ---------------- */
+app.get('/api/settings', auth.requireAuth, (req, res) =>
+  res.json({ values: settings.values(), fields: settings.FIELDS, defaults: settings.defaults, stats: settings.stats() })
+);
+
+app.put('/api/settings', auth.requireAuth, (req, res) => {
+  const r = req.body?.reset ? settings.resetDefaults() : settings.update(req.body || {});
+  if (r.error) return res.status(400).json({ error: r.error });
+  poller.applySettings(r.changed);
+  olts.applySettings(r.changed);
+  res.json({ ok: true, changed: r.changed, values: settings.values() });
+});
+
+app.post('/api/settings/password', auth.requireAuth, (req, res) => {
+  const { current, next } = req.body || {};
+  if (!settings.verifyPassword(current)) return res.status(400).json({ error: 'Password saat ini salah' });
+  if (!next || String(next).length < 8) return res.status(400).json({ error: 'Password baru minimal 8 karakter' });
+  settings.setPassword(String(next));
+  auth.setSessionCookie(req, res); // sesi ini tetap login, sesi lain keluar
+  res.json({ ok: true });
+});
+
+/* ---------------- Router ---------------- */
+const SECRET_FIELDS = ['community', 'v3_auth_key', 'v3_priv_key'];
+
+function routerConfig(row) {
+  return {
+    id: row.id,
+    name: row.auto_name ? '' : row.name,
+    host: row.host,
+    port: row.port,
+    snmp_version: row.snmp_version,
+    v3_user: row.v3_user,
+    v3_level: row.v3_level,
+    v3_auth_proto: row.v3_auth_proto,
+    v3_priv_proto: row.v3_priv_proto,
+    enabled: !!row.enabled,
+    has_community: !!row.community,
+    has_auth_key: !!row.v3_auth_key,
+    has_priv_key: !!row.v3_priv_key,
+  };
+}
+
+/** IPv4, IPv6 atau nama domain yang sah (tanpa titik ganda / angka > 255) */
+function validHost(h) {
+  if (!h || h.length > 253) return false;
+  if (/^[\d.]+$/.test(h)) return /^(\d{1,3})(\.\d{1,3}){3}$/.test(h) && h.split('.').every((n) => Number(n) <= 255);
+  if (h.includes(':')) return /^[0-9a-fA-F:]+$/.test(h) && h.split(':').length <= 8;
+  return h.split('.').every((l) => /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(l));
+}
+
+/** Validasi + normalisasi body. existing = baris lama (untuk edit, secret kosong = tidak diubah) */
+function parseRouterBody(b, existing) {
+  const s = (v) => (v === undefined || v === null ? '' : String(v).trim());
+  const out = {
+    name: s(b.name),
+    host: s(b.host),
+    port: parseInt(b.port, 10) || 161,
+    snmp_version: s(b.snmp_version) === '3' ? '3' : '2c',
+    community: s(b.community),
+    v3_user: s(b.v3_user) || null,
+    v3_level: ['noAuthNoPriv', 'authNoPriv', 'authPriv'].includes(b.v3_level) ? b.v3_level : 'authPriv',
+    v3_auth_proto: b.v3_auth_proto === 'md5' ? 'md5' : 'sha',
+    v3_auth_key: s(b.v3_auth_key),
+    v3_priv_proto: b.v3_priv_proto === 'des' ? 'des' : 'aes',
+    v3_priv_key: s(b.v3_priv_key),
+    enabled: b.enabled === false || b.enabled === 0 || b.enabled === '0' ? 0 : 1,
+    auto_name: 0,
+  };
+  // Nama boleh kosong: diisi otomatis dari identity router (/system identity)
+  if (!out.name) {
+    out.name = out.host;
+    out.auto_name = 1;
+  }
+  if (existing) for (const f of SECRET_FIELDS) if (!out[f]) out[f] = existing[f] || '';
+  // Community default RouterOS = "public" (read-only)
+  if (out.snmp_version === '2c' && !out.community) out.community = 'public';
+  if (!validHost(out.host)) return { error: `Alamat "${out.host}" tidak valid. Contoh: 10.10.100.10 atau vpn.domain.com` };
+  if (out.port < 1 || out.port > 65535) return { error: 'Port tidak valid' };
+  if (out.snmp_version === '3') {
+    if (!out.v3_user) return { error: 'Username SNMPv3 wajib diisi' };
+    if (out.v3_level !== 'noAuthNoPriv' && out.v3_auth_key.length < 8) return { error: 'Auth password minimal 8 karakter' };
+    if (out.v3_level === 'authPriv' && out.v3_priv_key.length < 8) return { error: 'Privacy password minimal 8 karakter' };
+  }
+  return { data: out };
+}
+
+const getRouterRow = (id) => db.prepare('SELECT * FROM routers WHERE id = ?').get(id);
+
+app.get('/api/routers', auth.requireAuth, (req, res) => res.json(poller.list()));
+
+app.get('/api/routers/:id', auth.requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const row = getRouterRow(id);
+  if (!row) return res.status(404).json({ error: 'Router tidak ditemukan' });
+  res.json({ state: poller.publicState(id), config: routerConfig(row) });
+});
+
+app.post('/api/routers', auth.requireAuth, (req, res) => {
+  const p = parseRouterBody(req.body || {});
+  if (p.error) return res.status(400).json({ error: p.error });
+  const info = db
+    .prepare(
+      `INSERT INTO routers (name, host, port, snmp_version, community, v3_user, v3_level, v3_auth_proto, v3_auth_key,
+       v3_priv_proto, v3_priv_key, enabled, auto_name) VALUES (@name, @host, @port, @snmp_version, @community, @v3_user, @v3_level,
+       @v3_auth_proto, @v3_auth_key, @v3_priv_proto, @v3_priv_key, @enabled, @auto_name)`
+    )
+    .run(p.data);
+  const id = Number(info.lastInsertRowid);
+  poller.add(id);
+  res.json({ ok: true, id });
+});
+
+app.put('/api/routers/:id', auth.requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const row = getRouterRow(id);
+  if (!row) return res.status(404).json({ error: 'Router tidak ditemukan' });
+  const p = parseRouterBody(req.body || {}, row);
+  if (p.error) return res.status(400).json({ error: p.error });
+  db.prepare(
+    `UPDATE routers SET name=@name, host=@host, port=@port, snmp_version=@snmp_version, community=@community,
+     v3_user=@v3_user, v3_level=@v3_level, v3_auth_proto=@v3_auth_proto, v3_auth_key=@v3_auth_key,
+     v3_priv_proto=@v3_priv_proto, v3_priv_key=@v3_priv_key, enabled=@enabled, auto_name=@auto_name,
+     status = CASE WHEN @enabled = 1 THEN 'unknown' ELSE 'disabled' END WHERE id=@id`
+  ).run({ ...p.data, id });
+  poller.reload(id);
+  res.json({ ok: true });
+});
+
+app.delete('/api/routers/:id', auth.requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  poller.remove(id);
+  // ON DELETE CASCADE: interface, sampel trafik & resource ikut terhapus
+  const r = db.prepare('DELETE FROM routers WHERE id = ?').run(id);
+  if (!r.changes) return res.status(404).json({ error: 'Router tidak ditemukan' });
+  res.json({ ok: true });
+});
+
+app.post(
+  '/api/routers/test',
+  auth.requireAuth,
+  wrap(async (req, res) => {
+    const body = req.body || {};
+    const existing = body.id ? getRouterRow(Number(body.id)) : null;
+    const p = parseRouterBody(body, existing);
+    if (p.error) return res.status(400).json({ error: p.error });
+    const c = new SnmpClient(p.data);
+    try {
+      const info = await C.collectInfo(c);
+      if (!info.sys_name && !info.model) throw new Error('Router merespon, tetapi data sistem kosong');
+      const resource = await C.collectResource(c);
+      const health = await C.collectHealth(c);
+      const d = await C.discoverInterfaces(c);
+      const counts = await C.collectCounts(c, d.pppoeFromInterfaces);
+      res.json({ ok: true, info, resource, health, interfaces: d.interfaces.length, counts });
+    } catch (e) {
+      res.status(400).json({ error: /time/i.test(e.message) ? 'Timeout: cek IP, port, community/kredensial & firewall' : e.message });
+    } finally {
+      c.close();
+    }
+  })
+);
+
+/* ---------------- Interface ---------------- */
+app.put('/api/interfaces/:id', auth.requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const f = db.prepare('SELECT * FROM interfaces WHERE id = ?').get(id);
+  if (!f) return res.status(404).json({ error: 'Interface tidak ditemukan' });
+  const b = req.body || {};
+  const monitored = b.monitored === undefined ? f.monitored : b.monitored ? 1 : 0;
+  let isUplink = b.is_uplink === undefined ? f.is_uplink : b.is_uplink ? 1 : 0;
+  if (isUplink && !monitored) isUplink = 0;
+  // Mengubah WAN secara manual -> mode WAN router jadi manual
+  let switchedManual = false;
+  if (b.is_uplink !== undefined) {
+    const r = db.prepare('SELECT wan_mode FROM routers WHERE id = ?').get(f.router_id);
+    if (r && r.wan_mode !== 'manual') {
+      poller.setWanMode(f.router_id, 'manual');
+      switchedManual = true;
+    }
+  }
+  db.prepare('UPDATE interfaces SET monitored = ?, is_uplink = ?, auto_mon = 0 WHERE id = ?').run(monitored, isUplink, id);
+  poller.refreshInterfaces(f.router_id);
+  res.json({ ok: true, switchedManual });
+});
+
+app.put('/api/routers/:id/interfaces', auth.requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  if (!getRouterRow(id)) return res.status(404).json({ error: 'Router tidak ditemukan' });
+  const b = req.body || {};
+  const monitored = Array.isArray(b.monitored) ? b.monitored.map(Number).filter(Number.isFinite) : [];
+  const wan = b.wan === 'auto' || b.wan === undefined ? 'auto' : Number(b.wan);
+  if (wan !== 'auto') {
+    const f = db.prepare('SELECT id FROM interfaces WHERE id = ? AND router_id = ?').get(wan, id);
+    if (!f) return res.status(400).json({ error: 'Interface WAN tidak valid' });
+  }
+  poller.setInterfaces(id, monitored, wan);
+  res.json({ ok: true });
+});
+
+app.put('/api/routers/:id/wan-mode', auth.requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  if (!getRouterRow(id)) return res.status(404).json({ error: 'Router tidak ditemukan' });
+  const mode = req.body?.mode === 'manual' ? 'manual' : 'auto';
+  poller.setWanMode(id, mode);
+  res.json({ ok: true, mode });
+});
+
+/* ---------------- Riwayat ---------------- */
+// Rentang grafik -> interval titik (detik), mengikuti standar MRTG/LibreNMS
+const RANGES = {
+  '1h': [3600, 60],
+  '6h': [21600, 120],
+  '12h': [43200, 300],
+  '24h': [86400, 300],
+  '7d': [604800, 1800],
+  '30d': [2592000, 7200],
+  '1y': [31536000, 86400],
+};
+const tzOff = () => -new Date().getTimezoneOffset() * 60;
+function rangeParams(r) {
+  const [span, step] = RANGES[r] || RANGES['24h'];
+  const bucket = Math.max(config.storeInterval, step);
+  return { since: Math.floor(Date.now() / 1000) - span, bucket };
+}
+
+app.get('/api/routers/:id/realtime', auth.requireAuth, (req, res) => res.json(poller.realtime(Number(req.params.id))));
+app.get('/api/fleet/realtime', auth.requireAuth, (req, res) => res.json(poller.fleetRealtime()));
+
+app.get('/api/routers/:id/history', auth.requireAuth, (req, res) => {
+  const { since, bucket } = rangeParams(req.query.range);
+  if (req.query.range === '1y') {
+    const rows = db
+      .prepare(
+        `SELECT day AS t, cpu, mem_used, mem_total, disk_used, disk_total, temperature, cpu_temperature, voltage,
+          pppoe, hotspot, ping_ms, ping_loss FROM daily_resource WHERE router_id = ? AND day >= ? ORDER BY day`
+      )
+      .all(Number(req.params.id), since);
+    return res.json({ bucket, since, offset: tzOff(), rows });
+  }
+  const rows = db
+    .prepare(
+      `SELECT CAST(ts / @b AS INTEGER) * @b AS t, AVG(cpu) cpu, AVG(mem_used) mem_used, MAX(mem_total) mem_total,
+        AVG(disk_used) disk_used, MAX(disk_total) disk_total, AVG(temperature) temperature,
+        AVG(cpu_temperature) cpu_temperature, AVG(voltage) voltage, MAX(pppoe) pppoe, MAX(hotspot) hotspot,
+        AVG(ping_ms) ping_ms, AVG(ping_loss) ping_loss
+       FROM resource_samples WHERE router_id = @id AND ts >= @since GROUP BY t ORDER BY t`
+    )
+    .all({ id: Number(req.params.id), since, b: bucket });
+  res.json({ bucket, since, rows });
+});
+
+app.get('/api/fleet/history', auth.requireAuth, (req, res) => {
+  const { since, bucket } = rangeParams(req.query.range);
+  if (req.query.range === '1y') {
+    const resource = db
+      .prepare(
+        `SELECT day AS t, COUNT(*) routers, AVG(cpu) cpu,
+          AVG(CASE WHEN mem_total > 0 THEN mem_used * 100.0 / mem_total END) mem,
+          AVG(COALESCE(temperature, cpu_temperature)) temp, SUM(pppoe) pppoe, SUM(hotspot) hotspot,
+          AVG(ping_ms) ping_ms, AVG(ping_loss) ping_loss
+         FROM daily_resource WHERE day >= ? GROUP BY day ORDER BY day`
+      )
+      .all(since);
+    const wan = db
+      .prepare('SELECT day AS t, SUM(rx_bps) rx, SUM(tx_bps) tx FROM daily_wan WHERE day >= ? GROUP BY day ORDER BY day')
+      .all(since);
+    return res.json({ bucket, since, offset: tzOff(), resource, wan });
+  }
+  const p = { since, b: bucket };
+  const resource = db
+    .prepare(
+      `SELECT t, COUNT(*) routers, AVG(c) cpu, AVG(m) mem, AVG(temp) temp, SUM(p) pppoe, SUM(h) hotspot,
+         AVG(pm) ping_ms, AVG(pl) ping_loss FROM (
+         SELECT router_id, CAST(ts / @b AS INTEGER) * @b AS t, AVG(cpu) c,
+           AVG(CASE WHEN mem_total > 0 THEN mem_used * 100.0 / mem_total END) m,
+           AVG(COALESCE(temperature, cpu_temperature)) temp, MAX(pppoe) p, MAX(hotspot) h,
+           AVG(ping_ms) pm, AVG(ping_loss) pl
+         FROM resource_samples WHERE ts >= @since GROUP BY router_id, t)
+       GROUP BY t ORDER BY t`
+    )
+    .all(p);
+  const wan = db
+    .prepare(
+      `SELECT t, SUM(rx) rx, SUM(tx) tx FROM (
+         SELECT router_id, CAST(ts / @b AS INTEGER) * @b AS t, AVG(rx_bps) rx, AVG(tx_bps) tx
+         FROM wan_samples WHERE ts >= @since GROUP BY router_id, t)
+       GROUP BY t ORDER BY t`
+    )
+    .all(p);
+  res.json({ bucket, since, resource, wan });
+});
+
+app.get(
+  '/api/routers/:id/debug-wan',
+  auth.requireAuth,
+  wrap(async (req, res) => {
+    const row = getRouterRow(Number(req.params.id));
+    if (!row) return res.status(404).json({ error: 'Router tidak ditemukan' });
+    const c = new SnmpClient(row);
+    try {
+      res.json({ detect: await C.detectWan(c), raw: await C.debugWan(c) });
+    } finally {
+      c.close();
+    }
+  })
+);
+
+// pemakaian WAN per hari (byte), dihitung dari sampel WAN yang tersimpan
+app.get('/api/routers/:id/daily', auth.requireAuth, (req, res) => {
+  const days = Math.min(60, Math.max(1, Number(req.query.days) || 7));
+  const off = tzOff();
+  const nowS = Math.floor(Date.now() / 1000);
+  const since = Math.floor((nowS + off) / 86400) * 86400 - off - (days - 1) * 86400;
+  const step = config.storeInterval;
+  const rows = db
+    .prepare(
+      `SELECT CAST((ts + @off) / 86400 AS INTEGER) * 86400 - @off AS t, SUM(rx_bps) * @step / 8 rx, SUM(tx_bps) * @step / 8 tx
+       FROM wan_samples WHERE router_id = @id AND ts >= @since GROUP BY t ORDER BY t`
+    )
+    .all({ id: Number(req.params.id), off, since, step });
+  res.json({ days, since, rows });
+});
+
+app.get('/api/interfaces/:id/history', auth.requireAuth, (req, res) => {
+  const { since, bucket } = rangeParams(req.query.range);
+  if (req.query.range === '1y') {
+    const rows = db
+      .prepare('SELECT day AS t, rx_bps rx, tx_bps tx, rx_max, tx_max FROM daily_traffic WHERE interface_id = ? AND day >= ? ORDER BY day')
+      .all(Number(req.params.id), since);
+    return res.json({ bucket, since, offset: tzOff(), rows });
+  }
+  const rows = db
+    .prepare(
+      `SELECT CAST(ts / @b AS INTEGER) * @b AS t, AVG(rx_bps) rx, AVG(tx_bps) tx, MAX(rx_max) rx_max, MAX(tx_max) tx_max
+       FROM traffic_samples WHERE interface_id = @id AND ts >= @since GROUP BY t ORDER BY t`
+    )
+    .all({ id: Number(req.params.id), since, b: bucket });
+  res.json({ bucket, since, rows });
+});
+
+/* ---------------- OLT ---------------- */
+const getOltRow = (id) => db.prepare('SELECT * FROM olts WHERE id = ?').get(id);
+
+app.get('/api/olts', auth.requireAuth, (req, res) => res.json(olts.list()));
+
+app.get('/api/olts/:id', auth.requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const row = getOltRow(id);
+  if (!row) return res.status(404).json({ error: 'OLT tidak ditemukan' });
+  res.json({ state: olts.publicState(id), config: routerConfig(row) });
+});
+
+app.post('/api/olts', auth.requireAuth, (req, res) => {
+  const p = parseRouterBody(req.body || {});
+  if (p.error) return res.status(400).json({ error: p.error });
+  const info = db
+    .prepare(
+      `INSERT INTO olts (name, host, port, snmp_version, community, v3_user, v3_level, v3_auth_proto, v3_auth_key,
+       v3_priv_proto, v3_priv_key, enabled, auto_name) VALUES (@name, @host, @port, @snmp_version, @community, @v3_user, @v3_level,
+       @v3_auth_proto, @v3_auth_key, @v3_priv_proto, @v3_priv_key, @enabled, @auto_name)`
+    )
+    .run(p.data);
+  const id = Number(info.lastInsertRowid);
+  olts.add(id);
+  res.json({ ok: true, id });
+});
+
+app.put('/api/olts/:id', auth.requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const row = getOltRow(id);
+  if (!row) return res.status(404).json({ error: 'OLT tidak ditemukan' });
+  const p = parseRouterBody(req.body || {}, row);
+  if (p.error) return res.status(400).json({ error: p.error });
+  db.prepare(
+    `UPDATE olts SET name=@name, host=@host, port=@port, snmp_version=@snmp_version, community=@community,
+     v3_user=@v3_user, v3_level=@v3_level, v3_auth_proto=@v3_auth_proto, v3_auth_key=@v3_auth_key,
+     v3_priv_proto=@v3_priv_proto, v3_priv_key=@v3_priv_key, enabled=@enabled, auto_name=@auto_name,
+     status = CASE WHEN @enabled = 1 THEN 'unknown' ELSE 'disabled' END WHERE id=@id`
+  ).run({ ...p.data, id });
+  olts.reload(id);
+  res.json({ ok: true });
+});
+
+app.delete('/api/olts/:id', auth.requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  olts.remove(id);
+  const r = db.prepare('DELETE FROM olts WHERE id = ?').run(id);
+  if (!r.changes) return res.status(404).json({ error: 'OLT tidak ditemukan' });
+  res.json({ ok: true });
+});
+
+app.post(
+  '/api/olts/test',
+  auth.requireAuth,
+  wrap(async (req, res) => {
+    const body = req.body || {};
+    const existing = body.id ? getOltRow(Number(body.id)) : null;
+    const p = parseRouterBody(body, existing);
+    if (p.error) return res.status(400).json({ error: p.error });
+    try {
+      res.json({ ok: true, ...(await olts.testOlt(p.data)) });
+    } catch (e) {
+      res.status(400).json({ error: /time/i.test(e.message) ? 'Timeout: cek IP, port, community & firewall' : e.message });
+    }
+  })
+);
+
+app.get('/api/olts/:id/realtime', auth.requireAuth, (req, res) => res.json(olts.realtime(Number(req.params.id))));
+
+app.get('/api/olts/:id/history', auth.requireAuth, (req, res) => {
+  const { since, bucket } = rangeParams(req.query.range);
+  const rows = db
+    .prepare(
+      `SELECT CAST(ts / @b AS INTEGER) * @b AS t, AVG(rx_bps) rx, AVG(tx_bps) tx, MAX(rx_bps) rx_max, MAX(tx_bps) tx_max,
+        MIN(online) online, MAX(total) total, AVG(cpu) cpu, MAX(cpu) cpu_max, AVG(mem) mem, AVG(temp) temp
+       FROM olt_samples WHERE olt_id = @id AND ts >= @since GROUP BY t ORDER BY t`
+    )
+    .all({ id: Number(req.params.id), since, b: bucket });
+  res.json({ bucket, since, rows });
+});
+
+app.get('/api/olts/:id/onus/:idx/history', auth.requireAuth, (req, res) => {
+  const { since, bucket } = rangeParams(req.query.range);
+  const p = { id: Number(req.params.id), idx: Number(req.params.idx), since, b: Math.max(bucket, 300) };
+  const optics = db
+    .prepare(
+      `SELECT CAST(ts / @b AS INTEGER) * @b AS t, AVG(rx) rx, AVG(olt_rx) olt_rx, AVG(temp) temp
+       FROM olt_onu_samples WHERE olt_id = @id AND idx = @idx AND ts >= @since GROUP BY t ORDER BY t`
+    )
+    .all(p);
+  const traffic = db
+    .prepare(
+      `SELECT CAST(ts / @b AS INTEGER) * @b AS t, AVG(rx_bps) rx, AVG(tx_bps) tx, MAX(rx_bps) rx_max, MAX(tx_bps) tx_max
+       FROM olt_onu_traffic WHERE olt_id = @id AND idx = @idx AND ts >= @since GROUP BY t ORDER BY t`
+    )
+    .all({ ...p, b: bucket });
+  res.json({ bucket, opticBucket: p.b, since, optics, traffic });
+});
+
+// gabungan semua OLT untuk Dashboard: jumlah ONU online & trafik uplink per waktu
+app.get('/api/olt-fleet/history', auth.requireAuth, (req, res) => {
+  const { since, bucket } = rangeParams(req.query.range);
+  const rows = db
+    .prepare(
+      `SELECT t, SUM(onl) online, SUM(tot) total, SUM(rx) rx, SUM(tx) tx FROM (
+         SELECT olt_id, CAST(ts / @b AS INTEGER) * @b AS t, MIN(online) onl, MAX(total) tot, AVG(rx_bps) rx, AVG(tx_bps) tx
+         FROM olt_samples WHERE ts >= @since GROUP BY olt_id, t)
+       GROUP BY t ORDER BY t`
+    )
+    .all({ since, b: bucket });
+  res.json({ bucket, since, rows });
+});
+
+app.get('/api/olts/:id/events', auth.requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const limit = Math.min(500, Number(req.query.limit) || 100);
+  const rows = req.query.idx
+    ? db.prepare('SELECT * FROM olt_events WHERE olt_id = ? AND idx = ? ORDER BY ts DESC LIMIT ?').all(id, Number(req.query.idx), limit)
+    : db.prepare('SELECT * FROM olt_events WHERE olt_id = ? ORDER BY ts DESC LIMIT ?').all(id, limit);
+  res.json(rows);
+});
+
+app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak ada' }));
+
+/* ---------------- Socket.IO realtime ---------------- */
+const server = http.createServer(app);
+const io = new Server(server, { serveClient: true });
+io.use((socket, next) => {
+  const token = auth.parseCookies(socket.handshake.headers.cookie)[auth.COOKIE];
+  if (auth.verifyToken(token)) return next();
+  next(new Error('unauthorized'));
+});
+io.on('connection', (socket) => {
+  socket.join('auth');
+});
+poller.on('update', (state) => {
+  if (state) io.to('auth').emit('router:update', state);
+});
+poller.on('removed', (id) => io.to('auth').emit('router:removed', id));
+olts.on('update', (state) => {
+  if (state) io.to('auth').emit('olt:update', state);
+});
+olts.on('removed', (id) => io.to('auth').emit('olt:removed', id));
+
+server.listen(config.port, config.host, () => {
+  console.log(`MikroTik SNMP Monitor berjalan di http://${config.host}:${config.port}`);
+  poller.start();
+  olts.start();
+});
+
+const shutdown = () => {
+  console.log('Menyimpan data & berhenti...');
+  poller.stop();
+  olts.stop();
+  db.close();
+  process.exit(0);
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

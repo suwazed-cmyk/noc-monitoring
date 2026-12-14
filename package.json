@@ -1,0 +1,22 @@
+{
+  "name": "noc-monitoring",
+  "version": "1.0.0",
+  "description": "NOC Monitoring: monitoring MikroTik & OLT C-Data via SNMP read-only (Node.js + SQLite)",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node test/collector.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "better-sqlite3": "^11.10.0",
+    "chart.js": "^4.6.3",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "net-snmp": "^3.20.0",
+    "socket.io": "^4.8.1"
+  }
+}

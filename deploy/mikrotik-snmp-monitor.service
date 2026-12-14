@@ -1,0 +1,17 @@
+[Unit]
+Description=MikroTik SNMP Monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Ganti 'suwada' & path jika berbeda
+User=suwada
+WorkingDirectory=/opt/mikrotik-snmp-monitor
+ExecStart=/usr/bin/node src/server.js
+Restart=always
+RestartSec=5
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

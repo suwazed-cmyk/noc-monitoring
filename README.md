@@ -1,149 +1,162 @@
-# NOC Monitor MikroTik — v2.9.0
+# NOC Monitoring
 
-Sistem monitoring jaringan kelas NOC/ISP untuk MikroTik RouterOS: **multi-router**, SNMP v2c,
-latency & packet loss, alert Telegram/Webhook, database SQLite multi-tier, dan web UI responsif
-(Light/Dark). **Hanya Python standard library** — tanpa `pip`, tanpa Node, tanpa database server.
-RAM ±30–60 MB untuk beberapa router.
+Monitoring jaringan (router MikroTik + OLT C-Data) berbasis SNMP read-only.
 
-## Isi paket
+Monitoring banyak router MikroTik (RouterOS **v6 & v7**) lewat **SNMP v2c / v3**:
+
+- **Trafik interface** realtime (64-bit counter) + grafik riwayat, tandai interface uplink
+- **Jumlah user PPPoE & hotspot aktif**
+- **Resource**: CPU, RAM, disk, uptime, suhu board & CPU, voltase, model/board, versi RouterOS, firmware, serial
+- Data disimpan ke **SQLite** (rata-rata per menit, otomatis dihapus setelah `RETENTION_DAYS`)
+- Dashboard web: nilai terkini live (Socket.IO), grafik riwayat 1 jam · 6 jam · 12 jam · 24 jam · 7 hari · 30 hari (diperbarui tiap menit), mode gelap/terang, responsif
+- Login satu password (dibuat lewat **setup wizard** saat pertama dibuka), tambah/edit/hapus router dari dashboard (hapus router = semua datanya ikut terhapus)
+
+Stack: Node.js ≥ 18, Express, Socket.IO, net-snmp, better-sqlite3, Chart.js.
+
+---
+
+## 1. Siapkan MikroTik (hanya baca)
+
+Jalankan `mikrotik/setup-snmp.rsc` di tiap router. Ganti dulu `203.0.113.50` dengan IP VPS:
 
 ```
-mikrotik-monitor/
-├── monitor.py                 # entry point (nama sama seperti v1 → service lama tetap jalan)
-├── install.sh                 # instal / upgrade otomatis (systemd)
-├── mikrotik-monitor.service   # unit systemd
-├── nocmon/                    # backend
-│   ├── app.py                 # perakitan aplikasi
-│   ├── config.py              # config.json, validasi, migrasi v1 → v2
-│   ├── auth.py                # PBKDF2, sesi, rate-limit login
-│   ├── snmp.py                # klien SNMP v2c (GET/GETNEXT/GETBULK)
-│   ├── poller.py              # poller per router (ThreadPoolExecutor paralel)
-│   ├── pinger.py              # ICMP/TCP ping: RTT, jitter, packet loss
-│   ├── alerts.py              # debounce, cooldown, flapping, Telegram, webhook
-│   ├── db.py                  # SQLite WAL, roll-up raw→1m→5m→1h, retensi
-│   ├── queries.py             # data grafik, 95th percentile, kuota
-│   ├── maintenance.py         # thread roll-up & retensi
-│   └── web.py                 # HTTP server + REST API, CSRF, role
-├── static/                    # frontend (HTML/CSS/JS murni, tanpa CDN)
+/snmp set enabled=yes
+/snmp community set [find default=yes] read-access=yes write-access=no addresses=IP_VPS/32
+/ip firewall filter add chain=input protocol=udp dst-port=161 src-address=IP_VPS action=accept comment="SNMP dari VPS monitor"
+/ip firewall filter move [find comment="SNMP dari VPS monitor"] 0
 ```
 
-## Instalasi (Ubuntu/Debian VPS)
+Di dashboard cukup isi **IP router** dan **port SNMP** (161). Nama router terisi otomatis dari identity router. Community default `public`. Community lain atau SNMP v3 bisa diatur di "Pengaturan lanjutan".
+
+### Cara hitung user PPPoE & hotspot (SNMP read-only)
+
+| Data | Sumber | Ketepatan |
+|---|---|---|
+| PPPoE | interface dinamis `<pppoe-...>` yang up | akurat untuk PPPoE server |
+| Hotspot | simple queue dinamis `<hotspot-...>` | **perkiraan**: queue hanya muncul jika user/profil hotspot punya rate-limit |
+
+Agar hitungan hotspot mendekati jumlah sebenarnya, isi `rate-limit` di user profile hotspot (mis. `/ip hotspot user profile set default rate-limit=10M/10M`). Dashboard menampilkan sumber hitungan ("via interface" atau "perkiraan via queue").
+
+Cek dari VPS (opsional, `sudo apt install snmp`):
 
 ```bash
-unzip mikrotik-monitor-v2.1.1.zip
-cd mikrotik-monitor
-sudo bash install.sh
+snmpwalk -v2c -c public IP_ROUTER 1.3.6.1.2.1.31.1.1.1.1        # nama interface
+snmpwalk -v2c -c public IP_ROUTER 1.3.6.1.4.1.14988.1.1.2.1.1.2  # nama simple queue
 ```
 
-Script menyalin aplikasi ke `/opt/mikrotik-monitor`, memasang service `mikrotik-monitor`,
-lalu menampilkan URL panel. Pada instalasi baru, sandi admin acak ditampilkan di layar
-dan disimpan di `/opt/mikrotik-monitor/INITIAL_PASSWORD.txt` — ganti lewat **Pengaturan › Akun**,
-lalu hapus file itu.
+### Ping
 
-### Upgrade dari v1 (monitor.py satu file)
+Aplikasi mengukur latensi & packet loss dari server ke tiap router (3 percobaan per interval polling). Metodenya dipilih di **Pengaturan > Ping**:
 
-Cukup jalankan `sudo bash install.sh` di atas instalasi lama. Otomatis:
-
-- `config.json` v1 (`host`, `community`, `wan_if`, `web_user/web_pass`) → router pertama `r1`
-  + user admin dengan sandi yang sama (cadangan: `config.json.v1.bak`).
-- Riwayat `history.db` tabel `samples` dikonversi ke tier 1-menit/5-menit/1-jam, lalu tabel lama
-  diganti nama `samples_v1`. Setelah yakin, boleh dihapus:
-  `sqlite3 /opt/mikrotik-monitor/history.db "DROP TABLE samples_v1; VACUUM;"`
-
-## Menyiapkan MikroTik
+- **SNMP (bawaan)**: mengukur waktu balasan SNMP (UDP 161). Tidak perlu membuka ICMP di router; angkanya sedikit lebih tinggi (+1–2 ms) karena termasuk waktu proses SNMP.
+- **ICMP**: ping biasa. Izinkan ICMP dari IP server:
 
 ```
-/snmp community add name=monitoring addresses=<IP-VPS>/32 read-access=yes write-access=no
-/snmp set enabled=yes
+/ip firewall filter add chain=input protocol=icmp src-address=IP_VPS action=accept comment="Ping dari VPS monitor"
+/ip firewall filter move [find comment="Ping dari VPS monitor"] 0
 ```
 
-Bila router di balik NAT/CGNAT, pakai tunnel (WireGuard atau ZeroTier) dan isi IP tunnel
-sebagai host router.
+### Router lewat IP publik vs VPN
 
-## Sebagai aplikasi panel Gerbangku
+Aplikasi cukup tahu IP router yang bisa dijangkau dari VPS:
+- **IP publik**: isi IP publik router. Firewall router hanya mengizinkan UDP 161 dari IP VPS.
+- **VPN** (WireGuard/L2TP/OVPN ke VPS): isi IP router di sisi VPN (mis. `10.10.0.2`). `src-address` di firewall router = IP VPN milik VPS.
 
-Di [Gerbangku](https://github.com/suwazed-cmyk/gerbangku), NOC Monitor dipasang dari menu **Aplikasi**
-(panel menjalankan `install.sh --addon`):
+---
 
-- dibuka lewat panel (`/noc/`), login cukup di panel;
-- saat **Tambah router**, router di panel bisa dipilih dari daftar: nama dan IP VPN terisi otomatis,
-  mengikuti perubahan di panel, dan ikut terhapus bila dihapus di panel (pantau lewat VPN, tanpa port forwarding);
-- community SNMP dipilih per router di **Pengaturan › Router › Edit**: `public` (bawaan MikroTik, cukup `/snmp set enabled=yes`), `monitoring` (lebih aman, hanya bisa dibaca dari IP VPS), atau nama sendiri; perintah/script MikroTik menyesuaikan pilihan.
+## 2. Install di VPS (Ubuntu)
 
-`install.sh` mandiri berhenti bila NOC sudah terpasang sebagai aplikasi panel, kecuali dijalankan
-dengan `--paksa-mandiri`.
+```bash
+# Node.js 20 LTS
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt install -y nodejs build-essential
 
-## Fitur
+# Salin folder project ke VPS, contoh ke /opt
+sudo mkdir -p /opt/mikrotik-snmp-monitor && sudo chown $USER /opt/mikrotik-snmp-monitor
+# (upload isi zip ke /opt/mikrotik-snmp-monitor, mis. lewat scp / WinSCP)
+cd /opt/mikrotik-snmp-monitor
+npm install --omit=dev
 
-**Multi-router** — tambah/edit/hapus router dari Pengaturan › Router (dengan tombol *Uji SNMP*),
-pindah router dari dropdown header, atau buka **All Routers Overview**. URL bisa di-bookmark:
-`/#/r/<id>`, `/#/overview`, atau `/#/trafik` (cocok untuk layar wallboard).
+cp .env.example .env
+nano .env        # cek PORT, HOST, TZ. DASHBOARD_PASSWORD boleh dikosongkan
 
-**Trafik semua router** — halaman `/#/trafik` (dropdown header atau tombol *Grafik trafik* di
-Ringkasan): grafik trafik WAN gabungan semua router (Total, atau *Per router* bertumpuk: 8 terbesar
-+ Lainnya), volume, trafik saat ini, puncak gabungan, 95th, dan tabel per router yang bisa diurutkan.
-Hanya interface WAN yang dihitung agar trafik tidak terhitung ganda; router tanpa WAN ditandai.
+npm start        # coba jalankan: buka http://IP_VPS:3000
+```
 
-**Metrik SNMP** (semua walk paralel, GETBULK):
-- Sistem: CPU (hrProcessorLoad), RAM & storage (hrStorage), suhu board/CPU & voltase
-  (MIKROTIK-MIB gauge table RouterOS 7, fallback scalar RouterOS 6), uptime, versi, board.
-- Sesi: PPPoE aktif (interface dinamis `<pppoe-…>`, fallback total PPP), Hotspot aktif.
-- Interface: ifHC In/Out, errors, discards, ifAlias (comment), ifHighSpeed → utilisasi %.
+### Jalan otomatis (systemd)
 
-**Latency & packet loss** — worker terpisah ping dari VPS ke tiap router + target upstream
-(default 1.1.1.1 & 8.8.8.8; format `tcp://host:port` untuk TCP ping). Mencatat RTT, jitter, loss.
+```bash
+sudo cp deploy/mikrotik-snmp-monitor.service /etc/systemd/system/
+sudo nano /etc/systemd/system/mikrotik-snmp-monitor.service   # cek User & WorkingDirectory
+sudo systemctl daemon-reload
+sudo systemctl enable --now mikrotik-snmp-monitor
+journalctl -u mikrotik-snmp-monitor -f      # lihat log
+```
 
-**Database** — SQLite WAL (`journal_mode=WAL`, `synchronous=NORMAL`, `temp_store=MEMORY`),
-semua tulis diserialisasi lewat satu lock sehingga tidak pernah *database is locked*.
-Roll-up otomatis: raw 24 jam → 1 menit (AVG+MAX) 7 hari → 5 menit 90 hari → 1 jam 365 hari
-(bisa diatur). Kuota harian & bulanan per interface, plus batas kuota (GB) per interface.
+### Akses dashboard
 
-**Alert** — Telegram Bot & webhook (Discord / Slack / JSON generic untuk gateway WhatsApp),
-tombol *Test Alert*. Aturan: router unreachable + recovery (dengan durasi down), interface
-WAN/kritis down/up, CPU/RAM/suhu di atas ambang N polling berturut-turut, utilisasi link, packet
-loss & latency. Anti-spam: debounce, recovery debounce, cooldown, deteksi flapping.
-Riwayat di tabel `incidents` + panel *Recent Alerts / Event Log*.
+- **Langsung**: `HOST=0.0.0.0`, buka port: `sudo ufw allow 3000/tcp`
+- **Lewat nginx + domain/HTTPS** (disarankan): lihat `deploy/nginx.conf.example`, set `HOST=127.0.0.1` dan `TRUST_PROXY=1`
 
-**UI** — KPI live (status, RX/TX WAN, peak, **95th percentile**, gauge CPU/RAM/storage, uptime,
-PPPoE/Hotspot, latency, suhu), grafik Canvas tajam (HiDPI) dengan crosshair tooltip
-(nilai vs p95), **drag-to-zoom** (klik ganda = reset), mode **Mirror/Butterfly**, garis 95th,
-overlay peak, ekspor CSV & PNG. Tab Latensi & Sistem. Tabel interface dengan pencarian instan,
-filter status & grup, sparkline, bar utilisasi berwarna (hijau <60%, kuning 60–85%, merah >85%),
-error/drop, alias kustom, favorit, tanda kritis/WAN. Tampilan dikunci ke layout desktop 1280 px di semua
-perangkat — di HP/tablet halaman otomatis diperkecil agar pas layar (pinch-zoom untuk memperbesar).
+---
 
-**Keamanan** — multi-user (admin / viewer hanya-baca), sandi PBKDF2-SHA256, token CSRF pada
-semua POST, rate-limit login (5 gagal / 10 mnt → blok 15 mnt), cookie HttpOnly/SameSite,
-CSP ketat, ganti sandi dari UI, backup & restore `config.json`, halaman Diagnostik
-(thread poller, ukuran DB, versi Python, log error terakhir).
+## 3. Pakai
 
-## Operasional
+1. Saat pertama dibuka, web menampilkan **Setup awal**: buat password dashboard (min. 8 karakter). Password disimpan terenkripsi (scrypt) di database; halaman setup otomatis tertutup setelah password dibuat. Segera lakukan langkah ini setelah instalasi, sebelum port dashboard dibuka ke internet.
+2. **+ Tambah router**: isi IP dan port (161). Klik **Tes koneksi**, lalu **Tambah**.
+3. Di halaman detail router, klik **Atur interface**:
+   - Centang interface yang ingin dipantau. Bawaannya kosong, hanya WAN yang dipantau.
+   - **Interface WAN**: pilih "Otomatis dari default route" (disarankan) atau pilih interface tertentu. WAN selalu ikut dipantau. Pada mode otomatis, bila WAN pindah (mis. Starlink dari ether2 ke ether1), WAN baru langsung dipantau. WAN lama berhenti dipantau, kecuali Anda mencentangnya sendiri.
+   - Pilih rentang grafik: 1 jam, 6 jam, 12 jam, 24 jam, 7 hari, 30 hari (data tersimpan tiap 1 menit).
 
-| Perintah | Fungsi |
-|---|---|
-| `systemctl status mikrotik-monitor` | status service |
-| `journalctl -u mikrotik-monitor -f` | log live |
-| `systemctl restart mikrotik-monitor` | restart (perlu setelah ganti port web) |
-| `curl -s localhost:2125/healthz` | health check tanpa login |
+## 3b. OLT (C-Data)
 
-File data di `/opt/mikrotik-monitor`: `config.json` (chmod 600), `history.db` (+`-wal`),
-`sessions.json`. Backup cukup salin ketiganya (atau unduh config dari menu Backup).
+Menu **OLT → + Tambah OLT**: isi IP dan port SNMP OLT (community bawaan `public`, bisa diubah di "Pengaturan lanjutan"). Klik **Tes koneksi** untuk melihat model, jumlah ONU & port, lalu **Tambah**. Semua akses tetap read-only.
 
-**HTTPS**: pasang reverse proxy (Caddy/Nginx) di depan port 2125, lalu aktifkan
-*Cookie Secure* dan *Di belakang reverse proxy* di Pengaturan › Polling & Data.
+Yang dipantau (OID lengkap ada di `docs/RENCANA-OLT-CDATA.md`):
 
-**Lupa sandi admin**: hentikan service, hapus array `users` di `config.json`
-(atau isi `[]`), start ulang — user `admin` baru dengan sandi acak dibuat dan ditulis ke
-`INITIAL_PASSWORD.txt`.
+- Info OLT: model, firmware, serial, uptime; status & trafik semua port (uplink dipilih otomatis = port non-PON yang up dengan trafik terbanyak); modul PON (kelas & serial).
+- Per ONU: nama pelanggan, SN, model, versi; status online/offline + sebab terakhir mati (dying-gasp, LOS, reboot); Rx di ONU, Rx di OLT, Tx, suhu, tegangan, bias; trafik download/upload; lama online.
+- Status & redaman dibaca tiap 30 detik, identitas ONU tiap 5 menit, trafik tiap interval polling.
+- Disimpan: trafik uplink & jumlah ONU online (tiap interval simpan), trafik per ONU, redaman & suhu per ONU tiap 5 menit, dan **riwayat kejadian** ONU putus/tersambung.
 
-**Interface dinamis** (`<pppoe-…>`, `<l2tp-…>`) tampil live di tabel, tetapi riwayatnya tidak
-disimpan secara default agar database tetap kecil. Aktifkan per router bila diperlukan.
+Batas warna redaman (waspada −25 dBm, buruk −27 dBm, Rx di OLT −30 dBm) dan suhu ONU (70 °C) bisa diubah di **Pengaturan → OLT & ONU**.
 
-## Lisensi
+Saat ini mendukung OLT **C-Data** (enterprise OID 17409, diuji dengan FD1601S-B1 firmware V3.2.26).
 
-Source-available — gratis digunakan, termasuk untuk keperluan komersial
-(misalnya memantau jaringan ISP atau perusahaan Anda sendiri), dan boleh
-dimodifikasi untuk pemakaian sendiri. Yang dilarang: menjual, menyewakan,
-atau membagikan kode sumber ini (asli maupun hasil modifikasi) dengan
-memungut biaya, serta menawarkannya sebagai produk atau layanan berbayar
-kepada pihak ketiga. Kredit hak cipta “© suwazed” pada tampilan web (kaki halaman dan halaman masuk) wajib dipertahankan dan tidak boleh diubah atau dihapus. Ketentuan lengkap ada di berkas `LICENSE`.
+## 4. Pengaturan
+
+Interval polling, timeout SNMP, lama simpan data, lama sesi login dan password dashboard bisa diubah dari menu **Pengaturan** di dashboard. Perubahan langsung berlaku tanpa restart dan disimpan di database, menimpa nilai di `.env`. Tombol "Kembalikan bawaan" memakai lagi nilai dari `.env`.
+
+Nilai awal dari `.env`:
+
+| Variabel | Default | Keterangan |
+|---|---|---|
+| `POLL_INTERVAL` | 10 | detik, ambil trafik + resource (realtime) |
+| `COUNT_INTERVAL` | 30 | detik, hitung PPPoE/hotspot & deteksi interface baru |
+| `STORE_INTERVAL` | 60 | detik, simpan rata-rata ke database |
+| `RETENTION_DAYS` | 30 | hari, riwayat per menit (grafik 1 jam – 30 hari) |
+| `DAILY_RETENTION_DAYS` | 730 | hari, ringkasan harian (grafik 1 tahun) |
+| `TZ` | zona server | batas hari ringkasan harian, mis. `Asia/Makassar` (penting di VPS yang memakai UTC) |
+| `SNMP_TIMEOUT` / `SNMP_RETRIES` | 3000 / 1 | ms / kali percobaan |
+| `POLL_CONCURRENCY` | 10 | router yang dipolling bersamaan |
+
+Router dianggap **Offline** setelah 2 kali polling gagal berturut-turut.
+
+## 5. Uji tanpa router asli
+
+```bash
+npm install            # termasuk dev
+npm test               # uji parser data RouterOS v6 & v7
+node test/fake-agent.js 16161 public   # agen SNMP tiruan MikroTik
+# lalu tambah router host 127.0.0.1 port 16161 community public di dashboard
+node test/fake-olt.js docs/snmpwalk-olt.txt 16162   # OLT tiruan dari hasil snmpwalk
+# lalu tambah OLT host 127.0.0.1 port 16162; tulis "5" ke /tmp/fake-olt-down untuk memutus ONU 5
+```
+
+## Catatan
+
+- Data rahasia (community/password v3) disimpan di `data/monitor.db`. Jaga izin file & backup folder `data/`.
+- Interface dinamis (`<pppoe-…>`, `<l2tp-…>`, dll.) tidak dimasukkan ke daftar interface agar database tidak membengkak.
+- Suhu & voltase hanya muncul jika hardware mendukung (CHR/x86 biasanya kosong).
+- OID yang dipakai ada di `src/oids.js`.

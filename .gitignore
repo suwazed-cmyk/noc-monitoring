@@ -1,20 +1,8 @@
-# Byte-compiled Python
-__pycache__/
-*.py[cod]
-*.pyo
-
-# Runtime data — dibuat di VPS saat instalasi, jangan pernah di-commit
-config.json
-config.json.*.bak
-history.db
-history.db-*
-sessions.json
-INITIAL_PASSWORD.txt
+node_modules/
+data/
+.env
 *.log
 
-# Editor / OS
-.DS_Store
-*.swp
-
-# Penghubung panel Gerbangku (ditulis panel saat dipasang)
-data/
+# hasil snmpwalk perangkat asli (berisi data pelanggan) - jangan di-commit
+docs/snmpwalk-*.txt
+walk-*.txt

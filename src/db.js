@@ -1,0 +1,137 @@
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const Database = require('better-sqlite3');
+const config = require('./config');
+
+fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
+
+const db = new Database(config.dbPath);
+db.pragma('journal_mode = WAL');
+db.pragma('synchronous = NORMAL');
+db.pragma('foreign_keys = ON');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS routers (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  name          TEXT    NOT NULL,
+  host          TEXT    NOT NULL,
+  port          INTEGER NOT NULL DEFAULT 161,
+  snmp_version  TEXT    NOT NULL DEFAULT '2c',
+  community     TEXT,
+  v3_user       TEXT,
+  v3_level      TEXT,
+  v3_auth_proto TEXT,
+  v3_auth_key   TEXT,
+  v3_priv_proto TEXT,
+  v3_priv_key   TEXT,
+  enabled       INTEGER NOT NULL DEFAULT 1,
+  sys_name      TEXT,
+  model         TEXT,
+  board         TEXT,
+  ros_version   TEXT,
+  firmware      TEXT,
+  serial        TEXT,
+  status        TEXT    NOT NULL DEFAULT 'unknown',
+  last_seen     INTEGER,
+  last_error    TEXT,
+  created_at    INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+);
+
+CREATE TABLE IF NOT EXISTS interfaces (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  router_id   INTEGER NOT NULL REFERENCES routers(id) ON DELETE CASCADE,
+  name        TEXT    NOT NULL,
+  if_index    INTEGER,
+  if_type     INTEGER,
+  monitored   INTEGER NOT NULL DEFAULT 1,
+  is_uplink   INTEGER NOT NULL DEFAULT 0,
+  present     INTEGER NOT NULL DEFAULT 1,
+  UNIQUE(router_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS traffic_samples (
+  interface_id INTEGER NOT NULL REFERENCES interfaces(id) ON DELETE CASCADE,
+  ts           INTEGER NOT NULL,
+  rx_bps       REAL,
+  tx_bps       REAL,
+  rx_max       REAL,
+  tx_max       REAL
+);
+CREATE INDEX IF NOT EXISTS idx_traffic_if_ts ON traffic_samples(interface_id, ts);
+CREATE INDEX IF NOT EXISTS idx_traffic_ts ON traffic_samples(ts);
+
+CREATE TABLE IF NOT EXISTS resource_samples (
+  router_id       INTEGER NOT NULL REFERENCES routers(id) ON DELETE CASCADE,
+  ts              INTEGER NOT NULL,
+  cpu             REAL,
+  mem_used        REAL,
+  mem_total       REAL,
+  disk_used       REAL,
+  disk_total      REAL,
+  temperature     REAL,
+  cpu_temperature REAL,
+  voltage         REAL,
+  uptime          INTEGER,
+  pppoe           INTEGER,
+  hotspot         INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_resource_router_ts ON resource_samples(router_id, ts);
+CREATE INDEX IF NOT EXISTS idx_resource_ts ON resource_samples(ts);
+`);
+
+// migrasi: nama otomatis dari identity router
+const cols = db.prepare('PRAGMA table_info(routers)').all().map((c) => c.name);
+if (!cols.includes('wan_mode')) db.exec("ALTER TABLE routers ADD COLUMN wan_mode TEXT NOT NULL DEFAULT 'auto'");
+if (!cols.includes('auto_name')) db.exec('ALTER TABLE routers ADD COLUMN auto_name INTEGER NOT NULL DEFAULT 0');
+
+// migrasi: interface dipantau hanya yang dipilih (bawaan kosong) + WAN otomatis
+const ifCols = db.prepare('PRAGMA table_info(interfaces)').all().map((c) => c.name);
+if (!ifCols.includes('auto_mon')) {
+  db.exec('ALTER TABLE interfaces ADD COLUMN auto_mon INTEGER NOT NULL DEFAULT 0');
+  // sekali saja: interface selain WAN tidak lagi dipantau otomatis, pengguna memilih sendiri
+  db.exec('UPDATE interfaces SET monitored = 0 WHERE is_uplink = 0');
+}
+
+// kolom ping (server -> router)
+const resCols = db.prepare('PRAGMA table_info(resource_samples)').all().map((c) => c.name);
+if (!resCols.includes('ping_ms')) db.exec('ALTER TABLE resource_samples ADD COLUMN ping_ms REAL');
+if (!resCols.includes('ping_loss')) db.exec('ALTER TABLE resource_samples ADD COLUMN ping_loss REAL');
+
+// riwayat trafik WAN per router (tetap benar walau WAN berpindah interface)
+db.exec(`
+CREATE TABLE IF NOT EXISTS wan_samples (
+  router_id INTEGER NOT NULL REFERENCES routers(id) ON DELETE CASCADE,
+  ts        INTEGER NOT NULL,
+  rx_bps    REAL,
+  tx_bps    REAL
+);
+CREATE INDEX IF NOT EXISTS idx_wan_router_ts ON wan_samples(router_id, ts);
+CREATE INDEX IF NOT EXISTS idx_wan_ts ON wan_samples(ts);
+`);
+
+// ringkasan harian (untuk grafik 1 tahun), disimpan lebih lama dari data per menit
+db.exec(`
+CREATE TABLE IF NOT EXISTS daily_resource (
+  router_id INTEGER NOT NULL REFERENCES routers(id) ON DELETE CASCADE,
+  day INTEGER NOT NULL,
+  cpu REAL, mem_used REAL, mem_total REAL, disk_used REAL, disk_total REAL,
+  temperature REAL, cpu_temperature REAL, voltage REAL,
+  pppoe INTEGER, hotspot INTEGER, ping_ms REAL, ping_loss REAL,
+  PRIMARY KEY (router_id, day)
+);
+CREATE TABLE IF NOT EXISTS daily_traffic (
+  interface_id INTEGER NOT NULL REFERENCES interfaces(id) ON DELETE CASCADE,
+  day INTEGER NOT NULL,
+  rx_bps REAL, tx_bps REAL, rx_max REAL, tx_max REAL,
+  PRIMARY KEY (interface_id, day)
+);
+CREATE TABLE IF NOT EXISTS daily_wan (
+  router_id INTEGER NOT NULL REFERENCES routers(id) ON DELETE CASCADE,
+  day INTEGER NOT NULL,
+  rx_bps REAL, tx_bps REAL,
+  PRIMARY KEY (router_id, day)
+);
+`);
+
+module.exports = db;
