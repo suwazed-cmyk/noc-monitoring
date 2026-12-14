@@ -1667,10 +1667,10 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const [stTxt, stCls] = DOM_STATE[st?.state] || ['Belum dipasang', ''];
     const onDomain = active && location.hostname === st.domain;
     const form = $('#dom-form');
-    const keep = form ? { domain: form.domain.value, email: form.email.value, cfToken: form.cfToken.value } : null;
+    const keep = form ? { domain: form.domain.value } : null;
     const showLog = st?.log && (busy || st.state === 'error' || st.state === 'partial');
     box.innerHTML = `<form id="dom-form" autocomplete="off">
-      <div class="set-head"><h3>Domain</h3><div class="muted small">Arahkan record A domain ke <b data-notr>${/^[\d.]+$/.test(location.hostname) ? location.hostname : 'IP VPS ini'}</b>, lalu isi di bawah. HTTPS dipasang otomatis.</div></div>
+      <div class="set-head"><h3>Domain</h3><div class="muted small">Arahkan record A domain ke <b data-notr>${/^[\d.]+$/.test(location.hostname) ? location.hostname : 'IP VPS ini'}</b>, lalu isi di bawah. HTTPS dipasang otomatis oleh Caddy.</div></div>
       ${!d.helper ? `<div class="dom-warn">Fitur ini butuh pemasang terbaru di server. Jalankan sekali di VPS: <span class="mono">cd /opt/noc-monitoring && sudo git pull && sudo bash install.sh</span></div>` : ''}
       <div class="dom-row">
         <input name="domain" placeholder="noc.domainanda.com" value="${esc(keep?.domain ?? st?.domain ?? '')}" ${busy ? 'disabled' : ''}>
@@ -1679,12 +1679,6 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       ${st && st.state !== 'queued' || busy ? `<div class="dom-status ${stCls}"><div><b>${stTxt}</b>${st?.message ? `<span class="muted small" id="dom-st-msg">${esc(T(st.message))}</span>` : ''}</div>
         ${active ? `<a class="btn ${onDomain ? '' : 'primary'}" href="${esc(st.url)}" data-notr>${ICON.globe}<span>${esc(st.url)}</span></a>` : ''}</div>` : ''}
       ${showLog ? `<pre class="dom-pre" data-notr>${esc(st.log)}</pre>` : ''}
-      <details class="dom-adv" ${keep?.email || keep?.cfToken ? 'open' : ''}><summary>Opsi lanjutan</summary>
-        <div class="form-grid">
-          <label class="field">Email (opsional)<input name="email" type="email" placeholder="untuk pemberitahuan sertifikat" value="${esc(keep?.email ?? '')}" ${busy ? 'disabled' : ''}></label>
-          <label class="field">Token API Cloudflare (opsional)<input name="cfToken" type="password" placeholder="hanya bila port 80 diblokir" value="${esc(keep?.cfToken ?? '')}" ${busy ? 'disabled' : ''}></label>
-        </div>
-      </details>
     </form>`;
     const pre = $('.dom-pre');
     if (pre) pre.scrollTop = pre.scrollHeight;
@@ -1692,7 +1686,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       e.preventDefault();
       const f = e.target;
       try {
-        await api('POST', '/api/domain', { domain: f.domain.value, email: f.email.value, cfToken: f.cfToken.value });
+        await api('POST', '/api/domain', { domain: f.domain.value });
         S.domTarget = f.domain.value.trim().toLowerCase();
         toast('Pemasangan domain dimulai');
         loadDomain(true);

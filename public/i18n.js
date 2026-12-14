@@ -249,7 +249,7 @@
     'Otomatis: router dengan port SNMP selain 161 (diteruskan lewat server VPN/NAT) di-ping lewat SNMP, karena ICMP ke alamat itu hanya sampai server VPN, bukan ke MikroTik. Isi': 'Automatic: routers with an SNMP port other than 161 (forwarded through a VPN/NAT server) are pinged via SNMP, because ICMP to that address only reaches the VPN server, not the MikroTik. Fill in',
     'Alamat ping': 'Ping address', 'bila MikroTik bisa di-ping langsung dari server di alamat lain (mis. IP VPN-nya).': 'if the MikroTik can be pinged directly from the server at another address (e.g. its VPN IP).',
 
-    'Domain': 'Domain', 'Panel': 'Panel', 'Domain, sesi login & password dashboard': 'Domain, login session & dashboard password', 'Arahkan record A domain ke': 'Point the domain A record to', ', lalu isi di bawah. HTTPS dipasang otomatis.': ', then enter it below. HTTPS is set up automatically.',
+    'Domain': 'Domain', 'Panel': 'Panel', 'Domain, sesi login & password dashboard': 'Domain, login session & dashboard password', 'Arahkan record A domain ke': 'Point the domain A record to', ', lalu isi di bawah. HTTPS dipasang otomatis oleh Caddy.': ', then enter it below. HTTPS is set up automatically.',
     'IP VPS ini': 'this VPS IP', 'Memasang…': 'Setting up…', 'Opsi lanjutan': 'Advanced options', 'Email (opsional)': 'Email (optional)',
     'untuk pemberitahuan sertifikat': 'for certificate notices', 'hanya bila port 80 diblokir': 'only if port 80 is blocked',
     'Fitur ini butuh pemasang terbaru di server. Jalankan sekali di VPS:': 'This feature needs the latest installer on the server. Run once on the VPS:',

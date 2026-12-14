@@ -4,10 +4,10 @@
 #   sudo git clone https://github.com/suwazed-cmyk/noc-monitoring /opt/noc-monitoring
 #   cd /opt/noc-monitoring
 #   sudo bash install.sh                                   # akses lewat http://IP_VPS:3000
-#   sudo bash install.sh --domain noc.domainanda.com --email anda@email.com   # domain + HTTPS
+#   sudo bash install.sh --domain noc.domainanda.com   # domain + HTTPS
 #   sudo bash install.sh --auto-update                    # + perbarui otomatis dari GitHub tiap malam
 #
-# Opsi: --domain NAMA  --email EMAIL  --port 3000  --user nocmon  --auto-update
+# Opsi: --domain NAMA  --port 3000  --user nocmon  --auto-update
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,13 +16,12 @@ RUN_USER=nocmon
 PORT=3000
 PORT_SET=0
 DOMAIN=""
-EMAIL=""
 AUTO_UPDATE=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --domain) DOMAIN="${2:-}"; shift 2 ;;
-    --email) EMAIL="${2:-}"; shift 2 ;;
+    --email) shift 2 ;;  # tidak dipakai lagi (Caddy), tetap diterima
     --port) PORT="${2:-}"; PORT_SET=1; shift 2 ;;
     --user) RUN_USER="${2:-}"; shift 2 ;;
     --auto-update) AUTO_UPDATE=1; shift ;;
@@ -76,7 +75,7 @@ if [ ! -f .env ]; then
 else
   echo ".env sudah ada, isinya dipertahankan"
 fi
-# domain: aplikasi hanya menerima koneksi dari nginx. Tanpa --domain, HOST tidak diubah
+# domain: aplikasi hanya menerima koneksi dari Caddy. Tanpa --domain, HOST tidak diubah
 # (domain yang dipasang lewat web tetap aman saat install.sh dijalankan ulang).
 if [ -n "$DOMAIN" ]; then
   sed -i 's|^HOST=.*|HOST=127.0.0.1|; s|^TRUST_PROXY=.*|TRUST_PROXY=1|' .env
@@ -104,10 +103,10 @@ else
 fi
 sed -i "s|^PORT=.*|PORT=$PORT|" .env
 grep -q '^PORT=' .env || echo "PORT=$PORT" >> .env
-# domain yang sudah terpasang: arahkan nginx ke port baru
-if [ -n "$OLD_PORT" ] && [ "$OLD_PORT" != "$PORT" ] && ls /etc/nginx/sites-available/noc-monitoring-* >/dev/null 2>&1; then
-  sed -i "s|proxy_pass http://127.0.0.1:$OLD_PORT;|proxy_pass http://127.0.0.1:$PORT;|" /etc/nginx/sites-available/noc-monitoring-*
-  nginx -t >/dev/null 2>&1 && systemctl reload nginx && echo "nginx diarahkan ke port $PORT"
+# domain yang sudah terpasang: arahkan Caddy ke port baru
+if [ -n "$OLD_PORT" ] && [ "$OLD_PORT" != "$PORT" ] && [ -f /etc/caddy/sites/noc-monitoring.caddy ]; then
+  sed -i "s|reverse_proxy 127.0.0.1:$OLD_PORT|reverse_proxy 127.0.0.1:$PORT|" /etc/caddy/sites/noc-monitoring.caddy
+  systemctl reload-or-restart caddy 2>/dev/null && echo "Caddy diarahkan ke port $PORT"
 fi
 
 say "Memasang layanan systemd '$SERVICE'"
@@ -164,6 +163,9 @@ UNIT
   echo "Aktif. Matikan dengan: sudo systemctl disable --now $SERVICE-update.timer"
 fi
 
+say "Memasang Caddy (untuk domain + HTTPS, dinyalakan saat domain diisi)"
+bash "$APP_DIR/deploy/caddy-install.sh" || echo "PERINGATAN: Caddy gagal dipasang. Domain bisa dicoba lagi nanti dari Pengaturan > Panel."
+
 say "Memasang pembantu domain (pasang domain & HTTPS dari halaman Pengaturan)"
 cat > /etc/systemd/system/$SERVICE-domain.service <<UNIT
 [Unit]
@@ -191,7 +193,7 @@ IP="$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I |
 
 WEB_URL="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("url","") if d.get("state")=="ok" else "")' "$APP_DIR/data/domain-status.json" 2>/dev/null || true)"
 if [ -n "$DOMAIN" ]; then
-  bash "$APP_DIR/deploy/add-domain.sh" "$DOMAIN" "$EMAIL" --port "$PORT" --no-banner
+  bash "$APP_DIR/deploy/add-domain.sh" "$DOMAIN" --port "$PORT" --no-banner
   URL="https://$DOMAIN"
 elif [ -n "$WEB_URL" ] && grep -q '^HOST=127.0.0.1' .env; then
   URL="$WEB_URL"
@@ -214,7 +216,7 @@ cat <<DONE
  Perintah berguna:
    sudo systemctl status $SERVICE        # status
    sudo journalctl -u $SERVICE -f        # log
-   sudo bash deploy/add-domain.sh noc.domainanda.com email@anda   # pasang domain nanti
+   sudo bash deploy/add-domain.sh noc.domainanda.com   # pasang domain nanti
    sudo bash deploy/update.sh            # perbarui dari GitHub
 ============================================================
 DONE

@@ -80,7 +80,7 @@ cd /opt/noc-monitoring
 sudo bash install.sh
 
 # B. langsung dengan domain + HTTPS (Let's Encrypt)
-sudo bash install.sh --domain noc.domainanda.com --email anda@email.com
+sudo bash install.sh --domain noc.domainanda.com
 
 # tambahkan --auto-update agar otomatis mengambil versi terbaru dari GitHub tiap malam
 sudo bash install.sh --auto-update
@@ -95,7 +95,7 @@ Setelah selesai, **segera buka alamatnya dan buat password** di halaman *Setup a
 
 ### Pasang domain dari web (otomatis)
 
-Setelah `install.sh`, domain bisa dipasang langsung dari dashboard: **Pengaturan → Panel → Domain** → isi nama domain → **Simpan**. Server (lewat layanan pembantu `noc-monitoring-domain`) memasang nginx dan sertifikat Let's Encrypt, lalu dashboard pindah ke `https://domain`. Bila port 80 diblokir penyedia VPS atau ingin memakai proxy Cloudflare (awan oranye), isi juga **Token API Cloudflare** (template *Edit zone DNS*); sertifikat lalu dibuat lewat DNS.
+Setelah `install.sh`, domain bisa dipasang langsung dari dashboard: **Pengaturan → Panel → Domain** → isi nama domain → **Simpan**. Caranya sama seperti Gerbangku Lite: server menulis konfigurasi **Caddy** (`reverse_proxy` ke aplikasi), Caddy mengambil sertifikat Let's Encrypt sendiri dan memperpanjangnya otomatis, lalu dashboard pindah ke `https://domain`. Syarat: record A domain mengarah ke IP VPS ini (di Cloudflare pilih *DNS only* / awan abu-abu) dan port 80/443 terbuka.
 
 ### Pasang domain lewat terminal
 
@@ -105,9 +105,9 @@ Agar dashboard dibuka lewat domain (bukan IP):
 2. Di VPS:
    ```bash
    cd /opt/noc-monitoring
-   sudo bash deploy/add-domain.sh noc.domainanda.com anda@email.com
+   sudo bash deploy/add-domain.sh noc.domainanda.com
    ```
-   Skrip memasang nginx + sertifikat HTTPS gratis (diperpanjang otomatis), mengalihkan http → https, dan menutup akses langsung ke port 3000 (aplikasi hanya menerima koneksi dari nginx).
+   Skrip memakai Caddy: sertifikat HTTPS gratis (diperpanjang otomatis), http dialihkan ke https, dan akses langsung ke port aplikasi ditutup (aplikasi hanya menerima koneksi dari Caddy). Konfigurasi ada di `/etc/caddy/sites/noc-monitoring.caddy`, sehingga bisa berdampingan dengan Gerbangku Lite di Caddy yang sama.
 3. Isi **Pengaturan → Notifikasi → Alamat dashboard** dengan `https://noc.domainanda.com` agar tautan di pesan Telegram memakai domain.
 
 Bisa dijalankan lagi untuk domain lain. Bila memakai Cloudflare, set SSL/TLS ke *Full*.
@@ -120,7 +120,7 @@ sudo journalctl -u noc-monitoring -f     # log
 sudo bash deploy/update.sh               # perbarui dari GitHub (database dibackup dulu)
 ```
 
-Pemasangan manual (tanpa skrip): `npm ci --omit=dev`, salin `.env.example` ke `.env`, lalu `npm start`. Contoh unit systemd di `deploy/noc-monitoring.service`, contoh nginx di `deploy/nginx.conf.example`.
+Pemasangan manual (tanpa skrip): `npm ci --omit=dev`, salin `.env.example` ke `.env`, lalu `npm start`. Contoh unit systemd di `deploy/noc-monitoring.service`, contoh nginx (bila tidak memakai Caddy) di `deploy/nginx.conf.example`.
 
 ---
 

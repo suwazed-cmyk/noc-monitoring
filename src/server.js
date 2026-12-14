@@ -115,21 +115,20 @@ app.get('/api/domain', auth.requireAuth, (req, res) => {
   if (d.status?.state === 'ok' && d.status.url && !notify.publicConfig().baseUrl) notify.setBaseUrl(d.status.url);
   res.json(d);
 });
-app.post('/api/domain', auth.requireAuth, (req, res) => {
+app.post('/api/domain', auth.requireAuth, wrap(async (req, res) => {
   const domain = String(req.body?.domain || '').trim().toLowerCase();
-  const email = String(req.body?.email || '').trim();
-  const cfToken = String(req.body?.cfToken || '').trim();
   if (!DOMAIN_RE.test(domain)) return res.status(400).json({ error: 'Nama domain tidak valid. Contoh: noc.domainanda.com' });
-  if (email && !/^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$/.test(email)) return res.status(400).json({ error: 'Alamat email tidak valid' });
-  if (cfToken && !/^[A-Za-z0-9_-]{20,}$/.test(cfToken)) return res.status(400).json({ error: 'Format token API Cloudflare tidak valid' });
+  // seperti Gerbangku Lite: domain harus sudah punya record A sebelum dipasang
+  const ips = await require('dns').promises.resolve4(domain).catch(() => []);
+  if (!ips.length) return res.status(400).json({ error: `Domain ${domain} belum mengarah ke IP mana pun. Buat record A ke IP VPS ini dulu (Cloudflare: DNS only).` });
   const d = domainStatus();
   if (!d.helper) return res.status(409).json({ error: 'Pembantu domain belum terpasang di server. Jalankan ulang: sudo bash install.sh' });
   if (d.pending || d.status?.state === 'running') return res.status(409).json({ error: 'Pemasangan domain sedang berjalan' });
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(DOMAIN_REQ, JSON.stringify({ domain, email, cfToken }), { mode: 0o600 });
+  fs.writeFileSync(DOMAIN_REQ, JSON.stringify({ domain }), { mode: 0o600 });
   fs.writeFileSync(DOMAIN_STATUS, JSON.stringify({ state: 'queued', message: 'Menunggu pembantu domain…', domain, at: Math.floor(Date.now() / 1000), log: '' }));
   res.json(domainStatus());
-});
+}));
 
 /* ---------------- Backup database ---------------- */
 app.get('/api/backup', auth.requireAuth, wrap(async (req, res) => {
