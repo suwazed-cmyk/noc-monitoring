@@ -1155,3 +1155,28 @@ html, body { min-width: 1240px; }
 .ev-pick { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
 .howto { margin: 4px 18px 12px 18px; }
 .howto + .hint { margin: 0 18px 18px; }
+
+/* ===== Topbar: bahasa & menu akun ===== */
+.top-dd { position: relative; }
+.top-pill { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 10px 0 12px; border-radius: 999px; font-weight: 600; }
+.top-pill > svg { width: 15px; height: 15px; }
+.top-pill > svg:last-child { width: 13px; height: 13px; opacity: .6; transition: transform .15s; }
+.top-dd.open .top-pill > svg:last-child { transform: rotate(180deg); }
+.user-pill { padding-left: 5px; background: var(--surface-2); }
+.user-pill .avatar { width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--surface); color: var(--accent); }
+.user-pill .avatar svg { width: 15px; height: 15px; }
+.top-dd .dd-menu { right: 0; left: auto; min-width: 190px; top: calc(100% + 8px); padding: 6px; border-radius: 14px; box-shadow: 0 10px 30px rgba(15, 23, 42, .12); }
+.top-dd .dd-menu a, .top-dd .dd-menu button { padding: 10px 12px; font-size: 14px; border-radius: 9px; }
+#lang-dd .dd-menu button b { display: inline-block; width: 26px; font-size: 12px; color: var(--muted); }
+#lang-dd .dd-menu button.on { background: var(--accent-bg, var(--surface-2)); color: var(--accent); }
+#lang-dd .dd-menu button.on b { color: var(--accent); }
+
+/* login: pilihan bahasa */
+.login-lang { display: flex; justify-content: center; gap: 8px; font-size: 12.5px; color: var(--muted); margin-top: -2px; }
+.login-lang a { color: var(--muted); text-decoration: none; font-weight: 600; padding: 2px 4px; border-radius: 4px; }
+.login-lang a.on { color: var(--accent); }
+.login-lang a:hover { color: var(--text); }
+.dd-menu a { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 6px; color: var(--text); font-size: 13px; text-decoration: none; }
+.dd-menu a svg { width: 15px; height: 15px; color: var(--muted); }
+.dd-menu a:hover { background: var(--surface-2); }
+#lang-dd .dd-menu { min-width: 210px; } #lang-dd .dd-menu button { white-space: nowrap; }

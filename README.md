@@ -10,6 +10,7 @@ Monitoring banyak router MikroTik (RouterOS **v6 & v7**) lewat **SNMP v2c / v3**
 - Data disimpan ke **SQLite** (rata-rata per menit, otomatis dihapus setelah `RETENTION_DAYS`)
 - Dashboard web: nilai terkini live (Socket.IO), grafik riwayat 1 jam · 6 jam · 12 jam · 24 jam · 7 hari · 30 hari (diperbarui tiap menit), mode gelap/terang, responsif
 - **Notifikasi Telegram** ke chat pribadi, grup, atau **topik** tertentu di grup; jenis notifikasi bisa dipilih (router/OLT offline, WAN pindah, ONU putus massal, redaman memburuk, dll)
+- Tampilan **dua bahasa** (Indonesia / English), dipilih per browser; data perangkat tidak diterjemahkan
 - **Riwayat kejadian** router & OLT, **backup database** sekali klik, batas warna ping bisa diatur
 - Login satu password (dibuat lewat **setup wizard** saat pertama dibuka), tambah/edit/hapus router dari dashboard (hapus router = semua datanya ikut terhapus)
 

@@ -1,4 +1,6 @@
 /* NOC Monitoring - dashboard */
+const LOC = (window.I18N && window.I18N.locale) || 'id-ID';
+const T = (s) => (window.I18N ? window.I18N.T(s) : s);
 (() => {
   'use strict';
 
@@ -38,7 +40,7 @@
   // perangkat offline: lama offline sejak terakhir terlihat, format sama
   const offFor = (lastSeen) =>
     isNum(lastSeen) && lastSeen > 0
-      ? `<span class="t-bad" title="Terakhir terlihat ${new Date(lastSeen * 1000).toLocaleString('id-ID')}">${fmtUptime(Math.floor(Date.now() / 1000) - lastSeen)}</span>`
+      ? `<span class="t-bad" title="Terakhir terlihat ${new Date(lastSeen * 1000).toLocaleString(LOC)}">${fmtUptime(Math.floor(Date.now() / 1000) - lastSeen)}</span>`
       : '<span class="muted" title="Belum pernah online sejak ditambahkan">–</span>';
   const sinceText = (t) => {
     const ms = Date.parse(String(t || '').replace(' ', 'T'));
@@ -46,22 +48,22 @@
   };
   const pct = (a, b) => (isNum(a) && isNum(b) && b > 0 ? (a / b) * 100 : null);
   const fmtPct = (v) => (isNum(v) ? `${v.toFixed(v < 10 ? 1 : 0)}%` : '–');
-  const fmtNum = (v) => (isNum(v) ? v.toLocaleString('id-ID') : '–');
+  const fmtNum = (v) => (isNum(v) ? v.toLocaleString(LOC) : '–');
   const fmtTemp = (v) => (isNum(v) ? `${v.toFixed(v % 1 ? 1 : 0)}°C` : '–');
   const fmtVolt = (v) => (isNum(v) ? `${v.toFixed(1)} V` : '–');
   // label sumbu grafik: jam untuk <=24 jam, tanggal+jam untuk 7/30 hari
   function axisLabel(ts, range) {
     const d = new Date(ts * 1000);
-    const hm = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-    if (range === '1y') return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+    const hm = d.toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' });
+    if (range === '1y') return d.toLocaleDateString(LOC, { day: 'numeric', month: 'short' });
     if (range === '7d' || range === '30d') return `${d.getDate()}/${d.getMonth() + 1} ${hm}`;
-    if (range === 'rt') return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    if (range === 'rt') return d.toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     return hm;
   }
   function fmtTime(ts, withDate) {
     const d = new Date(ts * 1000);
-    const hm = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', });
-    return withDate ? `${d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })} ${hm}` : hm;
+    const hm = d.toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit', });
+    return withDate ? `${d.toLocaleDateString(LOC, { day: '2-digit', month: 'short' })} ${hm}` : hm;
   }
   function fmtAgo(ts) {
     if (!ts) return 'belum pernah';
@@ -151,6 +153,7 @@
           </label>
           <button class="btn primary block" type="submit">Masuk</button>
           <div class="err" id="login-err"></div>
+          ${langSwitch()}
         </form>
       </div>`;
     $('#login-form').addEventListener('submit', async (e) => {
@@ -167,6 +170,14 @@
       }
     });
   }
+
+  const langSwitch = () => `<div class="login-lang" data-notr>${Object.entries(LANG_NAME).map(([k, [code, name]]) => `<a href="#" data-lang="${k}" class="${k === CUR_LANG ? 'on' : ''}" title="${name}">${code}</a>`).join('<span>·</span>')}</div>`;
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('.login-lang [data-lang]');
+    if (!a) return;
+    e.preventDefault();
+    if (a.dataset.lang !== CUR_LANG) window.I18N?.set(a.dataset.lang);
+  });
 
   // setup pertama: belum ada password -> buat password admin dari web
   function showSetup() {
@@ -185,6 +196,7 @@
           <div class="muted small">Minimal 8 karakter.</div>
           <button class="btn primary block" type="submit">Simpan & masuk</button>
           <div class="err" id="setup-err"></div>
+          ${langSwitch()}
         </form>
       </div>`;
     $('#setup-form').addEventListener('submit', async (e) => {
@@ -209,6 +221,22 @@
   const PW = () => S.pingWarn || 60;
   const PB = () => S.pingBad || 150;
 
+  // pilihan bahasa
+  const CUR_LANG = (window.I18N && window.I18N.lang) || 'id';
+  const LANG_NAME = { id: ['ID', 'Bahasa Indonesia'], en: ['EN', 'English'] };
+
+  // menu tarik-turun sederhana (bahasa, akun)
+  function bindDD(id) {
+    const dd = document.getElementById(id);
+    if (!dd) return;
+    const menu = $('.dd-menu', dd);
+    const btn = $('.btn', dd);
+    const setOpen = (o) => { menu.hidden = !o; btn.setAttribute('aria-expanded', String(o)); dd.classList.toggle('open', o); };
+    btn.onclick = (e) => { e.stopPropagation(); const o = menu.hidden; $$('.top-dd .dd-menu').forEach((m) => { m.hidden = true; m.parentElement.classList.remove('open'); }); setOpen(o); };
+    menu.addEventListener('click', () => setOpen(false));
+    document.addEventListener('click', (e) => { if (!dd.contains(e.target)) setOpen(false); });
+  }
+
   const svg = (d) => `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const ICON = {
     grid: svg('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'),
@@ -228,6 +256,7 @@
     pulse: svg('<path d="M3 12h4l3-8 4 16 3-8h4"/>'),
     cpu: svg('<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>'),
     mem: svg('<rect x="2" y="7" width="20" height="10" rx="2"/><path d="M6 7v10M10 7v10M14 7v10M18 7v10"/>'),
+    user: svg('<circle cx="12" cy="8" r="4" fill="currentColor" stroke="none"/><path d="M4 21a8 8 0 0 1 16 0z" fill="currentColor" stroke="none"/>'),
     bell: svg('<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'),
     disk: svg('<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/>'),
     temp: svg('<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/>'),
@@ -273,8 +302,18 @@
             <div class="top-title" id="top-title"></div>
             <div class="spacer"></div>
             <span class="live" id="live" title="Koneksi live ke server"><i></i><span>Live</span></span>
+            <div class="dd top-dd" id="lang-dd">
+              <button class="btn top-pill" aria-haspopup="menu" aria-expanded="false" title="Bahasa">${ICON.globe}<span>${LANG_NAME[CUR_LANG][0]}</span>${ICON.caret}</button>
+              <div class="dd-menu" role="menu" hidden>${Object.entries(LANG_NAME).map(([k, [code, name]]) => `<button role="menuitem" data-lang="${k}" class="${k === CUR_LANG ? 'on' : ''}" data-notr><b>${code}</b>${name}</button>`).join('')}</div>
+            </div>
             <button class="btn icon" id="theme-btn" title="Ganti tema gelap/terang"></button>
-            <button class="btn icon" id="logout-btn" title="Keluar">${ICON.logout}</button>
+            <div class="dd top-dd" id="user-dd">
+              <button class="btn top-pill user-pill" aria-haspopup="menu" aria-expanded="false"><span class="avatar">${ICON.user}</span><span data-notr>admin</span>${ICON.caret}</button>
+              <div class="dd-menu" role="menu" hidden>
+                <a role="menuitem" href="#/settings">${ICON.gear}Pengaturan</a>
+                <button role="menuitem" id="logout-btn">${ICON.logout}Keluar</button>
+              </div>
+            </div>
           </header>
           <main id="view"></main>
         </div>
@@ -295,6 +334,9 @@
     };
     $('#side-shade').onclick = () => shell.classList.remove('side-open');
     $('#theme-btn').onclick = toggleTheme;
+    bindDD('lang-dd');
+    bindDD('user-dd');
+    $$('#lang-dd [data-lang]').forEach((b) => (b.onclick = () => b.dataset.lang !== CUR_LANG && window.I18N?.set(b.dataset.lang)));
     $('#theme-btn').innerHTML = document.documentElement.dataset.theme === 'light' ? ICON.sun : ICON.moon;
     $('#logout-btn').onclick = async () => {
       await api('POST', '/api/logout').catch(() => {});
@@ -496,7 +538,7 @@
     if (!sub) return;
     if (S.view === 'fleet') {
       const t = S.lastUpd;
-      sub.textContent = t ? `Update terakhir ${new Date(t).toLocaleTimeString('id-ID', { hour12: false }).replace(/\./g, ':')}` : 'Menunggu data…';
+      sub.textContent = t ? `Update terakhir ${new Date(t).toLocaleTimeString(LOC, { hour12: false }).replace(/\./g, ':')}` : 'Menunggu data…';
       return;
     }
     const all = [...S.routers.values()];
@@ -781,7 +823,7 @@
     const rows = [];
     for (let i = 0; i < days; i++) { const t = d.since + i * 86400; rows.push(by.get(t) || { t, rx: null, tx: null }); }
     const lab = rows.map((r) => { const x = new Date(r.t * 1000); return `${x.getDate()}/${x.getMonth() + 1}`; });
-    const bar = (label, key, cv) => { const c = cssVar(cv); return { type: 'bar', label, data: rows.map((r) => r[key]), backgroundColor: c + 'cc', borderRadius: 4, maxBarThickness: 18, yAxisID: 'y' }; };
+    const bar = (label, key, cv) => { const c = cssVar(cv); return { type: 'bar', label: T(label), data: rows.map((r) => r[key]), backgroundColor: c + 'cc', borderRadius: 4, maxBarThickness: 18, yAxisID: 'y' }; };
     setChart('daily', 'c-daily', lab, [bar('Download', 'rx', '--rx'), bar('Upload', 'tx', '--tx')], (v) => (isNum(v) ? fmtBytes(v) : '–'), { y: { ticks: { maxTicksLimit: 5 } }, emptyText: 'Belum ada data pemakaian WAN' });
     $('#c-daily-sub').textContent = `Total data WAN per hari · ${days} hari terakhir`;
     const rx = rows.map((r) => r.rx).filter(isNum), tx = rows.map((r) => r.tx).filter(isNum);
@@ -845,7 +887,7 @@
     const bad = cssVar('--bad-dot');
     const lat = ds('Latensi', ms, '--accent');
     const lossDs = {
-      type: 'bar', label: 'Packet loss', data: loss, yAxisID: 'y1', order: 2,
+      type: 'bar', label: T('Packet loss'), data: loss, yAxisID: 'y1', order: 2,
       backgroundColor: bad + '8c', borderWidth: 0, borderRadius: 2,
       barPercentage: 1, categoryPercentage: 1, maxBarThickness: 6,
     };
@@ -1196,7 +1238,7 @@
     const when = (t) => {
       if (!isNum(t)) return '';
       const d = new Date(t * 1000);
-      const hm = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }).replace(/\./g, ':');
+      const hm = d.toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit', hour12: false }).replace(/\./g, ':');
       return longR ? `${d.getDate()}/${d.getMonth() + 1} ${hm}` : hm;
     };
     const peakAt = (k) => {
@@ -1264,6 +1306,7 @@
   }
 
   function ds(label, data, colorVar) {
+    label = T(label);
     const c = cssVar(colorVar);
     return {
       label, data, borderColor: c, backgroundColor: c + '16',
@@ -1609,6 +1652,7 @@
         <label class="field">Chat ID (grup / pribadi)<input name="chatId" value="${esc(c.chatId)}" placeholder="-1001234567890"></label>
         <label class="field">ID topik (opsional)<input name="threadId" value="${esc(c.threadId)}" placeholder="kosongkan bila tanpa topik" inputmode="numeric"></label>
         <label class="field">Alamat dashboard (opsional)<input name="baseUrl" value="${esc(c.baseUrl)}" placeholder="https://noc.domainanda.com"></label>
+        <label class="field">Bahasa pesan<select name="lang" data-notr><option value="id" ${c.lang !== 'en' ? 'selected' : ''}>Bahasa Indonesia</option><option value="en" ${c.lang === 'en' ? 'selected' : ''}>English</option></select></label>
       </div>
       <div class="hint">Alamat dashboard dipakai untuk tautan "Buka di dashboard" di setiap pesan.</div>
       <div class="ev-pick">${Object.entries(groups).map(([g, items]) => `<div class="ev-group"><div class="ev-gh">${esc(g)}</div>${items.map(([k, v]) => `<label class="chk"><input type="checkbox" name="ev_${k}" ${c.events[k] ? 'checked' : ''}><span>${esc(v.label)}</span></label>`).join('')}</div>`).join('')}</div>
@@ -1621,7 +1665,7 @@
     </form>`;
     const f = $('#notif-form');
     const body = () => ({
-      enabled: f.enabled.checked, token: f.token.value, chatId: f.chatId.value, threadId: f.threadId.value, baseUrl: f.baseUrl.value, massMin: Number(f.massMin.value),
+      enabled: f.enabled.checked, lang: f.lang.value, token: f.token.value, chatId: f.chatId.value, threadId: f.threadId.value, baseUrl: f.baseUrl.value, massMin: Number(f.massMin.value),
       events: Object.fromEntries(Object.keys(c.eventList).map((k) => [k, f[`ev_${k}`].checked])),
     });
     f.onsubmit = async (e) => {
@@ -1946,7 +1990,7 @@
   };
   const num2 = (v, d = 2) => (isNum(v) ? v.toFixed(d) : '–');
   // "2026-12-14 00:47:31" -> tanggal & jam bisa turun baris bila kolom sempit
-  const BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const BLN = (window.I18N && window.I18N.months) || ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
   const dtHtml = (t) => {
     const m = String(t).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2}(:\d{2})?)/);
     if (!m) return esc(t);
