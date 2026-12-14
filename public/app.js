@@ -350,7 +350,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   };
 
   const logo = () =>
-    `<span class="logo"><svg width="17" height="17" viewBox="0 0 32 32"><path d="M5 24V8l11 9 11-9v16" stroke="#fff" stroke-width="3.6" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg></span>`;
+    `<span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13h4l2.5-6 4 11 2.6-7 1.4 2h1.5"/><circle cx="20.2" cy="13" r="1.6" fill="#fff" stroke="none"/></svg></span>`;
 
   /* ================= app shell ================= */
   async function startApp() {

@@ -1264,3 +1264,6 @@ html, body { min-width: 1240px; }
 label.btn { cursor: pointer; }
 .set-card .backup-row { margin-left: 18px; margin-right: 18px; }
 .set-card .backup-row:last-child { margin-bottom: 18px; }
+
+/* logo: tanda denyut skala mengikuti ukuran kotak */
+.logo svg { width: 64%; height: 64%; }
