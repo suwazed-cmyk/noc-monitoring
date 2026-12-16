@@ -25,7 +25,7 @@
     'Lihat router': 'View routers', 'Lihat OLT': 'View OLTs', 'Tambah router': 'Add router', 'Tambah OLT': 'Add OLT',
     'Edit router': 'Edit router', 'Edit OLT': 'Edit OLT', 'Hapus router': 'Delete router', 'Hapus OLT': 'Delete OLT',
     'Atur interface': 'Configure interfaces', 'Tes koneksi': 'Test connection', 'Mengetes…': 'Testing…', '✔ Terhubung': '✔ Connected',
-    'Semua online': 'All online', 'Halaman sebelumnya': 'Previous page', 'Pulihkan dari backup': 'Restore from backup', 'Pilih berkas…': 'Choose file…', 'Memeriksa backup': 'Checking backup', 'Memeriksa isi berkas…': 'Checking file contents…', 'Backup tidak bisa dipakai': 'Backup cannot be used', 'Pulihkan dari backup?': 'Restore from backup?', 'Berkas': 'File', 'Data terbaru': 'Newest data', 'Pulihkan sekarang': 'Restore now', 'Memulihkan…': 'Restoring…', 'Database diganti, aplikasi sedang dijalankan ulang.': 'Database replaced, the app is restarting.', 'Unggahan gagal': 'Upload failed', 'Koneksi terputus saat mengunggah.': 'Connection lost while uploading.', 'Berkas ini bukan database backup NOC Monitoring': 'This file is not a NOC Monitoring database backup', 'Berkas backup tidak ditemukan, unggah ulang': 'Backup file not found, upload again', 'Berkas terlalu besar': 'File too large', 'Tampilkan password': 'Show password', 'Sembunyikan password': 'Hide password', 'Ganti tema gelap/terang': 'Toggle dark/light theme', 'Halaman berikutnya': 'Next page', 'Semua router online': 'All routers online', 'Semua OLT online': 'All OLTs online', 'Semua WAN': 'All WAN', 'semua online': 'all online', 'Mati': 'Mati',
+    'Semua online': 'All online', 'Halaman sebelumnya': 'Previous page', 'Pulihkan dari backup': 'Restore from backup', 'Pilih berkas…': 'Choose file…', 'Memeriksa backup': 'Checking backup', 'Memeriksa isi berkas…': 'Checking file contents…', 'Backup tidak bisa dipakai': 'Backup cannot be used', 'Pulihkan dari backup?': 'Restore from backup?', 'Berkas': 'File', 'Data terbaru': 'Newest data', 'Pulihkan sekarang': 'Restore now', 'Memulihkan…': 'Restoring…', 'Database diganti, aplikasi sedang dijalankan ulang.': 'Database replaced, the app is restarting.', 'Unggahan gagal': 'Upload failed', 'Koneksi terputus saat mengunggah.': 'Connection lost while uploading.', 'Berkas ini bukan database backup NOC Monitoring': 'This file is not a NOC Monitoring database backup', 'Berkas backup tidak ditemukan, unggah ulang': 'Backup file not found, upload again', 'Berkas terlalu besar': 'File too large', 'Tampilkan password': 'Show password', 'Sembunyikan password': 'Hide password', 'Halaman berikutnya': 'Next page', 'Semua router online': 'All routers online', 'Semua OLT online': 'All OLTs online', 'Semua WAN': 'All WAN', 'semua online': 'all online', 'Mati': 'Offline',
     'Update terakhir': 'Last update', 'Menunggu data…': 'Waiting for data…', 'Menunggu data router…': 'Waiting for router data…', 'Menunggu data OLT…': 'Waiting for OLT data…',
     'Router tidak ditemukan.': 'Router not found.', 'Sesi berakhir, silakan login ulang': 'Session expired, please sign in again',
     // ---- login & setup ----
@@ -48,7 +48,7 @@
     'Gabungan semua OLT': 'All OLTs combined', 'Jumlah ONU online dari waktu ke waktu': 'Online ONUs over time', 'Sebaran Redaman': 'Signal Distribution',
     'Jumlah ONU per rentang Rx ONU (saat ini)': 'ONUs per ONU Rx range (now)', 'Online': 'Online', 'Redaman': 'Signal',
     'CPU & RAM': 'CPU & RAM', 'Penggunaan prosesor & memori (%)': 'Processor & memory usage (%)', 'CPU & Memori OLT': 'OLT CPU & Memory',
-    'Penggunaan prosesor & memori OLT (%)': 'OLT processor & memory usage (%)', 'Pemakaian Harian': 'Daily Usage', 'Total data WAN per hari': 'WAN data per day',
+    'Penggunaan prosesor & memori OLT (%)': 'OLT processor & memory usage (%)', 'Prosesor, memori (%) & suhu OLT (°C)': 'OLT processor, memory (%) & temperature (°C)', 'Pemakaian Harian': 'Daily Usage', 'Total data WAN per hari': 'WAN data per day',
     'User Aktif': 'Active Users', 'Sesi PPPoE & hotspot': 'PPPoE & hotspot sessions', 'Ping': 'Ping', 'Trafik Uplink': 'Uplink Traffic',
     'Bandwidth interface': 'Interface bandwidth', 'Port uplink OLT': 'OLT uplink port',
     'Belum ada data pada rentang ini (data tersimpan tiap 1 menit)': 'No data in this range yet (data is stored every minute)',
@@ -81,7 +81,7 @@
     'Belum ada interface yang dipantau. Klik': 'No monitored interfaces yet. Click', 'untuk memilih.': 'to choose.',
     'Tidak ada interface dipantau': 'No monitored interfaces', 'Belum ada interface terdeteksi.': 'No interfaces detected yet.',
     // ---- detail OLT ----
-    'Overview': 'Overview', 'Info ONU': 'ONU Info', 'Running Info': 'Running Info', 'Optical Info': 'Optical Info',
+    'Overview': 'Overview', 'Ringkasan': 'Overview', 'Info ONU': 'ONU Info', 'Running Info': 'Running Info', 'Status ONU': 'Running Info', 'Optical Info': 'Optical Info', 'Optik': 'Optical Info',
     'Alamat SNMP OLT': 'OLT SNMP address', 'Merek': 'Brand', 'Serial': 'Serial', 'Modul PON': 'PON module', 'Port belum terbaca': 'Ports not read yet',
     'Klik ONU untuk detail redaman, trafik & riwayat': 'Click an ONU for signal, traffic & history details',
     'Status, sebab & waktu offline terakhir, lama online': 'Status, last offline cause & time, online duration',
@@ -113,7 +113,7 @@
     'Otomatis: bila WAN pindah (mis. ether2 → ether1), WAN ikut pindah dan langsung dipantau.': 'Automatic: if the WAN moves (e.g. ether2 → ether1), it follows and is monitored right away.',
     'WAN · otomatis dipantau': 'WAN · monitored automatically', 'Otomatis dari default route 0.0.0.0/0': 'Automatic from default route 0.0.0.0/0',
     // ---- pengaturan ----
-    'Polling & Koneksi': 'Polling & Connection', 'Penyimpanan': 'Storage', 'Notifikasi': 'Notifications', 'Login & Keamanan': 'Login & Security',
+    'Polling & koneksi': 'Polling & connection', 'Penyimpanan': 'Storage', 'Notifikasi': 'Notifications', 'Login & keamanan': 'Login & security',
     'Kembalikan bawaan': 'Restore defaults', 'Simpan pengaturan': 'Save settings',
     'Seberapa sering data router diambil, timeout SNMP & metode ping': 'How often router data is collected, SNMP timeout & ping method',
     'Interval polling OLT & batas warna redaman / suhu ONU': 'OLT polling interval & ONU signal / temperature color limits',
@@ -254,6 +254,64 @@
     'IP VPS ini': 'this VPS IP', 'Memasang…': 'Setting up…', 'Opsi lanjutan': 'Advanced options', 'Email (opsional)': 'Email (optional)',
     'untuk pemberitahuan sertifikat': 'for certificate notices', 'hanya bila port 80 diblokir': 'only if port 80 is blocked',
     'Fitur ini butuh pemasang terbaru di server. Jalankan sekali di VPS:': 'This feature needs the latest installer on the server. Run once on the VPS:',
+    // ---- pencarian cepat, ekspor CSV & konfirmasi ----
+    'Terputus…': 'Disconnected…', 'Koneksi terputus, menyambung ulang…': 'Disconnected, reconnecting…',
+    'Cari cepat…': 'Quick search…', 'Pencarian cepat': 'Quick search', 'Pencarian cepat (Ctrl+K)': 'Quick search (Ctrl+K)',
+    'Cari router, IP, OLT, atau nama/SN ONU…': 'Search routers, IPs, OLTs, or ONU name/SN…',
+    '↑↓ pilih · Enter buka · Esc tutup': '↑↓ select · Enter open · Esc close',
+    'Tidak ditemukan hasil yang cocok.': 'No matching results found.',
+    'Ringkasan jaringan': 'Network overview', 'Daftar router MikroTik': 'MikroTik router list', 'Daftar OLT & ONU': 'OLT & ONU list',
+    'Polling, notifikasi, backup, domain': 'Polling, notifications, backup, domain',
+    'Ekspor CSV': 'Export CSV', 'Unduh daftar ONU sesuai filter sebagai CSV': 'Download filtered ONU list as CSV',
+    'Tidak ada data ONU untuk diekspor': 'No ONU data to export',
+    'Kembalikan pengaturan bawaan?': 'Restore default settings?',
+    'Password dashboard, notifikasi Telegram, router, dan OLT tidak dihapus.': 'Dashboard password, Telegram notifications, routers, and OLTs are not deleted.',
+    'Prosesor, memori (%) & suhu (°C)': 'Processor, memory (%) & temperature (°C)',
+    'Sesi login': 'Login session', 'Durasi sesi login sebelum Anda diminta masuk ulang.': 'How long a login session stays active before signing in again.',
+    'Simpan lama sesi': 'Save session length', 'Lama sesi login disimpan': 'Login session length saved',
+    'Navigasi utama': 'Main navigation', 'Tutup menu': 'Close menu',
+    'Cari OLT…': 'Search OLTs…', 'Tidak ada OLT yang cocok.': 'No matching OLTs.',
+    'Pantau jaringan Anda secara realtime.': 'Monitor your network in real time.',
+    'Satu dashboard terpadu untuk trafik, resource MikroTik, status & redaman optik ONU C-Data.': 'One unified dashboard for traffic, MikroTik resources, and C-Data ONU status & optical levels.',
+    'Trafik & resource MikroTik (SNMP v2c / v3)': 'MikroTik traffic & resources (SNMP v2c / v3)',
+    'Status, redaman optik & trafik ONU C-Data': 'C-Data ONU status, optical levels & traffic',
+    'Notifikasi Telegram & riwayat hingga 1 tahun': 'Telegram alerts & up to 1-year history',
+    'Siapkan panel monitoring Anda.': 'Set up your monitoring panel.',
+    'Tiga langkah cepat untuk mulai memantau jaringan MikroTik dan OLT Anda secara realtime.': 'Three quick steps to start monitoring your MikroTik routers and OLTs in real time.',
+    'Buat password admin': 'Create admin password', 'Terenkripsi scrypt di database lokal': 'Encrypted with scrypt in local database',
+    'Tambah router & OLT': 'Add routers & OLTs', 'Cukup IP & SNMP read-only': 'Just IP & read-only SNMP',
+    'Pantau realtime': 'Monitor live', 'Trafik, redaman ONU & notif Telegram': 'Traffic, ONU signal & Telegram alerts',
+    'Masuk ke dashboard': 'Sign in to dashboard', 'Masukkan password dashboard untuk mengakses panel monitoring.': 'Enter the dashboard password to access the monitoring panel.',
+    'Masukkan password…': 'Enter password…', 'Memproses…': 'Signing in…', 'Menyimpan…': 'Saving…',
+    'Setup awal': 'Initial setup',
+    'Identitas panel': 'Panel identity', 'Nama dan subjudul yang tampil di sidebar, halaman login, dan tab browser.': 'Name and subtitle shown in the sidebar, login page, and browser tab.',
+    'Nama panel': 'Panel name', 'Subjudul (opsional)': 'Subtitle (optional)', 'Simpan nama panel': 'Save panel name', 'Nama panel disimpan': 'Panel name saved',
+    'Password diganti. Sesi di perangkat lain telah dikeluarkan.': 'Password changed. Sessions on other devices have been signed out.',
+    'Keluar dari dashboard?': 'Sign out of the dashboard?',
+    'Anda perlu memasukkan password kembali untuk mengakses panel monitoring.': 'You will need to enter your password again to access the monitoring panel.',
+    'Ganti password dashboard?': 'Change dashboard password?',
+    'Password baru akan disimpan terenkripsi di database dan semua sesi login di perangkat lain akan otomatis keluar.': 'The new password will be stored encrypted in the database and all login sessions on other devices will be signed out.',
+    'Ya, ganti password': 'Yes, change password',
+    'Pasang domain & HTTPS?': 'Set up domain & HTTPS?',
+    'Panel akan diarahkan ke': 'The panel will be served at',
+    'melalui Caddy.': 'via Caddy.',
+    'Pastikan record A domain sudah mengarah ke IP VPS ini (Cloudflare: DNS only).': 'Make sure the domain A record points to this VPS IP (Cloudflare: DNS only).',
+    'Ya, pasang domain': 'Yes, set up domain',
+    'Masukkan nama domain terlebih dahulu': 'Enter a domain name first',
+    'Deteksi chat & topik': 'Auto-detect chat & topic',
+    'Kirim 1 pesan ke bot (pribadi / grup / topik), lalu klik untuk isi otomatis.': 'Send 1 message to the bot (private / group / topic), then click to auto-fill.',
+    'Belum ada pesan terbaru ke bot. Kirim /start (pribadi) atau pesan apa saja di grup/topik tujuan, lalu klik Deteksi lagi.': 'No recent messages found for this bot. Send /start (private) or any message in the target group/topic, then click Detect again.',
+    'Pilih tujuan notifikasi:': 'Choose notification destination:',
+    'Pribadi': 'Private', 'Grup': 'Group', 'Topik': 'Topic', 'Kanal': 'Channel',
+    'Chat ID & ID topik terisi otomatis': 'Chat ID & topic ID filled automatically',
+    'Chat ID terisi otomatis (tanpa topik)': 'Chat ID filled automatically (no topic)',
+    'Chat ID & ID topik diambil dari tautan': 'Chat ID & topic ID extracted from link',
+    'Chat ID diambil dari tautan': 'Chat ID extracted from link',
+    'Isi token bot terlebih dahulu': 'Enter the bot token first',
+    'Token bot ini sedang dipakai webhook aplikasi lain, sehingga deteksi otomatis tidak bisa dipakai. Isi Chat ID secara manual.': 'This bot token is currently used by another webhook, so auto-detect is unavailable. Enter the Chat ID manually.',
+    'Nama panel wajib diisi': 'Panel name is required', 'Nama panel maksimal 48 karakter': 'Panel name must be at most 48 characters', 'Subjudul maksimal 64 karakter': 'Subtitle must be at most 64 characters',
+    'Aplikasi baru dipasang dan belum punya password. Buat password untuk mengamankan dashboard Anda.': 'The app was just installed and has no password yet. Create one to secure your dashboard.',
+    'Minimal 8 karakter': 'At least 8 characters', 'Ketik ulang password': 'Re-enter password', 'Konfirmasi password cocok': 'Passwords match',
   };
 
   const MON_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -312,6 +370,8 @@
     [/^Alamat ping "(.+)" tidak valid$/, (m, r) => `Ping address "${r}" is invalid`],
     [/^Memasang domain (.+)…$/, (m, r) => `Setting up domain ${r}…`],
     [/^Domain aktif\. Membuka (.+)…$/, (m, r) => `Domain active. Opening ${r}…`],
+    [/^(\d+) hasil$/, (m, n) => `${n} result${n === '1' ? '' : 's'}`],
+    [/^(\S+) ONU diekspor ke CSV$/, (m, n) => `${n} ONUs exported to CSV`],
   ];
 
   const cache = new Map();
@@ -374,28 +434,57 @@
     let n;
     while ((n = w.nextNode())) (n.nodeType === 3 ? fixText(n) : fixEl(n));
   }
-  function start() {
-    if (lang !== 'en') return;
-    walk(document.body);
-    new MutationObserver((muts) => {
+  let obs = null;
+  function ensureObserver() {
+    if (obs || !document.body) return;
+    obs = new MutationObserver((muts) => {
+      if (lang !== 'en') return;
       for (const m of muts) {
         if (m.type === 'characterData') fixText(m.target);
         else if (m.type === 'attributes') fixEl(m.target);
         else m.addedNodes.forEach(walk);
       }
-    }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+    });
+    obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  }
+  function stopObserver() {
+    if (obs) { obs.disconnect(); obs = null; }
+  }
+  function apply(root = document.body) {
+    if (lang !== 'en' || !root) return;
+    walk(root);
+  }
+  function start() {
+    if (lang !== 'en') return;
+    walk(document.body);
+    ensureObserver();
   }
   if (document.body) start();
   else document.addEventListener('DOMContentLoaded', start);
 
-  window.I18N = {
+  const listeners = [];
+  const api = {
     lang,
     locale: lang === 'en' ? 'en-GB' : 'id-ID',
     months: lang === 'en' ? MON_EN : MON_ID,
     T,
+    apply,
+    onChange(fn) { if (typeof fn === 'function') listeners.push(fn); },
     set(l) {
-      try { localStorage.setItem('msm-lang', l === 'en' ? 'en' : 'id'); } catch (_) {}
-      location.reload();
+      const next = l === 'en' ? 'en' : 'id';
+      if (next === lang) return;
+      lang = next;
+      try { localStorage.setItem('msm-lang', lang); } catch (_) {}
+      document.documentElement.lang = lang;
+      cache.clear();
+      api.lang = lang;
+      api.locale = lang === 'en' ? 'en-GB' : 'id-ID';
+      api.months = lang === 'en' ? MON_EN : MON_ID;
+      if (lang === 'en') ensureObserver();
+      else stopObserver();
+      if (listeners.length) listeners.forEach((fn) => { try { fn(lang); } catch (_) {} });
+      else location.reload();
     },
   };
+  window.I18N = api;
 })();

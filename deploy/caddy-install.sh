@@ -8,11 +8,11 @@ source "$APP_DIR/deploy/apt-lib.sh"
 export DEBIAN_FRONTEND=noninteractive
 
 if ! command -v caddy >/dev/null; then
-  apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https gnupg curl >/dev/null 2>&1 || true
+  apt_install debian-keyring debian-archive-keyring apt-transport-https gnupg curl >/dev/null 2>&1 || true
   curl -fsSL 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
   curl -fsSL 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' >/etc/apt/sources.list.d/caddy-stable.list
   apt_update || { echo "apt-get update gagal"; exit 1; }
-  apt-get install -y -qq caddy >/dev/null
+  apt_install caddy >/dev/null
   echo "Caddy $(caddy version | awk '{print $1}') terpasang"
 fi
 

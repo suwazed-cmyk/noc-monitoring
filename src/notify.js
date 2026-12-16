@@ -4,6 +4,7 @@
  * Jenis kejadian yang dikirim bisa dipilih dari halaman Pengaturan.
  */
 const settings = require('./settings');
+const secret = require('./crypto');
 
 const EVENTS = {
   router_down: { label: 'Router offline', group: 'Router', def: true },
@@ -35,6 +36,7 @@ let sending = false;
 function load() {
   const c = { ...DEFAULT, ...settings.getJson('notify', {}) };
   delete c.baseUrl; // tautan dashboard di pesan sudah tidak dipakai
+  if (c.token) c.token = secret.decrypt(c.token);
   c.events = { ...DEFAULT.events, ...(c.events || {}) };
   return c;
 }
@@ -69,7 +71,7 @@ function update(body) {
   if (next.threadId && !/^\d+$/.test(next.threadId)) return { error: 'ID topik harus angka' };
   if (next.enabled && (!next.token || !next.chatId)) return { error: 'Isi token bot dan chat ID sebelum mengaktifkan notifikasi' };
   cfg = next;
-  settings.setJson('notify', cfg);
+  settings.setJson('notify', { ...cfg, token: cfg.token ? secret.encrypt(cfg.token) : '' });
   return { ok: true };
 }
 
@@ -199,10 +201,62 @@ async function test(body) {
   if (body?.threadId !== undefined) c.threadId = String(body.threadId).trim();
   if (!c.token || !c.chatId) throw new Error('Isi token bot dan chat ID terlebih dahulu');
   const en = (body?.lang ?? cfg.lang) === 'en';
+  const brand = settings.getBrand().name;
   const msg = en
-    ? `✅ <b>NOC Monitoring test notification</b>\nNotifications will be sent to this chat${c.threadId ? ' / topic' : ''}.`
-    : `✅ <b>Tes notifikasi NOC Monitoring</b>\nNotifikasi akan dikirim ke chat${c.threadId ? ' / topik' : ''} ini.`;
+    ? `✅ <b>${esc(brand)} test notification</b>\nNotifications will be sent to this chat${c.threadId ? ' / topic' : ''}.`
+    : `✅ <b>Tes notifikasi ${esc(brand)}</b>\nNotifikasi akan dikirim ke chat${c.threadId ? ' / topik' : ''} ini.`;
   await sendRaw(`${msg}\n🕒 ${new Date().toLocaleString(en ? 'en-GB' : 'id-ID', { hour12: false })}`, c);
+}
+
+/** deteksi otomatis chat pribadi, grup, dan topik dari pesan terbaru yang diterima bot (getUpdates) */
+async function discover(body) {
+  const token = (typeof body?.token === 'string' && body.token.trim()) || cfg.token || '';
+  if (!token) throw new Error('Isi token bot terlebih dahulu');
+  if (!/^\d+:[\w-]{20,}$/.test(token)) throw new Error('Format token bot tidak valid (contoh: 123456789:AAE…)');
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 12000);
+  let data;
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/getUpdates?limit=100`, { signal: ctl.signal });
+    data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      const desc = String(data.description || `HTTP ${res.status}`);
+      if (/webhook/i.test(desc)) {
+        throw new Error('Token bot ini sedang dipakai webhook aplikasi lain, sehingga deteksi otomatis tidak bisa dipakai. Isi Chat ID secara manual.');
+      }
+      throw new Error(desc);
+    }
+  } finally {
+    clearTimeout(t);
+  }
+  const found = new Map();
+  for (const upd of data.result || []) {
+    const msg = upd.message || upd.edited_message || upd.channel_post || upd.edited_channel_post || upd.my_chat_member;
+    const chat = msg?.chat;
+    if (!chat || chat.id === undefined) continue;
+    const chatId = String(chat.id);
+    const threadId = msg.is_topic_message && msg.message_thread_id ? String(msg.message_thread_id) : '';
+    const key = `${chatId}:${threadId}`;
+    const type = threadId ? 'topic' : chat.type === 'private' ? 'private' : chat.type === 'channel' ? 'channel' : 'group';
+    const title =
+      chat.type === 'private'
+        ? [chat.first_name, chat.last_name].filter(Boolean).join(' ') || (chat.username ? `@${chat.username}` : chatId)
+        : chat.title || chatId;
+    const topicName =
+      msg.reply_to_message?.forum_topic_created?.name ||
+      msg.forum_topic_created?.name ||
+      found.get(key)?.topicName ||
+      '';
+    const lastDate = Number(msg.date || 0);
+    const prev = found.get(key);
+    if (!prev || lastDate >= prev.lastDate) {
+      found.set(key, { chatId, threadId, type, title, topicName, lastDate });
+    } else if (topicName && !prev.topicName) {
+      prev.topicName = topicName;
+    }
+  }
+  const items = [...found.values()].sort((a, b) => b.lastDate - a.lastDate);
+  return { items };
 }
 
 /** sambungkan ke poller router & OLT */
@@ -213,4 +267,4 @@ function attach(...emitters) {
 }
 
 
-module.exports = { attach, publicConfig, update, test, format, EVENTS, _cfg: () => cfg };
+module.exports = { attach, publicConfig, update, test, discover, format, EVENTS, _cfg: () => cfg };

@@ -12,7 +12,7 @@ const int = (v, d) => {
 };
 
 const config = {
-  port: int(process.env.PORT, 3000),
+  port: int(process.env.PORT, 2552),
   host: process.env.HOST || '0.0.0.0',
   password: process.env.DASHBOARD_PASSWORD || '',
   sessionSecret: process.env.SESSION_SECRET || '',

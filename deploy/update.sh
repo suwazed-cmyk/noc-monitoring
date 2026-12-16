@@ -19,8 +19,11 @@ if [ "$LOCAL" = "$REMOTE" ]; then
 fi
 
 echo "==> Backup database ke data/backup-sebelum-update.db"
-[ -f data/monitor.db ] && sudo -u "$RUN_USER" sqlite3 data/monitor.db ".backup data/backup-sebelum-update.db" 2>/dev/null \
-  || { [ -f data/monitor.db ] && sudo -u "$RUN_USER" cp data/monitor.db data/backup-sebelum-update.db; } || true
+if [ -f data/monitor.db ]; then
+  sudo -u "$RUN_USER" node -e 'const D=require("better-sqlite3");const b=new D("data/monitor.db",{readonly:true});b.backup("data/backup-sebelum-update.db").then(()=>b.close()).catch(e=>{console.error(e);process.exit(1);});' 2>/dev/null \
+    || sudo -u "$RUN_USER" sqlite3 data/monitor.db ".backup data/backup-sebelum-update.db" 2>/dev/null \
+    || echo "PERINGATAN: gagal membuat backup database WAL-safe, melanjutkan pembaruan."
+fi
 echo "==> Memperbarui ke versi terbaru"
 G pull --ff-only --quiet
 sudo -u "$RUN_USER" -H npm ci --omit=dev --no-audit --no-fund --loglevel=error

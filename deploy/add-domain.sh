@@ -35,7 +35,7 @@ die() { printf "\n${R}GAGAL:${N} %s\n" "$*" >&2; exit 1; }
 DOMAIN="$(echo "$DOMAIN" | tr 'A-Z' 'a-z')"
 [[ "$DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || die "Nama domain tidak valid: '$DOMAIN'. Contoh: sudo bash deploy/add-domain.sh noc.domainanda.com"
 [ -z "$PORT" ] && PORT="$(grep -E '^PORT=' "$APP_DIR/.env" 2>/dev/null | cut -d= -f2)"
-PORT="${PORT:-3000}"
+PORT="${PORT:-2552}"
 
 say "Memeriksa DNS $DOMAIN"
 MYIP="$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || true)"

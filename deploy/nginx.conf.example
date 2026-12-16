@@ -1,14 +1,16 @@
-# Contoh konfigurasi nginx. deploy/add-domain.sh membuat file ini otomatis.
+# Contoh konfigurasi nginx manual (bila tidak memakai Caddy lewat deploy/add-domain.sh).
 # Set di .env: HOST=127.0.0.1 dan TRUST_PROXY=1
 server {
     listen 80;
     server_name noc.domainanda.com;
 
-    client_max_body_size 1m;
+    # Izinkan unggah berkas backup .db berukuran besar untuk fitur Pulihkan dari backup
+    client_max_body_size 4G;
 
     location / {
-        proxy_pass http://127.0.0.1:3000;
+        proxy_pass http://127.0.0.1:2552;
         proxy_http_version 1.1;
+        proxy_request_buffering off;
         # wajib untuk realtime (Socket.IO / WebSocket)
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";

@@ -10,6 +10,8 @@ const db = new Database(config.dbPath);
 db.pragma('journal_mode = WAL');
 db.pragma('synchronous = NORMAL');
 db.pragma('foreign_keys = ON');
+db.pragma('busy_timeout = 5000');
+db.pragma('auto_vacuum = INCREMENTAL');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS routers (
@@ -107,13 +109,18 @@ CREATE TABLE IF NOT EXISTS wan_samples (
   router_id INTEGER NOT NULL REFERENCES routers(id) ON DELETE CASCADE,
   ts        INTEGER NOT NULL,
   rx_bps    REAL,
-  tx_bps    REAL
+  tx_bps    REAL,
+  step      INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_wan_router_ts ON wan_samples(router_id, ts);
 CREATE INDEX IF NOT EXISTS idx_wan_ts ON wan_samples(ts);
 `);
 
-// ringkasan harian (untuk grafik 1 tahun), disimpan lebih lama dari data per menit
+// migrasi: simpan durasi interval sampel agar total pemakaian tetap akurat walau storeInterval diubah
+const wanCols = db.prepare('PRAGMA table_info(wan_samples)').all().map((c) => c.name);
+if (!wanCols.includes('step')) db.exec('ALTER TABLE wan_samples ADD COLUMN step INTEGER');
+
+// ringkasan harian (untuk grafik 1 tahun & perhitungan SLA cepat), disimpan lebih lama dari data per menit
 db.exec(`
 CREATE TABLE IF NOT EXISTS daily_resource (
   router_id INTEGER NOT NULL REFERENCES routers(id) ON DELETE CASCADE,
@@ -121,6 +128,7 @@ CREATE TABLE IF NOT EXISTS daily_resource (
   cpu REAL, mem_used REAL, mem_total REAL, disk_used REAL, disk_total REAL,
   temperature REAL, cpu_temperature REAL, voltage REAL,
   pppoe INTEGER, hotspot INTEGER, ping_ms REAL, ping_loss REAL,
+  up_samples INTEGER, total_samples INTEGER,
   PRIMARY KEY (router_id, day)
 );
 CREATE TABLE IF NOT EXISTS daily_traffic (
@@ -136,5 +144,9 @@ CREATE TABLE IF NOT EXISTS daily_wan (
   PRIMARY KEY (router_id, day)
 );
 `);
+
+const drCols = db.prepare('PRAGMA table_info(daily_resource)').all().map((c) => c.name);
+if (!drCols.includes('up_samples')) db.exec('ALTER TABLE daily_resource ADD COLUMN up_samples INTEGER');
+if (!drCols.includes('total_samples')) db.exec('ALTER TABLE daily_resource ADD COLUMN total_samples INTEGER');
 
 module.exports = db;

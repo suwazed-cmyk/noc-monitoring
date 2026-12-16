@@ -1,12 +1,25 @@
 <!doctype html>
-<html lang="id" data-theme="light">
+<html lang="id" data-theme="light" translate="no" class="notranslate">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=1280">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="google" content="notranslate">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="NOC Monitor">
   <title>NOC Monitoring</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Cg transform='translate(4 4)' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 13h4l2.5-6 4 11 2.6-7 1.4 2h1.5'/%3E%3Ccircle cx='20.2' cy='13' r='1.6' fill='white' stroke='none'/%3E%3C/g%3E%3C/svg%3E"><rect width='32' height='32' rx='7' fill='%232f7cf6'/><path d='M7 22V10l9 7 9-7v12' stroke='white' stroke-width='3' fill='none' stroke-linejoin='round'/></svg>">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon-192.png">
   <script>
-    try { var t = localStorage.getItem('msm-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+    try {
+      var t = localStorage.getItem('msm-theme');
+      if (t) document.documentElement.dataset.theme = t;
+      var m = document.querySelector('meta[name="theme-color"]');
+      if (m) m.content = document.documentElement.dataset.theme === 'dark' ? '#0b1120' : '#f8fafc';
+    } catch (e) {}
   </script>
   <link rel="stylesheet" href="/style.css">
 </head>

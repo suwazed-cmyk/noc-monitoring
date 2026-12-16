@@ -60,7 +60,7 @@ const q = {
     temperature, cpu_temperature, voltage, uptime, pppoe, hotspot, ping_ms, ping_loss)
     VALUES (@router_id, @ts, @cpu, @mem_used, @mem_total, @disk_used, @disk_total, @temperature, @cpu_temperature,
     @voltage, @uptime, @pppoe, @hotspot, @ping_ms, @ping_loss)`),
-  insWan: db.prepare('INSERT INTO wan_samples (router_id, ts, rx_bps, tx_bps) VALUES (?, ?, ?, ?)'),
+  insWan: db.prepare('INSERT INTO wan_samples (router_id, ts, rx_bps, tx_bps, step) VALUES (?, ?, ?, ?, ?)'),
   insTraffic: db.prepare('INSERT INTO traffic_samples (interface_id, ts, rx_bps, tx_bps, rx_max, tx_max) VALUES (?, ?, ?, ?, ?, ?)'),
 };
 
@@ -129,9 +129,10 @@ class Poller extends EventEmitter {
     console.log(`[settings] diubah: ${changed.join(', ') || '-'}`);
   }
 
-  stop() {
+  stop({ flush = true } = {}) {
     this.timers.forEach(clearInterval);
-    this.flush();
+    this.timers = [];
+    if (flush) this.flush();
     for (const st of this.states.values()) {
       st.client?.close();
       st.pingClient?.close();
@@ -330,6 +331,7 @@ class Poller extends EventEmitter {
         for (const k of st.counters.keys()) if (!seen.has(k)) st.counters.delete(k);
       }
 
+      if (this.states.get(r.id) !== st) return;
       st.failures = 0;
       this._pushRt(st, resource, health);
       r.last_seen = now();
@@ -347,6 +349,7 @@ class Poller extends EventEmitter {
         }
       }
     } catch (err) {
+      if (this.states.get(r.id) !== st) return;
       st.failures++;
       const msg = isTimeout(err) ? 'Timeout: router tidak merespon SNMP' : err.message || String(err);
       r.last_error = msg;
@@ -573,7 +576,7 @@ class Poller extends EventEmitter {
             hasWan = true;
           }
         }
-        if (hasWan) q.insWan.run(st.router.id, ts, wrx, wtx);
+        if (hasWan) q.insWan.run(st.router.id, ts, wrx, wtx, config.storeInterval);
         const keepLast = { pppoe: a.last.pppoe, hotspot: a.last.hotspot };
         st.agg = newAgg();
         st.agg.last = keepLast;
@@ -590,27 +593,50 @@ class Poller extends EventEmitter {
   /**
    * Ketersediaan (uptime SLA) & total data WAN hari ini, dari data yang tersimpan.
    * Sampel dihitung "up" bila SNMP menjawab atau ping berhasil; jam saat aplikasi mati tidak dihitung.
+   * Menggunakan daily_resource untuk 30 hari agar tidak memindai jutaan baris setiap menit.
    */
   computeStats() {
     const nowS = now();
     const off = -new Date().getTimezoneOffset() * 60;
     const midnight = Math.floor((nowS + off) / 86400) * 86400 - off;
+    const d30Day = midnight - 29 * 86400;
     try {
-      const sla = db.prepare(`SELECT router_id,
-          SUM(CASE WHEN ts >= @d1 AND (cpu IS NOT NULL OR (ping_loss IS NOT NULL AND ping_loss < 100)) THEN 1 ELSE 0 END) up1,
-          SUM(CASE WHEN ts >= @d1 THEN 1 ELSE 0 END) n1,
-          SUM(CASE WHEN cpu IS NOT NULL OR (ping_loss IS NOT NULL AND ping_loss < 100) THEN 1 ELSE 0 END) up30,
-          COUNT(*) n30
-        FROM resource_samples WHERE ts >= @d30 GROUP BY router_id`).all({ d1: nowS - 86400, d30: nowS - 30 * 86400 });
-      const today = db.prepare(`SELECT router_id, SUM(rx_bps) rx, SUM(tx_bps) tx FROM wan_samples WHERE ts >= ? GROUP BY router_id`).all(midnight);
+      const s24 = db.prepare(`SELECT router_id,
+          SUM(CASE WHEN cpu IS NOT NULL OR (ping_loss IS NOT NULL AND ping_loss < 100) THEN 1 ELSE 0 END) up1,
+          COUNT(*) n1
+        FROM resource_samples WHERE ts >= ? GROUP BY router_id`).all(nowS - 86400);
+      const sToday = db.prepare(`SELECT router_id,
+          SUM(CASE WHEN cpu IS NOT NULL OR (ping_loss IS NOT NULL AND ping_loss < 100) THEN 1 ELSE 0 END) up0,
+          COUNT(*) n0
+        FROM resource_samples WHERE ts >= ? GROUP BY router_id`).all(midnight);
+      const sDaily = db.prepare(`SELECT router_id,
+          SUM(up_samples) upD, SUM(total_samples) nD
+        FROM daily_resource WHERE day >= @d30 AND day < @mid AND total_samples IS NOT NULL GROUP BY router_id`)
+        .all({ d30: d30Day, mid: midnight });
+
+      const map24 = new Map(s24.map((x) => [x.router_id, x]));
+      const mapToday = new Map(sToday.map((x) => [x.router_id, x]));
+      const mapDaily = new Map(sDaily.map((x) => [x.router_id, x]));
+
       const step = config.storeInterval;
+      const today = db.prepare(`SELECT router_id,
+          SUM(rx_bps * COALESCE(step, @step)) / 8 rx, SUM(tx_bps * COALESCE(step, @step)) / 8 tx
+        FROM wan_samples WHERE ts >= @mid GROUP BY router_id`).all({ mid: midnight, step });
+      const mapWan = new Map(today.map((x) => [x.router_id, x]));
+
       for (const st of this.states.values()) {
-        const a = sla.find((x) => x.router_id === st.router.id);
-        st.latest.sla = a
-          ? { d1: a.n1 ? (a.up1 / a.n1) * 100 : null, d30: a.n30 ? (a.up30 / a.n30) * 100 : null, days: null }
+        const rid = st.router.id;
+        const a1 = map24.get(rid);
+        const a0 = mapToday.get(rid);
+        const aD = mapDaily.get(rid);
+        const up30 = (aD?.upD || 0) + (a0?.up0 || 0);
+        const n30 = (aD?.nD || 0) + (a0?.n0 || 0);
+        const n1 = a1?.n1 || 0;
+        st.latest.sla = n1 || n30
+          ? { d1: n1 ? (a1.up1 / n1) * 100 : null, d30: n30 ? (up30 / n30) * 100 : null, days: null }
           : null;
-        const t = today.find((x) => x.router_id === st.router.id);
-        st.latest.today = t ? { rx: ((t.rx || 0) * step) / 8, tx: ((t.tx || 0) * step) / 8 } : null;
+        const t = mapWan.get(rid);
+        st.latest.today = t ? { rx: t.rx || 0, tx: t.tx || 0 } : null;
       }
     } catch (e) {
       console.error('[stats]', e.message);
@@ -630,9 +656,10 @@ class Poller extends EventEmitter {
     try {
       db.transaction(() => {
         db.prepare(`INSERT OR REPLACE INTO daily_resource (router_id, day, cpu, mem_used, mem_total, disk_used, disk_total,
-            temperature, cpu_temperature, voltage, pppoe, hotspot, ping_ms, ping_loss)
+            temperature, cpu_temperature, voltage, pppoe, hotspot, ping_ms, ping_loss, up_samples, total_samples)
           SELECT router_id, ${dayExpr} AS d, AVG(cpu), AVG(mem_used), MAX(mem_total), AVG(disk_used), MAX(disk_total),
-            AVG(temperature), AVG(cpu_temperature), AVG(voltage), MAX(pppoe), MAX(hotspot), AVG(ping_ms), AVG(ping_loss)
+            AVG(temperature), AVG(cpu_temperature), AVG(voltage), MAX(pppoe), MAX(hotspot), AVG(ping_ms), AVG(ping_loss),
+            SUM(CASE WHEN cpu IS NOT NULL OR (ping_loss IS NOT NULL AND ping_loss < 100) THEN 1 ELSE 0 END), COUNT(*)
           FROM resource_samples WHERE ts >= @since GROUP BY router_id, d`).run(p);
         db.prepare(`INSERT OR REPLACE INTO daily_traffic (interface_id, day, rx_bps, tx_bps, rx_max, tx_max)
           SELECT interface_id, ${dayExpr} AS d, AVG(rx_bps), AVG(tx_bps), MAX(rx_max), MAX(tx_max)
@@ -641,6 +668,7 @@ class Poller extends EventEmitter {
           SELECT router_id, ${dayExpr} AS d, AVG(rx_bps), AVG(tx_bps)
           FROM wan_samples WHERE ts >= @since GROUP BY router_id, d`).run(p);
       })();
+      if (full) this.computeStats();
     } catch (e) {
       console.error('[rollup]', e.message);
     }
@@ -651,11 +679,15 @@ class Poller extends EventEmitter {
     try {
       const a = db.prepare('DELETE FROM traffic_samples WHERE ts < ?').run(cutoff).changes;
       const b = db.prepare('DELETE FROM resource_samples WHERE ts < ?').run(cutoff).changes;
-      db.prepare('DELETE FROM wan_samples WHERE ts < ?').run(cutoff);
+      const w = db.prepare('DELETE FROM wan_samples WHERE ts < ?').run(cutoff).changes;
       db.prepare('DELETE FROM router_events WHERE ts < ?').run(now() - 365 * 86400);
       const dcut = now() - config.dailyRetentionDays * 86400;
       for (const t of ['daily_resource', 'daily_traffic', 'daily_wan']) db.prepare(`DELETE FROM ${t} WHERE day < ?`).run(dcut);
-      if (a + b > 0) console.log(`[cleanup] hapus ${a} sampel trafik & ${b} sampel resource lama`);
+      if (a + b + w > 0) {
+        console.log(`[cleanup] hapus ${a} sampel trafik & ${b} sampel resource lama`);
+        db.pragma('incremental_vacuum(1000)');
+        db.pragma('wal_checkpoint(PASSIVE)');
+      }
     } catch (e) {
       console.error('[cleanup]', e.message);
     }

@@ -255,6 +255,7 @@ class OltPoller extends EventEmitter {
     super();
     this.states = new Map();
     this.timers = [];
+    this.ticking = false;
   }
 
   start() {
@@ -279,9 +280,10 @@ class OltPoller extends EventEmitter {
     if (changed.some((k) => k.startsWith('onu') || k.startsWith('olt'))) for (const id of this.states.keys()) this.emit('update', this.publicState(id));
   }
 
-  stop() {
+  stop({ flush = true } = {}) {
     this.timers.forEach(clearInterval);
-    this.flush();
+    this.timers = [];
+    if (flush) this.flush();
     for (const st of this.states.values()) st.client?.close();
   }
 
@@ -327,19 +329,25 @@ class OltPoller extends EventEmitter {
   }
 
   async tick() {
-    const list = [...this.states.values()].filter((s) => s.olt.enabled && !s.busy);
-    let i = 0;
-    const lim = Math.max(1, Math.min(config.concurrency, list.length));
-    await Promise.all(
-      Array.from({ length: lim }, async () => {
-        while (i < list.length) {
-          const st = list[i++];
-          try {
-            await this._pollOne(st);
-          } catch (_) {}
-        }
-      })
-    );
+    if (this.ticking) return;
+    this.ticking = true;
+    try {
+      const list = [...this.states.values()].filter((s) => s.olt.enabled && !s.busy);
+      let i = 0;
+      const lim = Math.max(1, Math.min(config.concurrency, list.length));
+      await Promise.all(
+        Array.from({ length: lim }, async () => {
+          while (i < list.length) {
+            const st = list[i++];
+            try {
+              await this._pollOne(st);
+            } catch (_) {}
+          }
+        })
+      );
+    } finally {
+      this.ticking = false;
+    }
   }
 
   /**
@@ -424,13 +432,16 @@ class OltPoller extends EventEmitter {
       if (st.ports.length) {
         const oids = st.ports.flatMap((p) => [`${STD.ifHCIn}.${p.ifIndex}`, `${STD.ifHCOut}.${p.ifIndex}`]);
         const g = await c.getChunked(oids);
+        const toBig = (v) => (typeof v === 'bigint' ? v : BigInt(Math.trunc(Number(v) || 0)));
         for (const p of st.ports) {
           p.rx = this._rate(st, `if-in-${p.ifIndex}`, g[`${STD.ifHCIn}.${p.ifIndex}`], tMs);
           p.tx = this._rate(st, `if-out-${p.ifIndex}`, g[`${STD.ifHCOut}.${p.ifIndex}`], tMs);
-          p.octets = Number(g[`${STD.ifHCIn}.${p.ifIndex}`] || 0) + Number(g[`${STD.ifHCOut}.${p.ifIndex}`] || 0);
+          p.octets = toBig(g[`${STD.ifHCIn}.${p.ifIndex}`]) + toBig(g[`${STD.ifHCOut}.${p.ifIndex}`]);
         }
         // uplink: port non-PON yang up dengan trafik terbanyak
-        const cand = st.ports.filter((p) => !p.pon && p.oper === 'up').sort((a, b) => b.octets - a.octets)[0];
+        const cand = st.ports
+          .filter((p) => !p.pon && p.oper === 'up')
+          .sort((a, b) => (b.octets > a.octets ? 1 : b.octets < a.octets ? -1 : 0))[0];
         st.uplinkIf = cand ? cand.ifIndex : null;
         const up = cand && { name: cand.name, rx: cand.rx, tx: cand.tx, speed: cand.speed };
         st.uplink = up && (up.rx !== null || up.tx !== null) ? up : up ? { ...up, rx: null, tx: null } : null;
@@ -491,6 +502,7 @@ class OltPoller extends EventEmitter {
         if (wentWeak.length) this.emit('event', { kind: 'onu_weak', ...base, onus: wentWeak, limit: badRx });
       }
 
+      if (this.states.get(st.olt.id) !== st) return;
       st.failures = 0;
       st.updatedAt = ts;
       q.updSeen.run(ts, st.olt.id);
@@ -503,22 +515,26 @@ class OltPoller extends EventEmitter {
         st.downSince = null;
       }
     } catch (e) {
+      if (this.states.get(st.olt.id) !== st) return;
       st.failures++;
       const msg = isTimeout(e) ? 'Timeout: OLT tidak merespon SNMP' : e.message;
-      if (st.failures >= FAIL_LIMIT || st.olt.status !== 'up') {
+      st.olt.last_error = msg;
+      // reset sesi SNMP (misal engine v3 berubah / socket rusak)
+      st.client?.close();
+      st.client = null;
+      if (st.failures >= FAIL_LIMIT && st.olt.status !== 'down') {
         const was = st.olt.status;
         st.olt.status = 'down';
-        st.olt.last_error = msg;
         q.updOltStatus.run('down', msg, st.olt.id);
         st.uplink = null;
+        st.downSince = now();
         if (was === 'up') {
-          st.downSince = now();
           this.emit('event', { kind: 'olt_down', id: st.olt.id, name: st.olt.name, host: st.olt.host, error: msg });
         }
       }
     } finally {
       st.busy = false;
-      this.emit('update', this.publicState(st.olt.id));
+      if (this.states.get(st.olt.id) === st) this.emit('update', this.publicState(st.olt.id));
     }
   }
 
@@ -546,8 +562,13 @@ class OltPoller extends EventEmitter {
   cleanup() {
     const cut = now() - config.retentionDays * 86400;
     try {
-      for (const t of ['olt_samples', 'olt_onu_samples', 'olt_onu_traffic']) db.prepare(`DELETE FROM ${t} WHERE ts < ?`).run(cut);
-      db.prepare('DELETE FROM olt_events WHERE ts < ?').run(now() - 365 * 86400);
+      let deleted = 0;
+      for (const t of ['olt_samples', 'olt_onu_samples', 'olt_onu_traffic']) deleted += db.prepare(`DELETE FROM ${t} WHERE ts < ?`).run(cut).changes;
+      deleted += db.prepare('DELETE FROM olt_events WHERE ts < ?').run(now() - 365 * 86400).changes;
+      if (deleted > 0) {
+        db.pragma('incremental_vacuum(1000)');
+        db.pragma('wal_checkpoint(PASSIVE)');
+      }
     } catch (e) {
       console.error('[olt cleanup]', e.message);
     }

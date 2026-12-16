@@ -1,6 +1,7 @@
 'use strict';
 const snmp = require('net-snmp');
 const config = require('./config');
+const secret = require('./crypto');
 
 /** Counter64 dari net-snmp berupa Buffer big-endian -> BigInt */
 function toBigInt(v) {
@@ -66,15 +67,15 @@ class SnmpClient {
       const user = { name: r.v3_user || '', level };
       if (level !== snmp.SecurityLevel.noAuthNoPriv) {
         user.authProtocol = r.v3_auth_proto === 'md5' ? snmp.AuthProtocols.md5 : snmp.AuthProtocols.sha;
-        user.authKey = r.v3_auth_key || '';
+        user.authKey = secret.decrypt(r.v3_auth_key || '') || '';
       }
       if (level === snmp.SecurityLevel.authPriv) {
         user.privProtocol = r.v3_priv_proto === 'des' ? snmp.PrivProtocols.des : snmp.PrivProtocols.aes;
-        user.privKey = r.v3_priv_key || '';
+        user.privKey = secret.decrypt(r.v3_priv_key || '') || '';
       }
       this.session = snmp.createV3Session(r.host, user, { ...opts, version: snmp.Version3 });
     } else {
-      this.session = snmp.createSession(r.host, r.community || 'public', { ...opts, version: snmp.Version2c });
+      this.session = snmp.createSession(r.host, secret.decrypt(r.community || '') || 'public', { ...opts, version: snmp.Version2c });
     }
     this.session.on('error', () => {});
   }

@@ -30,7 +30,14 @@ function parseCookies(header) {
   for (const part of String(header || '').split(';')) {
     const j = part.indexOf('=');
     if (j < 0) continue;
-    out[part.slice(0, j).trim()] = decodeURIComponent(part.slice(j + 1).trim());
+    const k = part.slice(0, j).trim();
+    const raw = part.slice(j + 1).trim();
+    if (!k) continue;
+    try {
+      out[k] = decodeURIComponent(raw);
+    } catch (_) {
+      out[k] = raw;
+    }
   }
   return out;
 }
@@ -39,21 +46,48 @@ function checkPassword(input) {
   return settings.verifyPassword(input);
 }
 
-// Batasi percobaan login: 10 gagal -> kunci 15 menit per IP
+// Batasi percobaan login: 10 gagal -> kunci 15 menit per IP (dengan pembersihan TTL & batas memori)
+const LOCK_MS = 15 * 60 * 1000;
+const MAX_ATTEMPTS_MAP = 5000;
 const attempts = new Map();
-function loginAllowed(ip) {
-  const a = attempts.get(ip);
-  return !(a && a.lockedUntil > Date.now());
+
+function pruneAttempts(nowMs = Date.now()) {
+  for (const [ip, a] of attempts) {
+    const expiredLock = a.lockedUntil && a.lockedUntil <= nowMs;
+    const staleIdle = !a.lockedUntil && nowMs - (a.lastFail || 0) > LOCK_MS;
+    if (expiredLock || staleIdle) attempts.delete(ip);
+  }
+  while (attempts.size > MAX_ATTEMPTS_MAP) {
+    const oldest = attempts.keys().next().value;
+    attempts.delete(oldest);
+  }
 }
+
+function loginAllowed(ip) {
+  const nowMs = Date.now();
+  const a = attempts.get(ip);
+  if (!a) return true;
+  if (a.lockedUntil > nowMs) return false;
+  if (a.lockedUntil && a.lockedUntil <= nowMs) attempts.delete(ip);
+  return true;
+}
+
 function loginFailed(ip) {
-  const a = attempts.get(ip) || { count: 0, lockedUntil: 0 };
+  const nowMs = Date.now();
+  if (attempts.size >= MAX_ATTEMPTS_MAP) pruneAttempts(nowMs);
+  let a = attempts.get(ip);
+  if (!a || (a.lastFail && nowMs - a.lastFail > LOCK_MS && a.lockedUntil <= nowMs)) {
+    a = { count: 0, lockedUntil: 0, lastFail: nowMs };
+  }
   a.count++;
+  a.lastFail = nowMs;
   if (a.count >= 10) {
-    a.lockedUntil = Date.now() + 15 * 60 * 1000;
+    a.lockedUntil = nowMs + LOCK_MS;
     a.count = 0;
   }
   attempts.set(ip, a);
 }
+
 function loginOk(ip) {
   attempts.delete(ip);
 }
@@ -71,8 +105,14 @@ function setSessionCookie(req, res) {
   );
 }
 
-function clearSessionCookie(res) {
-  res.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+function clearSessionCookie(req, res) {
+  // Kompatibel bila dipanggil dengan 1 argumen (res) atau 2 argumen (req, res)
+  if (!res) {
+    res = req;
+    req = null;
+  }
+  const secure = req && req.secure ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`);
 }
 
 module.exports = {
@@ -83,6 +123,8 @@ module.exports = {
   loginAllowed,
   loginFailed,
   loginOk,
+  pruneAttempts,
+  _attempts: attempts,
   requireAuth,
   setSessionCookie,
   clearSessionCookie,

@@ -13,6 +13,8 @@ const settings = require('./settings');
 const C = require('./collector');
 const { SnmpClient } = require('./snmp');
 const notify = require('./notify');
+const secret = require('./crypto');
+const { isValidHost } = require('./ping');
 const fs = require('fs');
 const os = require('os');
 
@@ -27,7 +29,39 @@ app.use(express.json({ limit: '100kb' }));
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'same-origin');
   next();
+});
+// Proteksi CSRF tambahan untuk request mutasi API yang mengirim header Origin
+app.use('/api', (req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  const origin = req.headers.origin;
+  if (!origin) return next();
+  try {
+    const o = new URL(origin);
+    const host = (req.get('host') || '').toLowerCase();
+    if (host && o.host.toLowerCase() === host) return next();
+  } catch (_) {}
+  return res.status(403).json({ error: 'Origin tidak diizinkan' });
+});
+app.get('/manifest.json', (req, res) => {
+  const b = settings.getBrand();
+  res.type('application/manifest+json').json({
+    name: b.name,
+    short_name: b.name.length > 18 ? b.name.slice(0, 18).trim() : b.name,
+    description: b.sub || 'Monitoring jaringan MikroTik & OLT GPON realtime via SNMP',
+    start_url: '/',
+    scope: '/',
+    display: 'standalone',
+    orientation: 'any',
+    background_color: '#0f172a',
+    theme_color: '#2563eb',
+    icons: [
+      { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+      { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+      { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+    ],
+  });
 });
 app.use(express.static(path.join(__dirname, '..', 'public')));
 const chartJsFile = path.join(path.dirname(require.resolve('chart.js')), 'chart.umd.min.js');
@@ -40,7 +74,7 @@ const wrap = (fn) => (req, res) =>
   });
 
 /* ---------------- Setup pertama (buat password) ---------------- */
-app.get('/api/setup', (req, res) => res.json({ needed: settings.needsSetup() }));
+app.get('/api/setup', (req, res) => res.json({ needed: settings.needsSetup(), brand: settings.getBrand() }));
 
 app.post('/api/setup', (req, res) => {
   if (!settings.needsSetup()) return res.status(409).json({ error: 'Password sudah dibuat. Silakan login.' });
@@ -67,12 +101,12 @@ app.post('/api/login', (req, res) => {
 });
 
 app.post('/api/logout', (req, res) => {
-  auth.clearSessionCookie(res);
+  auth.clearSessionCookie(req, res);
   res.json({ ok: true });
 });
 
 app.get('/api/me', auth.requireAuth, (req, res) =>
-  res.json({ ok: true, pollInterval: config.pollInterval, storeInterval: config.storeInterval, pingWarn: config.pingWarn, pingBad: config.pingBad })
+  res.json({ ok: true, pollInterval: config.pollInterval, storeInterval: config.storeInterval, pingWarn: config.pingWarn, pingBad: config.pingBad, brand: settings.getBrand() })
 );
 
 /* ---------------- Notifikasi Telegram ---------------- */
@@ -88,6 +122,14 @@ app.post('/api/notify/test', auth.requireAuth, wrap(async (req, res) => {
     res.json({ ok: true });
   } catch (e) {
     res.status(400).json({ error: `Gagal mengirim: ${e.name === 'AbortError' ? 'Telegram tidak terjangkau (timeout)' : e.message}` });
+  }
+}));
+app.post('/api/notify/discover', auth.requireAuth, wrap(async (req, res) => {
+  try {
+    const r = await notify.discover(req.body);
+    res.json(r);
+  } catch (e) {
+    res.status(400).json({ error: e.name === 'AbortError' ? 'Telegram tidak terjangkau (timeout)' : e.message });
   }
 }));
 
@@ -201,6 +243,10 @@ app.post('/api/restore/apply', auth.requireAuth, (req, res) => {
   res.json({ ok: true, ...info });
   console.log('Memulihkan database dari backup… aplikasi akan dijalankan ulang.');
   setTimeout(() => {
+    try { poller.stop({ flush: false }); } catch (_) {}
+    try { olts.stop({ flush: false }); } catch (_) {}
+    try { io.close(); } catch (_) {}
+    try { server.close(); } catch (_) {}
     try { db.close(); } catch (_) {}
     const cur = config.dbPath;
     try {
@@ -218,7 +264,7 @@ app.post('/api/restore/apply', auth.requireAuth, (req, res) => {
 
 /* ---------------- Pengaturan ---------------- */
 app.get('/api/settings', auth.requireAuth, (req, res) =>
-  res.json({ values: settings.values(), fields: settings.FIELDS, defaults: settings.defaults, stats: settings.stats() })
+  res.json({ values: settings.values(), fields: settings.FIELDS, defaults: settings.defaults, stats: settings.stats(), brand: settings.getBrand() })
 );
 
 app.put('/api/settings', auth.requireAuth, (req, res) => {
@@ -227,6 +273,12 @@ app.put('/api/settings', auth.requireAuth, (req, res) => {
   poller.applySettings(r.changed);
   olts.applySettings(r.changed);
   res.json({ ok: true, changed: r.changed, values: settings.values() });
+});
+
+app.put('/api/settings/brand', auth.requireAuth, (req, res) => {
+  const r = settings.setBrand(req.body || {});
+  if (r.error) return res.status(400).json({ error: r.error });
+  res.json({ ok: true, brand: r.brand });
 });
 
 app.post('/api/settings/password', auth.requireAuth, (req, res) => {
@@ -261,12 +313,13 @@ function routerConfig(row) {
   };
 }
 
-/** IPv4, IPv6 atau nama domain yang sah (tanpa titik ganda / angka > 255) */
-function validHost(h) {
-  if (!h || h.length > 253) return false;
-  if (/^[\d.]+$/.test(h)) return /^(\d{1,3})(\.\d{1,3}){3}$/.test(h) && h.split('.').every((n) => Number(n) <= 255);
-  if (h.includes(':')) return /^[0-9a-fA-F:]+$/.test(h) && h.split(':').length <= 8;
-  return h.split('.').every((l) => /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(l));
+/** IPv4, IPv6 atau nama domain yang sah */
+const validHost = isValidHost;
+
+function encryptSecrets(data) {
+  const out = { ...data };
+  for (const f of SECRET_FIELDS) if (out[f]) out[f] = secret.encrypt(out[f]);
+  return out;
 }
 
 /** Validasi + normalisasi body. existing = baris lama (untuk edit, secret kosong = tidak diubah) */
@@ -294,7 +347,7 @@ function parseRouterBody(b, existing) {
     out.name = out.host;
     out.auto_name = 1;
   }
-  if (existing) for (const f of SECRET_FIELDS) if (!out[f]) out[f] = existing[f] || '';
+  if (existing) for (const f of SECRET_FIELDS) if (!out[f]) out[f] = secret.decrypt(existing[f] || '') || '';
   // Community default RouterOS = "public" (read-only)
   if (out.snmp_version === '2c' && !out.community) out.community = 'public';
   if (!validHost(out.host)) return { error: `Alamat "${out.host}" tidak valid. Contoh: 10.10.100.10 atau vpn.domain.com` };
@@ -328,7 +381,7 @@ app.post('/api/routers', auth.requireAuth, (req, res) => {
        v3_priv_proto, v3_priv_key, enabled, auto_name, ping_mode, ping_host) VALUES (@name, @host, @port, @snmp_version, @community, @v3_user, @v3_level,
        @v3_auth_proto, @v3_auth_key, @v3_priv_proto, @v3_priv_key, @enabled, @auto_name, @ping_mode, @ping_host)`
     )
-    .run(p.data);
+    .run(encryptSecrets(p.data));
   const id = Number(info.lastInsertRowid);
   poller.add(id);
   res.json({ ok: true, id });
@@ -346,7 +399,7 @@ app.put('/api/routers/:id', auth.requireAuth, (req, res) => {
      v3_priv_proto=@v3_priv_proto, v3_priv_key=@v3_priv_key, enabled=@enabled, auto_name=@auto_name,
      ping_mode=@ping_mode, ping_host=@ping_host,
      status = CASE WHEN @enabled = 1 THEN 'unknown' ELSE 'disabled' END WHERE id=@id`
-  ).run({ ...p.data, id });
+  ).run({ ...encryptSecrets(p.data), id });
   poller.reload(id);
   res.json({ ok: true });
 });
@@ -539,7 +592,8 @@ app.get('/api/routers/:id/daily', auth.requireAuth, (req, res) => {
   const step = config.storeInterval;
   const rows = db
     .prepare(
-      `SELECT CAST((ts + @off) / 86400 AS INTEGER) * 86400 - @off AS t, SUM(rx_bps) * @step / 8 rx, SUM(tx_bps) * @step / 8 tx
+      `SELECT CAST((ts + @off) / 86400 AS INTEGER) * 86400 - @off AS t,
+        SUM(rx_bps * COALESCE(step, @step)) / 8 rx, SUM(tx_bps * COALESCE(step, @step)) / 8 tx
        FROM wan_samples WHERE router_id = @id AND ts >= @since GROUP BY t ORDER BY t`
     )
     .all({ id: Number(req.params.id), off, since, step });
@@ -594,7 +648,7 @@ app.post('/api/olts', auth.requireAuth, (req, res) => {
        v3_priv_proto, v3_priv_key, enabled, auto_name) VALUES (@name, @host, @port, @snmp_version, @community, @v3_user, @v3_level,
        @v3_auth_proto, @v3_auth_key, @v3_priv_proto, @v3_priv_key, @enabled, @auto_name)`
     )
-    .run(p.data);
+    .run(encryptSecrets(p.data));
   const id = Number(info.lastInsertRowid);
   olts.add(id);
   res.json({ ok: true, id });
@@ -611,7 +665,7 @@ app.put('/api/olts/:id', auth.requireAuth, (req, res) => {
      v3_user=@v3_user, v3_level=@v3_level, v3_auth_proto=@v3_auth_proto, v3_auth_key=@v3_auth_key,
      v3_priv_proto=@v3_priv_proto, v3_priv_key=@v3_priv_key, enabled=@enabled, auto_name=@auto_name,
      status = CASE WHEN @enabled = 1 THEN 'unknown' ELSE 'disabled' END WHERE id=@id`
-  ).run({ ...p.data, id });
+  ).run({ ...encryptSecrets(p.data), id });
   olts.reload(id);
   res.json({ ok: true });
 });
@@ -736,12 +790,21 @@ server.listen(config.port, config.host, () => {
   olts.start();
 });
 
+let shuttingDown = false;
 const shutdown = () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
   console.log('Menyimpan data & berhenti...');
-  poller.stop();
-  olts.stop();
-  db.close();
-  process.exit(0);
+  try { poller.stop(); } catch (_) {}
+  try { olts.stop(); } catch (_) {}
+  const finish = () => {
+    try { db.close(); } catch (_) {}
+    process.exit(0);
+  };
+  const force = setTimeout(finish, 3000);
+  force.unref();
+  try { io.close(); } catch (_) {}
+  server.close(finish);
 };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

@@ -134,6 +134,26 @@ function setJson(key, val) {
   qSet.run(key, JSON.stringify(val));
 }
 
+/* ---------- identitas / nama panel ---------- */
+const DEFAULT_BRAND = { name: 'NOC Monitoring', sub: 'MikroTik · OLT' };
+function getBrand() {
+  const b = getJson('brand', null);
+  if (!b || typeof b !== 'object') return { ...DEFAULT_BRAND };
+  const name = String(b.name || '').trim() || DEFAULT_BRAND.name;
+  const sub = b.sub === undefined || b.sub === null ? DEFAULT_BRAND.sub : String(b.sub).trim();
+  return { name, sub };
+}
+function setBrand(input) {
+  const name = String(input?.name || '').trim();
+  const sub = String(input?.sub ?? '').trim();
+  if (!name) return { error: 'Nama panel wajib diisi' };
+  if (name.length > 48) return { error: 'Nama panel maksimal 48 karakter' };
+  if (sub.length > 64) return { error: 'Subjudul maksimal 64 karakter' };
+  const val = { name, sub };
+  setJson('brand', val);
+  return { brand: val };
+}
+
 /** true bila belum ada password (DB maupun .env): tampilkan setup wizard */
 function needsSetup() {
   return !qGet.get('password_hash') && !config.password;
@@ -185,4 +205,6 @@ module.exports = {
   getJson,
   setJson,
   sessionSecret,
+  getBrand,
+  setBrand,
   FIELDS, defaults, values, update, resetDefaults, verifyPassword, setPassword, sessionEpoch, stats };

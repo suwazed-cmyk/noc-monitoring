@@ -8,7 +8,7 @@ Monitoring banyak router MikroTik (RouterOS **v6 & v7**) lewat **SNMP v2c / v3**
 - **Jumlah user PPPoE & hotspot aktif**
 - **Resource**: CPU, RAM, disk, uptime, suhu board & CPU, voltase, model/board, versi RouterOS, firmware, serial
 - Data disimpan ke **SQLite** (rata-rata per menit, otomatis dihapus setelah `RETENTION_DAYS`)
-- Dashboard web: nilai terkini live (Socket.IO), grafik riwayat 1 jam · 6 jam · 12 jam · 24 jam · 7 hari · 30 hari (diperbarui tiap menit), mode gelap/terang, responsif
+- Dashboard web: nilai terkini live (Socket.IO), grafik riwayat 1 jam · 6 jam · 12 jam · 24 jam · 7 hari · 30 hari (diperbarui tiap menit), mode gelap/terang, responsif (desktop, tablet & ponsel)
 - **Notifikasi Telegram** ke chat pribadi, grup, atau **topik** tertentu di grup; jenis notifikasi bisa dipilih (router/OLT offline, WAN pindah, ONU putus massal, redaman memburuk, dll)
 - Tampilan **dua bahasa** (Indonesia / English), dipilih per browser; data perangkat tidak diterjemahkan
 - **Riwayat kejadian** router & OLT, **backup database** sekali klik, batas warna ping bisa diatur
@@ -51,13 +51,14 @@ snmpwalk -v2c -c public IP_ROUTER 1.3.6.1.4.1.14988.1.1.2.1.1.2  # nama simple q
 
 Aplikasi mengukur latensi & packet loss dari server ke tiap router (3 percobaan per interval polling). Metodenya dipilih di **Pengaturan > Ping**:
 
-- **SNMP (bawaan)**: mengukur waktu balasan SNMP (UDP 161). Tidak perlu membuka ICMP di router; angkanya sedikit lebih tinggi (+1–2 ms) karena termasuk waktu proses SNMP.
-- **ICMP**: ping biasa. Izinkan ICMP dari IP server:
+- **ICMP (bawaan)**: ping biasa. Izinkan ICMP dari IP server:
 
 ```
 /ip firewall filter add chain=input protocol=icmp src-address=IP_VPS action=accept comment="Ping dari VPS monitor"
 /ip firewall filter move [find comment="Ping dari VPS monitor"] 0
 ```
+
+- **SNMP**: mengukur waktu balasan SNMP (UDP 161) tanpa perlu membuka ICMP di router (otomatis dipakai untuk router dengan port SNMP selain 161 pada mode Otomatis); angkanya sedikit lebih tinggi (+1–2 ms) karena termasuk waktu proses SNMP.
 
 ### Router lewat IP publik vs VPN
 
@@ -76,7 +77,7 @@ sudo apt install -y git
 sudo git clone https://github.com/suwazed-cmyk/noc-monitoring /opt/noc-monitoring
 cd /opt/noc-monitoring
 
-# A. akses lewat IP:      http://IP_VPS:3000
+# A. akses lewat IP:      http://IP_VPS:2552
 sudo bash install.sh
 
 # B. langsung dengan domain + HTTPS (Let's Encrypt)
@@ -87,7 +88,7 @@ sudo bash install.sh --auto-update
 ```
 
 - Bila server paket Ubuntu bawaan VPS tidak bisa dijangkau (timeout / 403 karena HTTP diblokir), skrip otomatis beralih ke mirror HTTPS `mirrors.edge.kernel.org` (file lama disimpan sebagai `*.sebelum-noc`).
-- Bila port 3000 sudah dipakai program lain, skrip otomatis memakai port kosong berikutnya (3001, 3002, …), menuliskannya ke `.env`, dan menampilkan alamat yang benar di akhir. Menjalankan ulang `install.sh` aman: isi `.env`, data, dan domain yang sudah terpasang tetap dipertahankan.
+- Bila port 2552 sudah dipakai program lain, skrip otomatis memakai port kosong berikutnya (2553, 2554, …), menuliskannya ke `.env`, dan menampilkan alamat yang benar di akhir. Menjalankan ulang `install.sh` aman: isi `.env`, data, dan domain yang sudah terpasang tetap dipertahankan.
 - Aplikasi berjalan sebagai layanan systemd: otomatis menyala saat VPS restart dan dinyalakan ulang bila crash.
 - `--auto-update`: setiap malam (±03:30) mengecek GitHub; bila ada versi baru, database dibackup, aplikasi diperbarui dan di-restart. Bila versi baru gagal berjalan, otomatis kembali ke versi sebelumnya.
 
@@ -136,7 +137,7 @@ Pemasangan manual (tanpa skrip): `npm ci --omit=dev`, salin `.env.example` ke `.
 
 Menu **OLT → + Tambah OLT**: isi IP dan port SNMP OLT (community bawaan `public`, bisa diubah di "Pengaturan lanjutan"). Klik **Tes koneksi** untuk melihat model, jumlah ONU & port, lalu **Tambah**. Semua akses tetap read-only.
 
-Yang dipantau (OID lengkap ada di `docs/RENCANA-OLT-CDATA.md`):
+Yang dipantau (daftar OID lengkap ada di `src/olt.js`):
 
 - Info OLT: model, firmware, serial, uptime; status & trafik semua port (uplink dipilih otomatis = port non-PON yang up dengan trafik terbanyak); modul PON (kelas & serial).
 - Per ONU: nama pelanggan, SN, model, versi; status online/offline + sebab terakhir mati (dying-gasp, LOS, reboot); Rx di ONU, Rx di OLT, Tx, suhu, tegangan, bias; trafik download/upload; lama online.
@@ -196,7 +197,7 @@ node test/fake-olt.js                  # OLT tiruan (contoh walk anonim test/sam
 
 ## Catatan
 
-- Data rahasia (community/password v3) disimpan di `data/monitor.db`. Jaga izin file & backup folder `data/`.
+- Data rahasia (community/password v3, token Telegram) disimpan di `data/monitor.db`. Jaga izin file & backup folder `data/`, atau isi `DATA_ENCRYPTION_KEY` di `.env` untuk mengenkripsi kolom rahasia (AES-256-GCM).
 - Interface dinamis (`<pppoe-…>`, `<l2tp-…>`, dll.) tidak dimasukkan ke daftar interface agar database tidak membengkak.
 - Suhu & voltase hanya muncul jika hardware mendukung (CHR/x86 biasanya kosong).
 - OID yang dipakai ada di `src/oids.js`.

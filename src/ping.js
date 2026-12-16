@@ -4,16 +4,25 @@
  * (Windows & Linux, tanpa hak root). Hasil: rata-rata latensi (ms) & packet loss (%).
  */
 const { execFile } = require('child_process');
+const net = require('net');
 
 const isWin = process.platform === 'win32';
-const SAFE_HOST = /^[a-zA-Z0-9.\-:]+$/;
+const HOST_LABEL = /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
+
+/** Validasi IPv4, IPv6, atau hostname yang aman (tidak diawali '-' agar bebas flag injection) */
+function isValidHost(host) {
+  if (!host || typeof host !== 'string' || host.length > 253) return false;
+  if (net.isIP(host)) return true;
+  if (host.includes(':') || /^[\d.]+$/.test(host)) return false;
+  return host.split('.').every((l) => HOST_LABEL.test(l));
+}
 
 function ping(host, count = 3, timeoutMs = 1000) {
   return new Promise((resolve) => {
-    if (!SAFE_HOST.test(host)) return resolve({ ms: null, loss: 100, sent: count, recv: 0, error: 'host tidak valid' });
+    if (!isValidHost(host)) return resolve({ ms: null, loss: 100, sent: count, recv: 0, error: 'host tidak valid' });
     const args = isWin
       ? ['-n', String(count), '-w', String(timeoutMs), host]
-      : ['-n', '-c', String(count), '-i', '0.2', '-W', String(Math.max(1, Math.ceil(timeoutMs / 1000))), host];
+      : ['-n', '-c', String(count), '-i', '0.2', '-W', String(Math.max(1, Math.ceil(timeoutMs / 1000))), '--', host];
     execFile('ping', args, { timeout: count * timeoutMs + 3000, windowsHide: true }, (err, stdout) => {
       const out = String(stdout || '');
       // Baris balasan selalu memuat "ttl=" (semua bahasa Windows & Linux)
@@ -59,4 +68,4 @@ async function snmpPing(client, count = 3) {
   };
 }
 
-module.exports = { ping, snmpPing };
+module.exports = { ping, snmpPing, isValidHost };

@@ -2,6 +2,7 @@ node_modules/
 data/
 .env
 *.log
+*.zip
 
 # hasil snmpwalk perangkat asli (berisi data pelanggan) - jangan di-commit
 docs/snmpwalk-*.txt

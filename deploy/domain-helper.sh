@@ -8,25 +8,33 @@ REQ="$APP_DIR/data/domain-request.json"
 STATUS="$APP_DIR/data/domain-status.json"
 LOG="$APP_DIR/data/domain-setup.log"
 RUN_USER="$(stat -c %U "$APP_DIR")"
+id "$RUN_USER" >/dev/null 2>&1 || RUN_USER="nocmon"
 
-[ -f "$REQ" ] || exit 0
+[ -f "$REQ" ] && [ ! -L "$REQ" ] || exit 0
 field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]) or "")' "$REQ" "$1" 2>/dev/null; }
 DOMAIN="$(field domain)"
 rm -f "$REQ"
 
 status() { # state message [url]
-  python3 - "$STATUS" "$1" "$2" "${3:-}" "$DOMAIN" "$LOG" <<'PY'
+  local tmp
+  tmp="$(mktemp "$APP_DIR/data/.domain-status.XXXXXX")"
+  python3 - "$tmp" "$1" "$2" "${3:-}" "$DOMAIN" "$LOG" <<'PY'
 import json, sys, time, os
 path, state, msg, url, domain, log = sys.argv[1:7]
 tail = ''
-if os.path.exists(log):
+if os.path.exists(log) and not os.path.islink(log):
     tail = ''.join(open(log, errors='replace').readlines()[-40:])
-json.dump({'state': state, 'message': msg, 'url': url, 'domain': domain, 'at': int(time.time()), 'log': tail}, open(path, 'w'))
+with open(path, 'w') as f:
+    json.dump({'state': state, 'message': msg, 'url': url, 'domain': domain, 'at': int(time.time()), 'log': tail}, f)
 PY
-  chown "$RUN_USER":"$RUN_USER" "$STATUS" 2>/dev/null || true
+  chown "$RUN_USER":"$RUN_USER" "$tmp" 2>/dev/null || true
+  chmod 644 "$tmp" 2>/dev/null || true
+  [ -L "$STATUS" ] && rm -f "$STATUS"
+  mv -f "$tmp" "$STATUS"
 }
 
-: > "$LOG"; chown "$RUN_USER":"$RUN_USER" "$LOG"
+rm -f "$LOG"
+install -o "$RUN_USER" -g "$RUN_USER" -m 644 /dev/null "$LOG"
 if ! [[ "$DOMAIN" =~ ^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$ ]]; then
   status error "Nama domain tidak valid"; exit 1
 fi
