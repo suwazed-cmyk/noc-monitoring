@@ -334,17 +334,23 @@ class OltPoller extends EventEmitter {
     try {
       const list = [...this.states.values()].filter((s) => s.olt.enabled && !s.busy);
       let i = 0;
+      const done = [];
       const lim = Math.max(1, Math.min(config.concurrency, list.length));
       await Promise.all(
         Array.from({ length: lim }, async () => {
           while (i < list.length) {
             const st = list[i++];
             try {
-              await this._pollOne(st);
+              await this._pollOne(st, { batch: true });
+              if (this.states.get(st.olt.id) === st) {
+                const pub = this.publicState(st.olt.id);
+                if (pub) done.push(pub);
+              }
             } catch (_) {}
           }
         })
       );
+      if (done.length) this.emit('batch', done);
     } finally {
       this.ticking = false;
     }
@@ -377,7 +383,7 @@ class OltPoller extends EventEmitter {
     return rate;
   }
 
-  async _pollOne(st) {
+  async _pollOne(st, { batch = false } = {}) {
     if (st.busy) return;
     st.busy = true;
     try {
@@ -534,7 +540,7 @@ class OltPoller extends EventEmitter {
       }
     } finally {
       st.busy = false;
-      if (this.states.get(st.olt.id) === st) this.emit('update', this.publicState(st.olt.id));
+      if (!batch && this.states.get(st.olt.id) === st) this.emit('update', this.publicState(st.olt.id));
     }
   }
 

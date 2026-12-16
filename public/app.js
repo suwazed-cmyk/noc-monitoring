@@ -755,42 +755,47 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       setLiveState(false);
       if (err.message === 'unauthorized') showLogin();
     });
-    sock.on('router:update', (d) => {
-      S.routers.set(d.id, d);
+    const applyRouterBatch = (list) => {
+      if (!list?.length) return;
+      for (const d of list) S.routers.set(d.id, d);
       S.lastUpd = Date.now();
       drawSideRouters();
       if (S.view === 'fleet') {
-        clearTimeout(syncTimers.router);
-        syncTimers.router = setTimeout(() => {
-          if (S.view !== 'fleet') return;
-          drawSummary();
-          headerSub();
-          if (S.fleet.range === 'rt') renderFleetCharts(true, 'router');
-        }, 140);
-      } else if (S.view === 'routers') updateList(d);
-      else if (S.view === 'detail' && S.detail.id === d.id) {
-        updateDetail(d);
-        if (S.detail.range === 'rt') renderCharts(null, true);
+        drawSummary();
+        headerSub();
+        if (S.fleet.range === 'rt') renderFleetCharts(true, 'router');
+      } else if (S.view === 'routers') {
+        for (const d of list) updateList(d);
+      } else if (S.view === 'detail') {
+        const d = list.find((x) => x.id === S.detail.id);
+        if (d) {
+          updateDetail(d);
+          if (S.detail.range === 'rt') renderCharts(null, true);
+        }
       }
-    });
-    sock.on('olt:update', (d) => {
-      S.olts.set(d.id, d);
+    };
+    const applyOltBatch = (list) => {
+      if (!list?.length) return;
+      for (const d of list) S.olts.set(d.id, d);
       S.lastUpd = Date.now();
       drawSideRouters();
       if (S.view === 'olts') drawOltList();
-      else if (S.view === 'olt' && S.olt.id === d.id) {
-        updateOlt(d);
-        if (S.olt.range === 'rt') renderOltCharts(true);
+      else if (S.view === 'olt') {
+        const d = list.find((x) => x.id === S.olt.id);
+        if (d) {
+          updateOlt(d);
+          if (S.olt.range === 'rt') renderOltCharts(true);
+        }
       } else if (S.view === 'fleet') {
-        clearTimeout(syncTimers.olt);
-        syncTimers.olt = setTimeout(() => {
-          if (S.view !== 'fleet') return;
-          drawOltSummary();
-          headerSub();
-          if (S.fleet.range === 'rt') renderFleetCharts(true, 'olt');
-        }, 140);
+        drawOltSummary();
+        headerSub();
+        if (S.fleet.range === 'rt') renderFleetCharts(true, 'olt');
       }
-    });
+    };
+    sock.on('routers:batch', applyRouterBatch);
+    sock.on('olts:batch', applyOltBatch);
+    sock.on('router:update', (d) => applyRouterBatch([d]));
+    sock.on('olt:update', (d) => applyOltBatch([d]));
     sock.on('olt:removed', (id) => {
       S.olts.delete(id);
       drawSideRouters();

@@ -767,9 +767,15 @@ io.on('connection', (socket) => {
 poller.on('update', (state) => {
   if (state) io.to('auth').emit('router:update', state);
 });
+poller.on('batch', (states) => {
+  if (states?.length) io.to('auth').emit('routers:batch', states);
+});
 poller.on('removed', (id) => io.to('auth').emit('router:removed', id));
 olts.on('update', (state) => {
   if (state) io.to('auth').emit('olt:update', state);
+});
+olts.on('batch', (states) => {
+  if (states?.length) io.to('auth').emit('olts:batch', states);
 });
 olts.on('removed', (id) => io.to('auth').emit('olt:removed', id));
 

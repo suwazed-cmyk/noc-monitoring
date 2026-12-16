@@ -248,13 +248,22 @@ class Poller extends EventEmitter {
     this.ticking = true;
     try {
       const list = [...this.states.values()].filter((s) => s.router.enabled && !s.busy);
-      await runLimited(list, config.concurrency, (st) => this.pollRouter(st));
+      const tickTs = now();
+      const done = [];
+      await runLimited(list, config.concurrency, async (st) => {
+        await this.pollRouter(st, { batch: true, tickTs });
+        if (this.states.get(st.router.id) === st) {
+          const pub = this.publicState(st.router.id);
+          if (pub) done.push(pub);
+        }
+      });
+      if (done.length) this.emit('batch', done);
     } finally {
       this.ticking = false;
     }
   }
 
-  async pollRouter(st) {
+  async pollRouter(st, { batch = false, tickTs = null } = {}) {
     if (st.busy) return;
     st.busy = true;
     const r = st.router;
@@ -336,7 +345,7 @@ class Poller extends EventEmitter {
       await pingJob;
       if (this.states.get(r.id) !== st) return;
       st.failures = 0;
-      this._pushRt(st, resource, health);
+      this._pushRt(st, resource, health, tickTs);
       r.last_seen = now();
       r.last_error = null;
       if (r.status !== 'up') {
@@ -371,7 +380,7 @@ class Poller extends EventEmitter {
     } finally {
       st.busy = false;
       st.updatedAt = Date.now();
-      if (this.states.get(r.id) === st) this.emit('update', this.publicState(r.id));
+      if (!batch && this.states.get(r.id) === st) this.emit('update', this.publicState(r.id));
     }
   }
 
@@ -390,8 +399,8 @@ class Poller extends EventEmitter {
     }
   }
 
-  _pushRt(st, resource, health) {
-    const t = now();
+  _pushRt(st, resource, health, tickTs = null) {
+    const t = tickTs || now();
     const ifs = {};
     let wrx = null;
     let wtx = null;
