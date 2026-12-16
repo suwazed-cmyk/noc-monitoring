@@ -764,11 +764,13 @@ io.use((socket, next) => {
 io.on('connection', (socket) => {
   socket.join('auth');
 });
-poller.on('update', (state) => {
-  if (state) io.to('auth').emit('router:update', state);
+// Setiap pembaruan router dikirim sebagai snapshot utuh semua router lewat jendela kumpul (routers:batch)
+poller.on('update', () => {
+  const list = poller.list();
+  if (list.length) io.to('auth').emit('routers:batch', list);
 });
 poller.on('batch', (states) => {
-  if (states?.length) io.to('auth').emit('routers:batch', states);
+  if (Array.isArray(states) && states.length) io.to('auth').emit('routers:batch', states);
 });
 poller.on('removed', (id) => io.to('auth').emit('router:removed', id));
 olts.on('update', (state) => {

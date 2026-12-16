@@ -755,22 +755,28 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       setLiveState(false);
       if (err.message === 'unauthorized') showLogin();
     });
-    const applyRouterBatch = (list) => {
-      if (!list?.length) return;
+    const applyRouterBatch = (list, isFull = false) => {
+      if (!Array.isArray(list) || !list.length) return;
+      const prevDetailUpd = S.view === 'detail' ? S.routers.get(S.detail.id)?.updated_at : null;
+      if (isFull) {
+        const nextIds = new Set(list.map((d) => d.id));
+        for (const id of [...S.routers.keys()]) if (!nextIds.has(id)) S.routers.delete(id);
+      }
       for (const d of list) S.routers.set(d.id, d);
       S.lastUpd = Date.now();
       drawSideRouters();
       if (S.view === 'fleet') {
-        drawSummary();
+        updateDash();
         headerSub();
         if (S.fleet.range === 'rt') renderFleetCharts(true, 'router');
       } else if (S.view === 'routers') {
         for (const d of list) updateList(d);
       } else if (S.view === 'detail') {
-        const d = list.find((x) => x.id === S.detail.id);
+        const d = S.routers.get(S.detail.id);
+        if (!d && isFull) { location.hash = '#/routers'; return; }
         if (d) {
           updateDetail(d);
-          if (S.detail.range === 'rt') renderCharts(null, true);
+          if (S.detail.range === 'rt' && d.updated_at !== prevDetailUpd) renderCharts(null, true);
         }
       }
     };
@@ -792,9 +798,9 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         if (S.fleet.range === 'rt') renderFleetCharts(true, 'olt');
       }
     };
-    sock.on('routers:batch', applyRouterBatch);
+    sock.on('routers:batch', (list) => applyRouterBatch(list, true));
     sock.on('olts:batch', applyOltBatch);
-    sock.on('router:update', (d) => applyRouterBatch([d]));
+    sock.on('router:update', (d) => applyRouterBatch([d], false));
     sock.on('olt:update', (d) => applyOltBatch([d]));
     sock.on('olt:removed', (id) => {
       S.olts.delete(id);
@@ -994,11 +1000,40 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     location.hash = `#/olt/${id}${c.dataset.tab === 'overview' ? '' : '/' + c.dataset.tab}`;
   });
 
+  /**
+   * Hitung ringkasan total Dashboard dari keadaan terakhir SEMUA router.
+   *
+   * Kebijakan konsisten untuk router berstatus 'down':
+   * - Router 'down' tetap tampil di daftar & detail dengan nilai terakhirnya dan status 'down'.
+   * - Total aktif Dashboard (User aktif, Trafik WAN, CPU · RAM, Statistik Trafik) hanya menghitung
+   *   router berstatus 'up' agar angka mencerminkan beban jaringan yang benar-benar aktif.
+   * - Router yang baru gagal 1x (belum mencapai FAIL_LIMIT) tetap berstatus 'up' dengan nilai terakhirnya,
+   *   sehingga total tidak melompat turun-naik sesaat akibat timeout tunggal.
+   */
+  function fleetTotals() {
+    const all = [...S.routers.values()];
+    const up = all.filter((r) => r.status === 'up');
+    const down = all.filter((r) => r.status === 'down');
+    const sum = (fn) => up.reduce((a, r) => a + (fn(r) || 0), 0);
+    const hasWan = up.some((r) => r.uplink);
+    return {
+      all,
+      up,
+      down,
+      pppoe: sum((r) => r.counts?.pppoe),
+      hotspot: sum((r) => r.counts?.hotspot),
+      wanCount: up.filter((r) => r.uplink).length,
+      hasWan,
+      rx: hasWan ? sum((r) => r.uplink?.rx) : null,
+      tx: hasWan ? sum((r) => r.uplink?.tx) : null,
+    };
+  }
+
   function updateDash() {
     drawSummary();
     drawOltSummary();
-    const up = [...S.routers.values()].filter((r) => r.status === 'up' && r.uplink);
-    setLiveTraffic('#f-tstats', up.reduce((a, r) => a + (r.uplink.rx || 0), 0), up.reduce((a, r) => a + (r.uplink.tx || 0), 0));
+    const t = fleetTotals();
+    setLiveTraffic('#f-tstats', t.hasWan ? t.rx : 0, t.hasWan ? t.tx : 0);
   }
 
   function updateList(d) {
@@ -1081,38 +1116,18 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   function drawSummary() {
     const el = $('#f-sum');
     if (!el) return;
-    const all = [...S.routers.values()];
-    const up = all.filter((r) => r.status === 'up');
-    const down = all.filter((r) => r.status === 'down');
-    const sum = (fn) => up.reduce((a, r) => a + (fn(r) || 0), 0);
-    const cpus = up.map((r) => r.resource?.cpu).filter(isNum);
-    const mems = up.map((r) => pct(r.resource?.memUsed, r.resource?.memTotal)).filter(isNum);
-    const temps = up.map(tempOf).filter(isNum);
+    const { all, up, down, pppoe, hotspot: hs, wanCount, hasWan, rx, tx } = fleetTotals();
     const maxBy = (fn) => up.filter((r) => isNum(fn(r))).sort((a, b) => fn(b) - fn(a))[0];
-    const topCpu = maxBy((r) => r.resource?.cpu);
     const topTemp = maxBy(tempOf);
-    const wanCount = up.filter((r) => r.uplink).length;
-    const pings = all.map((r) => r.ping).filter((p) => p && isNum(p.ms));
-    const lossy = all.filter((r) => r.ping && r.ping.loss > 0);
-    const worst = all.filter((r) => r.ping && isNum(r.ping.ms)).sort((a, b) => b.ping.ms - a.ping.ms)[0];
-    const pingSub = lossy.length
-      ? `<span class="t-bad">${lossy.length} router ada packet loss</span>`
-      : worst ? `tertinggi ${esc(worst.name)} ${Math.round(worst.ping.ms)} ms` : 'server → router';
     const one = all.length === 1 ? all[0] : null;
     const link = one ? `#/router/${one.id}` : '#/routers';
     const m = (cls, icon, l, v, sub) =>
       `<div class="mini v2 click ${cls}" data-go="${link}" role="button" tabindex="0"><div class="mi-top"><span class="l">${l}</span><span class="mi">${icon}</span></div><b>${v}</b><small>${sub || '&nbsp;'}</small></div>`;
-    const avgPing = pings.length ? avgOf(pings.map((p) => p.ms)) : null;
-    const pingCls = lossy.length || (isNum(avgPing) && avgPing >= PB()) ? 'hot' : isNum(avgPing) && avgPing >= PW() ? 'warnc' : isNum(avgPing) ? 'ok' : '';
-    const avgCpu = avgOf(cpus);
-    const avgTemp = avgOf(temps);
-    const pppoe = sum((r) => r.counts?.pppoe), hs = sum((r) => r.counts?.hotspot);
-    const hasWan = up.some((r) => r.uplink);
     setHtmlIfChanged(el, [
       m(down.length ? 'hot' : all.length ? 'ok' : '', ICON.router, 'Router online', `${up.length} / ${all.length}`,
         down.length ? `<span class="t-bad">offline: ${esc(down.map((r) => r.name).join(', '))}</span>` : 'semua online'),
       m('', ICON.users, 'User aktif', fmtNum(pppoe + hs), `PPPoE ${fmtNum(pppoe)} · Hotspot ${fmtNum(hs)}`),
-      m('', ICON.updown, 'Trafik WAN', duo(hasWan ? sum((r) => r.uplink?.rx) : null, hasWan ? sum((r) => r.uplink?.tx) : null), `gabungan ${wanCount} WAN`),
+      m('', ICON.updown, 'Trafik WAN', duo(hasWan ? rx : null, hasWan ? tx : null), `gabungan ${wanCount} WAN`),
       (() => {
         const mem = (r) => pct(r.resource?.memUsed, r.resource?.memTotal);
         const tc = maxBy((r) => r.resource?.cpu), tm = maxBy(mem);
@@ -1139,7 +1154,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
 
   function rowInner(r) {
     const res = r.resource || {};
-    const on = r.status === 'up' || (r.updated_at && r.status !== 'down');
+    // Router yang down tetap menampilkan nilai terakhirnya bersama status & badge down
+    const hasData = r.status === 'up' || r.status === 'down' || !!r.updated_at;
     const info = [r.host, r.info?.board, r.info?.ros_version && `RouterOS ${r.info.ros_version}`].filter(Boolean).join(' · ');
     const wanName = r.wan?.names?.length ? r.wan.names.join(' + ') : '';
     const dash = '<span class="muted">–</span>';
@@ -1147,7 +1163,6 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const pingTxt = !p || (p.ms === null && !p.loss) ? dash
       : p.ms === null ? '<span class="ping bad">timeout</span>'
       : `<span class="ping ${p.loss > 0 || p.ms >= PB() ? 'bad' : p.ms >= PW() ? 'warn' : 'ok'}">${p.ms < 10 ? p.ms.toFixed(1) : Math.round(p.ms)} ms</span>`;
-    const lossTxt = p && isNum(p.loss) ? `<span class="${p.loss > 0 ? 't-bad' : 'muted'}">${p.loss}%</span>` : dash;
     const bar = (v) => (isNum(v) ? `<span class="cbar"><b>${fmtPct(v)}</b><i class="bar"><i class="${level(v)}" style="width:${Math.min(100, v)}%"></i></i></span>` : dash);
     const sub = r.status === 'down' && r.last_error ? `<span class="err" title="${esc(r.last_error)}">${esc(shortErr(r.last_error))}</span>` : esc(r.host);
     return `
@@ -1156,14 +1171,14 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         <span class="badge ${r.status} r-badge">${STATUS_TXT[r.status] || r.status}</span>
       </div>
       <div class="num" data-l="Ping">${pingTxt}${p && p.loss > 0 && p.ms !== null ? ` <span class="t-bad lossx" title="Packet loss">${p.loss}%</span>` : ''}</div>
-      <div data-l="CPU">${on ? bar(res.cpu) : dash}</div>
-      <div data-l="RAM">${on ? bar(pct(res.memUsed, res.memTotal)) : dash}</div>
-      <div class="num" data-l="Suhu">${on ? fmtTemp(tempOf(r)) : dash}</div>
-      <div class="num" data-l="PPPoE">${on ? fmtNum(r.counts?.pppoe) : dash}</div>
-      <div class="num" data-l="Hotspot">${on ? fmtNum(r.counts?.hotspot) : dash}</div>
-      <div class="num rx" data-l="Download" title="${esc(wanName)}">${on && r.uplink ? `↓ ${fmtBps(r.uplink.rx)}` : dash}</div>
-      <div class="num tx" data-l="Upload" title="${esc(wanName)}">${on && r.uplink ? `↑ ${fmtBps(r.uplink.tx)}` : dash}</div>
-      <div class="num" data-l="Uptime">${on ? fmtClock(res.uptime) : offFor(r.last_seen)}</div>`;
+      <div data-l="CPU">${hasData ? bar(res.cpu) : dash}</div>
+      <div data-l="RAM">${hasData ? bar(pct(res.memUsed, res.memTotal)) : dash}</div>
+      <div class="num" data-l="Suhu">${hasData ? fmtTemp(tempOf(r)) : dash}</div>
+      <div class="num" data-l="PPPoE">${hasData ? fmtNum(r.counts?.pppoe) : dash}</div>
+      <div class="num" data-l="Hotspot">${hasData ? fmtNum(r.counts?.hotspot) : dash}</div>
+      <div class="num rx" data-l="Download" title="${esc(wanName)}">${hasData && r.uplink ? `↓ ${fmtBps(r.uplink.rx)}` : dash}</div>
+      <div class="num tx" data-l="Upload" title="${esc(wanName)}">${hasData && r.uplink ? `↑ ${fmtBps(r.uplink.tx)}` : dash}</div>
+      <div class="num" data-l="Uptime">${r.status === 'down' ? offFor(r.last_seen) : hasData ? fmtClock(res.uptime) : dash}</div>`;
   }
 
   function drawList() {
@@ -1221,8 +1236,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       const wl = w.map((x) => labelFn(x.t));
       const rl = r.map((x) => labelFn(x.t));
       setChart('fwan', 'fc-wan', wl, trafficSets(w), fmtBps, { wide: true, legendBottom: true });
-      const sumUp = (k) => [...S.routers.values()].reduce((a, r) => a + (r.status === 'up' && r.uplink ? r.uplink[k] || 0 : 0), 0);
-      trafficStats('#f-tstats', w, h.bucket, range, { rx: sumUp('rx'), tx: sumUp('tx') }, 'Semua WAN', true);
+      const ft = fleetTotals();
+      trafficStats('#f-tstats', w, h.bucket, range, { rx: ft.hasWan ? ft.rx : 0, tx: ft.hasWan ? ft.tx : 0 }, 'Semua WAN', true);
       setChart('fusers', 'fc-users', rl, [ds('PPPoE', r.map((x) => x.pppoe), '--rx'), ds('Hotspot', r.map((x) => x.hotspot), '--c4')], (v) => (isNum(v) ? fmtNum(Math.round(v)) : '–'), { y: { ticks: { precision: 0 } } });
       usersStat('fc-users-stat', r);
     }

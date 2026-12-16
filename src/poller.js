@@ -5,6 +5,7 @@ const config = require('./config');
 const { SnmpClient, isTimeout } = require('./snmp');
 const C = require('./collector');
 const { ping, snmpPing } = require('./ping');
+const { fastProbeOptions, SnapshotBatcher } = require('./realtime-batcher');
 
 const now = () => Math.floor(Date.now() / 1000);
 const INFO_EVERY = 600; // detik, refresh info perangkat
@@ -95,13 +96,17 @@ class Poller extends EventEmitter {
     super();
     this.states = new Map();
     this.timers = [];
-    this.ticking = false;
+    this.batcher = new SnapshotBatcher({
+      windowMs: 400,
+      getSnapshot: () => this.list(),
+      onEmit: (snap) => this.emit('batch', snap),
+    });
   }
 
   start() {
     for (const r of q.routers.all()) this.states.set(r.id, this._newState(r));
     this._startTimers();
-    this.tick().catch((e) => console.error('[poll]', e));
+    this.tick();
     setTimeout(() => this.cleanup(), 60 * 1000);
     setTimeout(() => this.rollup(true), 15 * 1000); // isi ringkasan harian dari data yang sudah ada
     this.computeStats();
@@ -110,7 +115,7 @@ class Poller extends EventEmitter {
   _startTimers() {
     this.timers.forEach(clearInterval);
     this.timers = [
-      setInterval(() => this.tick().catch((e) => console.error('[poll]', e)), config.pollInterval * 1000),
+      setInterval(() => this.tick(), config.pollInterval * 1000),
       setInterval(() => this.flush(), config.storeInterval * 1000),
       setInterval(() => this.cleanup(), 3600 * 1000),
       setInterval(() => this.rollup(), 600 * 1000), // ringkasan harian tiap 10 menit
@@ -130,6 +135,7 @@ class Poller extends EventEmitter {
   stop({ flush = true } = {}) {
     this.timers.forEach(clearInterval);
     this.timers = [];
+    this.batcher.stop();
     if (flush) this.flush();
     for (const st of this.states.values()) {
       st.client?.close();
@@ -168,7 +174,7 @@ class Poller extends EventEmitter {
     const row = q.router.get(id);
     if (!row) return;
     this.states.set(id, this._newState(row));
-    this.emit('update', this.publicState(id));
+    this.emit('batch', this.list());
     if (row.enabled) this.pollRouter(this.states.get(id)).catch(() => {});
   }
 
@@ -189,7 +195,7 @@ class Poller extends EventEmitter {
       q.updStatus.run('disabled', null, id);
     }
     this.states.set(id, st);
-    this.emit('update', this.publicState(id));
+    this.emit('batch', this.list());
     if (row.enabled) this.pollRouter(st).catch(() => {});
   }
 
@@ -198,6 +204,7 @@ class Poller extends EventEmitter {
     st?.client?.close();
     st?.pingClient?.close();
     this.states.delete(id);
+    this.batcher.drop(id);
     this.emit('removed', id);
   }
 
@@ -205,7 +212,7 @@ class Poller extends EventEmitter {
     const st = this.states.get(id);
     if (!st) return;
     st.ifaces = q.ifaces.all(id);
-    this.emit('update', this.publicState(id));
+    this.emit('batch', this.list());
   }
 
   /* ---------- ping server -> router (dijalankan serempak bersama SNMP di pollRouter) ---------- */
@@ -213,10 +220,10 @@ class Poller extends EventEmitter {
     const global = Number(config.pingMethod) === 1 ? 'icmp' : 'snmp';
     const { method, target } = pingPlan(st.router, global);
     if (method === 'off') { st.latest.ping = null; return; }
-    const count = st.router.status === 'down' ? 1 : 3;
+    const { pingCount } = fastProbeOptions(st.router.status, config.snmpTimeout, config.snmpRetries);
     let r;
     if (method === 'icmp') {
-      r = await ping(target, count, 1000);
+      r = await ping(target, pingCount, 1000);
     } else {
       // sesi SNMP khusus ping: timeout 1 detik, tanpa percobaan ulang
       if (!st.pingClient || st.resetPingClient) {
@@ -224,7 +231,7 @@ class Poller extends EventEmitter {
         st.pingClient = new SnmpClient(st.router, { timeout: 1000, retries: 0 });
         st.resetPingClient = false;
       }
-      r = await snmpPing(st.pingClient, count);
+      r = await snmpPing(st.pingClient, pingCount);
     }
     if (r.loss === null) return; // ping tidak tersedia di server
     st.latest.ping = { ms: r.ms, loss: r.loss, at: Date.now(), method, target: method === 'icmp' ? target : null };
@@ -243,37 +250,33 @@ class Poller extends EventEmitter {
     }
   }
 
-  /* ---------- polling ---------- */
-  async tick() {
-    if (this.ticking) return;
-    this.ticking = true;
-    try {
-      const list = [...this.states.values()].filter((s) => s.router.enabled && !s.busy);
-      const tickTs = now();
-      const done = [];
-      await runLimited(list, config.concurrency, async (st) => {
-        await this.pollRouter(st, { batch: true, tickTs });
-        if (this.states.get(st.router.id) === st) {
-          const pub = this.publicState(st.router.id);
-          if (pub) done.push(pub);
-        }
-      });
-      if (done.length) this.emit('batch', done);
-    } finally {
-      this.ticking = false;
-    }
+  /* ---------- polling mandiri per router (paralel, tidak saling menunggu) ---------- */
+  tick() {
+    const tickTs = now();
+    const ready = [...this.states.values()].filter((s) => s.router.enabled && !s.busy);
+    if (!ready.length) return;
+    // Tandai seluruh router yang mulai di siklus ini sebagai in-flight agar jendela kumpul (400 ms)
+    // langsung flush lebih awal bila semua router sehat selesai, tanpa tertahan oleh router lambat/mati.
+    for (const st of ready) this.batcher.markStart(st.router.id);
+    runLimited(ready, config.concurrency, (st) =>
+      this.pollRouter(st, { batch: true, tickTs }).catch((e) => console.error('[poll]', st.router.name, e))
+    );
   }
 
   async pollRouter(st, { batch = false, tickTs = null } = {}) {
-    if (st.busy) return;
+    if (st.busy) {
+      if (batch) this.batcher.markDone(st.router.id);
+      return;
+    }
     st.busy = true;
     const r = st.router;
     // jalankan ping paralel dengan SNMP agar seluruh metrik router terbarui serempak 1x per siklus
     const pingJob = this.pingOne(st).catch(() => {});
     try {
-      if (r.status === 'down') {
-        // fast-probe: router yang sudah down dicek cepat (maks 2 detik, 0 retry) agar tidak menahan batch router sehat
-        const probe = new SnmpClient(r, { timeout: Math.min(config.snmpTimeout, 2000), retries: 0 });
+      const probeOpts = fastProbeOptions(r.status, config.snmpTimeout, config.snmpRetries);
+      if (probeOpts.isFastProbe) {
+        // fast-probe: router yang sudah down dicek cepat (maks 2 detik, 0 retry); begitu merespons, langsung lanjut memakai timeout/retries normal
+        const probe = new SnmpClient(r, { timeout: probeOpts.timeout, retries: probeOpts.retries });
         try {
           await probe.get(['1.3.6.1.2.1.1.3.0']);
         } finally {
@@ -381,7 +384,7 @@ class Poller extends EventEmitter {
       st.client = null;
       if (st.failures >= FAIL_LIMIT && r.status !== 'down') {
         r.status = 'down';
-        st.latest.traffic.clear();
+        // Pertahankan st.latest (nilai terakhir tetap tampil dengan status down), hanya kosongkan counter delta agar tidak lonjak saat online kembali
         st.counters.clear();
         q.updStatus.run('down', msg, r.id);
         q.insEvent.run(r.id, now(), 'down', msg);
@@ -390,7 +393,11 @@ class Poller extends EventEmitter {
     } finally {
       st.busy = false;
       st.updatedAt = Date.now();
-      if (!batch && this.states.get(r.id) === st) this.emit('update', this.publicState(r.id));
+      if (batch) {
+        this.batcher.markDone(r.id);
+      } else if (this.states.get(r.id) === st) {
+        this.emit('batch', this.list());
+      }
     }
   }
 
@@ -461,6 +468,22 @@ class Poller extends EventEmitter {
         const t = Math.floor(p.t / iv) * iv;
         if (!buckets.has(t)) buckets.set(t, new Map());
         buckets.get(t).set(st.router.id, p);
+      }
+    }
+    // Untuk bucket terbaru yang masih menunggu router lambat, bawa nilai terakhir router 'up'
+    // yang masih segar (<= 2x interval) agar grafik gabungan realtime tidak turun-naik di tengah siklus.
+    // Router 'down' sengaja tidak dibawa (konsisten dengan total aktif Dashboard yang hanya menghitung router 'up').
+    if (buckets.size) {
+      let tMax = -Infinity;
+      for (const t of buckets.keys()) if (t > tMax) tMax = t;
+      const latestBucket = buckets.get(tMax);
+      for (const st of this.states.values()) {
+        if (!st.router.enabled || st.router.status !== 'up') continue;
+        if (latestBucket.has(st.router.id) || !st.rt.length) continue;
+        const last = st.rt[st.rt.length - 1];
+        if (tMax - Math.floor(last.t / iv) * iv <= iv * 2) {
+          latestBucket.set(st.router.id, last);
+        }
       }
     }
     const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
@@ -542,7 +565,7 @@ class Poller extends EventEmitter {
       st.lastDiscovery = 0; // deteksi WAN ulang segera
       if (st.router.enabled && !st.busy) this.pollRouter(st).catch(() => {});
     }
-    this.emit('update', this.publicState(id));
+    this.emit('batch', this.list());
   }
 
   setWanMode(id, mode) {
@@ -554,7 +577,7 @@ class Poller extends EventEmitter {
       st.lastDiscovery = 0; // deteksi ulang di polling berikutnya
       if (st.router.enabled && !st.busy) this.pollRouter(st).catch(() => {});
     }
-    this.emit('update', this.publicState(id));
+    this.emit('batch', this.list());
   }
 
   /* ---------- simpan ke DB ---------- */
