@@ -387,6 +387,15 @@ class OltPoller extends EventEmitter {
     if (st.busy) return;
     st.busy = true;
     try {
+      if (st.olt.status === 'down') {
+        // fast-probe: OLT yang sudah down dicek cepat (maks 2 detik, 0 retry) agar tidak menahan OLT lain
+        const probe = new SnmpClient(st.olt, { timeout: Math.min(config.snmpTimeout, 2000), retries: 0 });
+        try {
+          await probe.get(['1.3.6.1.2.1.1.3.0']);
+        } finally {
+          probe.close();
+        }
+      }
       if (!st.client || st.resetClient) {
         st.client?.close();
         st.client = new SnmpClient(st.olt);

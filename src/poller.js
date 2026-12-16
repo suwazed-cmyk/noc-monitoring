@@ -213,9 +213,10 @@ class Poller extends EventEmitter {
     const global = Number(config.pingMethod) === 1 ? 'icmp' : 'snmp';
     const { method, target } = pingPlan(st.router, global);
     if (method === 'off') { st.latest.ping = null; return; }
+    const count = st.router.status === 'down' ? 1 : 3;
     let r;
     if (method === 'icmp') {
-      r = await ping(target, 3, 1000);
+      r = await ping(target, count, 1000);
     } else {
       // sesi SNMP khusus ping: timeout 1 detik, tanpa percobaan ulang
       if (!st.pingClient || st.resetPingClient) {
@@ -223,7 +224,7 @@ class Poller extends EventEmitter {
         st.pingClient = new SnmpClient(st.router, { timeout: 1000, retries: 0 });
         st.resetPingClient = false;
       }
-      r = await snmpPing(st.pingClient, 3);
+      r = await snmpPing(st.pingClient, count);
     }
     if (r.loss === null) return; // ping tidak tersedia di server
     st.latest.ping = { ms: r.ms, loss: r.loss, at: Date.now(), method, target: method === 'icmp' ? target : null };
@@ -270,6 +271,15 @@ class Poller extends EventEmitter {
     // jalankan ping paralel dengan SNMP agar seluruh metrik router terbarui serempak 1x per siklus
     const pingJob = this.pingOne(st).catch(() => {});
     try {
+      if (r.status === 'down') {
+        // fast-probe: router yang sudah down dicek cepat (maks 2 detik, 0 retry) agar tidak menahan batch router sehat
+        const probe = new SnmpClient(r, { timeout: Math.min(config.snmpTimeout, 2000), retries: 0 });
+        try {
+          await probe.get(['1.3.6.1.2.1.1.3.0']);
+        } finally {
+          probe.close();
+        }
+      }
       if (st.resetClient) {
         st.client?.close();
         st.client = null;
