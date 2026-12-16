@@ -974,14 +974,9 @@ tbody tr:hover td { background: color-mix(in srgb, var(--accent) 4%, transparent
 .rlist.v3 .rhead { align-items: stretch !important; }
 .rlist.v3 .rhead > div, .rlist.v3.onulist .rhead > div { display: flex !important; flex-direction: column; justify-content: center !important; min-height: 32px; }
 
-/* judul "ONU" sejajar dengan nama (geser sebesar indikator titik + jarak) */
-.rlist.v3.onulist .rhead > div[data-s='name'] { padding-left: 19px; }
-/* indikator ONU lebih kecil & tidak terpotong */
-.rlist.v3.onulist .onu-cell { gap: 8px; }
-.rlist.v3.onulist .onu-cell .dot { width: 7px; height: 7px; margin-left: 2px; }
-.rlist.v3.onulist .onu-cell .dot.up { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok-dot) 22%, transparent); }
-.rlist.v3.onulist .onu-cell .dot.down { box-shadow: 0 0 0 2px color-mix(in srgb, var(--bad-dot) 22%, transparent); }
-.rlist.v3.onulist .rhead > div[data-s='name'] { padding-left: 17px; }
+/* tabel ONU sudah punya kolom Status: judul "ONU" langsung rata dengan nama tanpa dot */
+.rlist.v3.onulist .rhead > div[data-s='name'] { padding-left: 0; }
+.rlist.v3.onulist .onu-cell { gap: 0; }
 
 /* ===== kartu header (nama perangkat) lebih ringkas ===== */
 .card.rbar { padding: 10px 16px; gap: 12px; }

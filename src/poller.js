@@ -102,7 +102,6 @@ class Poller extends EventEmitter {
     for (const r of q.routers.all()) this.states.set(r.id, this._newState(r));
     this._startTimers();
     this.tick().catch((e) => console.error('[poll]', e));
-    this.pingTick().catch(() => {});
     setTimeout(() => this.cleanup(), 60 * 1000);
     setTimeout(() => this.rollup(true), 15 * 1000); // isi ringkasan harian dari data yang sudah ada
     this.computeStats();
@@ -112,7 +111,6 @@ class Poller extends EventEmitter {
     this.timers.forEach(clearInterval);
     this.timers = [
       setInterval(() => this.tick().catch((e) => console.error('[poll]', e)), config.pollInterval * 1000),
-      setInterval(() => this.pingTick().catch((e) => console.error('[ping]', e)), config.pollInterval * 1000),
       setInterval(() => this.flush(), config.storeInterval * 1000),
       setInterval(() => this.cleanup(), 3600 * 1000),
       setInterval(() => this.rollup(), 600 * 1000), // ringkasan harian tiap 10 menit
@@ -210,33 +208,35 @@ class Poller extends EventEmitter {
     this.emit('update', this.publicState(id));
   }
 
-  /* ---------- ping server -> router ---------- */
+  /* ---------- ping server -> router (dijalankan serempak bersama SNMP di pollRouter) ---------- */
+  async pingOne(st) {
+    const global = Number(config.pingMethod) === 1 ? 'icmp' : 'snmp';
+    const { method, target } = pingPlan(st.router, global);
+    if (method === 'off') { st.latest.ping = null; return; }
+    let r;
+    if (method === 'icmp') {
+      r = await ping(target, 3, 1000);
+    } else {
+      // sesi SNMP khusus ping: timeout 1 detik, tanpa percobaan ulang
+      if (!st.pingClient || st.resetPingClient) {
+        st.pingClient?.close();
+        st.pingClient = new SnmpClient(st.router, { timeout: 1000, retries: 0 });
+        st.resetPingClient = false;
+      }
+      r = await snmpPing(st.pingClient, 3);
+    }
+    if (r.loss === null) return; // ping tidak tersedia di server
+    st.latest.ping = { ms: r.ms, loss: r.loss, at: Date.now(), method, target: method === 'icmp' ? target : null };
+    addAvg(st.agg, 'pingMs', r.ms);
+    addAvg(st.agg, 'pingLoss', r.loss);
+  }
+
   async pingTick() {
     if (this.pinging) return;
     this.pinging = true;
     try {
       const list = [...this.states.values()].filter((s) => s.router.enabled);
-      const global = Number(config.pingMethod) === 1 ? 'icmp' : 'snmp';
-      await runLimited(list, 20, async (st) => {
-        const { method, target } = pingPlan(st.router, global);
-        if (method === 'off') { st.latest.ping = null; return; }
-        let r;
-        if (method === 'icmp') {
-          r = await ping(target, 3, 1000);
-        } else {
-          // sesi SNMP khusus ping: timeout 1 detik, tanpa percobaan ulang
-          if (!st.pingClient || st.resetPingClient) {
-            st.pingClient?.close();
-            st.pingClient = new SnmpClient(st.router, { timeout: 1000, retries: 0 });
-            st.resetPingClient = false;
-          }
-          r = await snmpPing(st.pingClient, 3);
-        }
-        if (r.loss === null) return; // ping tidak tersedia di server
-        st.latest.ping = { ms: r.ms, loss: r.loss, at: Date.now(), method, target: method === 'icmp' ? target : null };
-        addAvg(st.agg, 'pingMs', r.ms);
-        addAvg(st.agg, 'pingLoss', r.loss);
-      });
+      await runLimited(list, 20, (st) => this.pingOne(st).catch(() => {}));
     } finally {
       this.pinging = false;
     }
@@ -258,6 +258,8 @@ class Poller extends EventEmitter {
     if (st.busy) return;
     st.busy = true;
     const r = st.router;
+    // jalankan ping paralel dengan SNMP agar seluruh metrik router terbarui serempak 1x per siklus
+    const pingJob = this.pingOne(st).catch(() => {});
     try {
       if (st.resetClient) {
         st.client?.close();
@@ -331,6 +333,7 @@ class Poller extends EventEmitter {
         for (const k of st.counters.keys()) if (!seen.has(k)) st.counters.delete(k);
       }
 
+      await pingJob;
       if (this.states.get(r.id) !== st) return;
       st.failures = 0;
       this._pushRt(st, resource, health);
@@ -349,6 +352,7 @@ class Poller extends EventEmitter {
         }
       }
     } catch (err) {
+      await pingJob;
       if (this.states.get(r.id) !== st) return;
       st.failures++;
       const msg = isTimeout(err) ? 'Timeout: router tidak merespon SNMP' : err.message || String(err);

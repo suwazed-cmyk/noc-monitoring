@@ -221,12 +221,23 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   function setChartLoading(ids, on) {
     for (const id of ids) document.getElementById(id)?.closest('.chart-card')?.classList.toggle('loading', !!on);
   }
-  /** Jadwalkan pembaruan grafik: Realtime tiap interval polling, rentang lain tiap 1 menit */
+  /** Jadwalkan pembaruan grafik: untuk Realtime ikuti event socket kelompok (router/OLT) agar 100% serempak; rentang lain tiap 1 menit */
   function scheduleCharts(range, fn) {
     clearInterval(chartTimer);
-    const ms = range === 'rt' ? Math.max(5, S.pollInterval || 10) * 1000 : 60000;
-    chartTimer = setInterval(fn, ms);
+    if (range === 'rt') return;
+    chartTimer = setInterval(fn, 60000);
   }
+  const syncTimers = { router: null, olt: null };
+  function clearSyncTimers() {
+    clearTimeout(syncTimers.router); syncTimers.router = null;
+    clearTimeout(syncTimers.olt); syncTimers.olt = null;
+  }
+  const setHtmlIfChanged = (el, html) => {
+    if (!el || el.dataset.prevHtml === html) return false;
+    el.dataset.prevHtml = html;
+    el.innerHTML = html;
+    return true;
+  };
 
   /* ================= tema ================= */
   function toggleTheme() {
@@ -748,17 +759,37 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       S.routers.set(d.id, d);
       S.lastUpd = Date.now();
       drawSideRouters();
-      if (S.view === 'fleet') updateDash();
-      else if (S.view === 'routers') updateList(d);
-      else if (S.view === 'detail' && S.detail.id === d.id) updateDetail(d);
+      if (S.view === 'fleet') {
+        clearTimeout(syncTimers.router);
+        syncTimers.router = setTimeout(() => {
+          if (S.view !== 'fleet') return;
+          drawSummary();
+          headerSub();
+          if (S.fleet.range === 'rt') renderFleetCharts(true, 'router');
+        }, 140);
+      } else if (S.view === 'routers') updateList(d);
+      else if (S.view === 'detail' && S.detail.id === d.id) {
+        updateDetail(d);
+        if (S.detail.range === 'rt') renderCharts(null, true);
+      }
     });
     sock.on('olt:update', (d) => {
       S.olts.set(d.id, d);
       S.lastUpd = Date.now();
       drawSideRouters();
       if (S.view === 'olts') drawOltList();
-      else if (S.view === 'olt' && S.olt.id === d.id) updateOlt(d);
-      else if (S.view === 'fleet') { drawOltSummary(); headerSub(); }
+      else if (S.view === 'olt' && S.olt.id === d.id) {
+        updateOlt(d);
+        if (S.olt.range === 'rt') renderOltCharts(true);
+      } else if (S.view === 'fleet') {
+        clearTimeout(syncTimers.olt);
+        syncTimers.olt = setTimeout(() => {
+          if (S.view !== 'fleet') return;
+          drawOltSummary();
+          headerSub();
+          if (S.fleet.range === 'rt') renderFleetCharts(true, 'olt');
+        }, 140);
+      }
     });
     sock.on('olt:removed', (id) => {
       S.olts.delete(id);
@@ -778,6 +809,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   function route() {
     if (!S.started) return;
     clearInterval(chartTimer);
+    clearSyncTimers();
     clearTimeout(domTimer);
     closeModal();
     destroyCharts();
@@ -935,14 +967,14 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const weak = sumS('weak'), warn = sumS('warn');
     const wcls = !worst ? '' : { bad: 'hot', warn: 'warnc', ok: 'ok' }[rxCls(worst.rx, thr)];
     const hcls = !hot ? '' : { bad: 'hot', warn: 'warnc' }[tmpCls(hot.temp, thr)] || '';
-    $('#f-olt').innerHTML = [
+    setHtmlIfChanged($('#f-olt'), [
       m(!up.length ? 'hot' : offline ? '' : total ? 'ok' : '', ICON.onu, 'ONU online', up.length ? `${fmtNum(online)} / ${fmtNum(total)}` : '–',
         oltDown ? `<span class="t-bad">${oltDown} OLT offline</span>` : `${list.length} OLT online`, go(one, 'info', 'online')),
       m(offline ? 'hot' : 'ok', ICON.alert, 'ONU offline', fmtNum(offline), offline ? `dying-gasp ${sumS('dyingGasp')} · LOS ${sumS('los')}` : 'tidak ada', go(one, 'running', 'offline')),
       m(weak ? 'hot' : warn ? 'warnc' : 'ok', ICON.signal, 'Redaman buruk', fmtNum(weak),
         worst ? `terburuk ${esc(worst.name)} <span class="t-${wcls === 'hot' ? 'bad' : wcls === 'warnc' ? 'warn' : 'ok'}">${fmtDbm(worst.rx)}</span>` : `≤ ${thr.onuRxBad} dBm`, go(worstO || one, 'optical', 'all', 'rx')),
       m('', ICON.updown, 'Trafik uplink', duo(dl, ul), `gabungan ${up.length} OLT`, go(one, 'overview')),
-    ].join('');
+    ].join(''));
   }
 
   // klik kartu OLT di Dashboard -> buka OLT dengan tab & filter yang sesuai
@@ -1071,7 +1103,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const avgTemp = avgOf(temps);
     const pppoe = sum((r) => r.counts?.pppoe), hs = sum((r) => r.counts?.hotspot);
     const hasWan = up.some((r) => r.uplink);
-    el.innerHTML = [
+    setHtmlIfChanged(el, [
       m(down.length ? 'hot' : all.length ? 'ok' : '', ICON.router, 'Router online', `${up.length} / ${all.length}`,
         down.length ? `<span class="t-bad">offline: ${esc(down.map((r) => r.name).join(', '))}</span>` : 'semua online'),
       m('', ICON.users, 'User aktif', fmtNum(pppoe + hs), `PPPoE ${fmtNum(pppoe)} · Hotspot ${fmtNum(hs)}`),
@@ -1086,7 +1118,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         const sub = up.length > 1 && tc ? `tertinggi ${esc(tc.name)}${t ? ' · ' + t : ''}` : t || 'CPU · RAM';
         return m(cls, ICON.cpu, 'CPU · RAM', val, sub);
       })(),
-    ].join('');
+    ].join(''));
     headerSub();
   }
 
@@ -1151,51 +1183,57 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
 
 
 
-  async function renderFleetCharts(live) {
+  async function renderFleetCharts(live, group = 'all') {
     const range = S.fleet.range;
+    const doRouter = group === 'all' || group === 'router';
+    const doOlt = group === 'all' || group === 'olt';
     if (!live) for (const k of ['fwan', 'fusers', 'fres', 'ftemp', 'fping', 'fonl']) { S.charts[k]?.destroy(); delete S.charts[k]; }
     if (!live) {
       scheduleCharts(range, () => {
-        if (S.view === 'fleet' && S.fleet.range === range) renderFleetCharts(true);
+        if (S.view === 'fleet' && S.fleet.range === range) renderFleetCharts(true, 'all');
         else clearInterval(chartTimer);
       });
     }
     if (!live) setChartLoading(['fc-wan', 'fc-users', 'fc-onl'], true);
-    let h;
-    try {
-      if (range === 'rt') {
-        const rt = await api('GET', '/api/fleet/realtime');
-        h = { bucket: rt.bucket, since: null, resource: rt.rows, wan: rt.rows };
-      } else {
-        h = await api('GET', `/api/fleet/history?range=${range}`);
-      }
-    } catch (e) {
-      if (!live) setChartLoading(['fc-wan', 'fc-users', 'fc-onl'], false);
-      return;
-    }
-    if (!live) setChartLoading(['fc-wan', 'fc-users'], false);
-    if (S.view !== 'fleet' || S.fleet.range !== range) { setChartLoading(['fc-onl'], false); return; }
     const labelFn = (t) => axisLabel(t, range);
-    const w = fillTimeline({ bucket: h.bucket, since: h.since, offset: h.offset, rows: h.wan });
-    const r = fillTimeline({ bucket: h.bucket, since: h.since, offset: h.offset, rows: h.resource });
-    const wl = w.map((x) => labelFn(x.t));
-    const rl = r.map((x) => labelFn(x.t));
-    setChart('fwan', 'fc-wan', wl, trafficSets(w), fmtBps, { wide: true, legendBottom: true });
-    const sumUp = (k) => [...S.routers.values()].reduce((a, r) => a + (r.status === 'up' && r.uplink ? r.uplink[k] || 0 : 0), 0);
-    trafficStats('#f-tstats', w, h.bucket, range, { rx: sumUp('rx'), tx: sumUp('tx') }, 'Semua WAN', true);
-    setChart('fusers', 'fc-users', rl, [ds('PPPoE', r.map((x) => x.pppoe), '--rx'), ds('Hotspot', r.map((x) => x.hotspot), '--c4')], (v) => (isNum(v) ? fmtNum(Math.round(v)) : '–'), { y: { ticks: { precision: 0 } } });
-    usersStat('fc-users-stat', r);
-    if (S.olts.size) {
-      const hr = range === 'rt' ? '1h' : range === '1y' ? '30d' : range;
-      const oh = await api('GET', `/api/olt-fleet/history?range=${hr}`).catch(() => null);
-      if (!live) setChartLoading(['fc-onl'], false);
-      if (!oh || S.view !== 'fleet' || S.fleet.range !== range) return;
-      const orows = fillTimeline(oh);
-      const ol = orows.map((x) => axisLabel(x.t, hr));
-      setChart('fonl', 'fc-onl', ol, [ds('Online', orows.map((x) => x.online), '--ok-dot'), ds('Total', orows.map((x) => x.total), '--muted')], (v) => (isNum(v) ? fmtNum(Math.round(v)) : '–'), { y: { ticks: { precision: 0 } } });
-      const on = orows.map((x) => x.online).filter(isNum);
-      statBox('fc-onl-stat', on.length ? [['Sekarang', fmtNum(on[on.length - 1])], ['Terendah', fmtNum(Math.min(...on)), Math.min(...on) < Math.max(...on) ? 'warn' : ''], ['Tertinggi', fmtNum(Math.max(...on))]] : []);
-    } else if (!live) setChartLoading(['fc-onl'], false);
+    if (doRouter) {
+      let h;
+      try {
+        if (range === 'rt') {
+          const rt = await api('GET', '/api/fleet/realtime');
+          h = { bucket: rt.bucket, since: null, resource: rt.rows, wan: rt.rows };
+        } else {
+          h = await api('GET', `/api/fleet/history?range=${range}`);
+        }
+      } catch (e) {
+        if (!live) setChartLoading(['fc-wan', 'fc-users', 'fc-onl'], false);
+        return;
+      }
+      if (!live) setChartLoading(['fc-wan', 'fc-users'], false);
+      if (S.view !== 'fleet' || S.fleet.range !== range) { setChartLoading(['fc-onl'], false); return; }
+      const w = fillTimeline({ bucket: h.bucket, since: h.since, offset: h.offset, rows: h.wan });
+      const r = fillTimeline({ bucket: h.bucket, since: h.since, offset: h.offset, rows: h.resource });
+      const wl = w.map((x) => labelFn(x.t));
+      const rl = r.map((x) => labelFn(x.t));
+      setChart('fwan', 'fc-wan', wl, trafficSets(w), fmtBps, { wide: true, legendBottom: true });
+      const sumUp = (k) => [...S.routers.values()].reduce((a, r) => a + (r.status === 'up' && r.uplink ? r.uplink[k] || 0 : 0), 0);
+      trafficStats('#f-tstats', w, h.bucket, range, { rx: sumUp('rx'), tx: sumUp('tx') }, 'Semua WAN', true);
+      setChart('fusers', 'fc-users', rl, [ds('PPPoE', r.map((x) => x.pppoe), '--rx'), ds('Hotspot', r.map((x) => x.hotspot), '--c4')], (v) => (isNum(v) ? fmtNum(Math.round(v)) : '–'), { y: { ticks: { precision: 0 } } });
+      usersStat('fc-users-stat', r);
+    }
+    if (doOlt) {
+      if (S.olts.size) {
+        const hr = range === 'rt' ? '1h' : range === '1y' ? '30d' : range;
+        const oh = await api('GET', `/api/olt-fleet/history?range=${hr}`).catch(() => null);
+        if (!live) setChartLoading(['fc-onl'], false);
+        if (!oh || S.view !== 'fleet' || S.fleet.range !== range) return;
+        const orows = fillTimeline(oh);
+        const ol = orows.map((x) => axisLabel(x.t, hr));
+        setChart('fonl', 'fc-onl', ol, [ds('Online', orows.map((x) => x.online), '--ok-dot'), ds('Total', orows.map((x) => x.total), '--muted')], (v) => (isNum(v) ? fmtNum(Math.round(v)) : '–'), { y: { ticks: { precision: 0 } } });
+        const on = orows.map((x) => x.online).filter(isNum);
+        statBox('fc-onl-stat', on.length ? [['Sekarang', fmtNum(on[on.length - 1])], ['Terendah', fmtNum(Math.min(...on)), Math.min(...on) < Math.max(...on) ? 'warn' : ''], ['Tertinggi', fmtNum(Math.max(...on))]] : []);
+      } else if (!live) setChartLoading(['fc-onl'], false);
+    }
   }
 
   // CPU & RAM: skala Y menyesuaikan data (tidak selalu 0–100%) + ringkasan di kepala kartu
@@ -1664,10 +1702,11 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   function chartOpts(yFmt, opts = {}) {
     const grid = cssVar('--line');
     const muted = cssVar('--muted');
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     return {
       responsive: true,
       maintainAspectRatio: false,
-      animation: false,
+      animation: reduced ? false : { duration: 240, easing: 'easeOutCubic' },
       layout: { padding: { left: 4, right: 10 } },
       interaction: { mode: 'index', intersect: false },
       plugins: {
@@ -1823,7 +1862,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     if (ch) {
       ch.data.labels = labels;
       ch.data.datasets.forEach((d, i) => (d.data = datasets[i].data));
-      ch.update('none');
+      ch.update();
     } else {
       S.charts[key] = new Chart(canvas, { type: 'line', data: { labels, datasets }, options: chartOpts(yFmt, opts) });
     }
@@ -2772,7 +2811,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       case 'no':
         return `<div class="num onu-no">${x.no ?? ''}</div>`;
       case 'name':
-        return `<div class="r-name onu-cell"><span class="dot ${on ? 'up' : 'down'}"></span><span class="onu-id"><b title="${esc(onuLabel(x))}">${esc(onuLabel(x))}</b><span class="sub mono">${esc(x.sn || '')}</span></span></div>`;
+        return `<div class="r-name onu-cell"><span class="onu-id"><b title="${esc(onuLabel(x))}">${esc(onuLabel(x))}</b><span class="sub mono">${esc(x.sn || '')}</span></span></div>`;
       case 'model':
         return `<div data-l="Model">${esc(x.model || '–')}</div>`;
       case 'status':
