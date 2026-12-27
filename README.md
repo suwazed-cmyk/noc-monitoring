@@ -108,9 +108,19 @@ Agar dashboard dibuka lewat domain (bukan IP):
    cd /opt/noc-monitoring
    sudo bash deploy/add-domain.sh noc.domainanda.com
    ```
-   Skrip memakai Caddy: sertifikat HTTPS gratis (diperpanjang otomatis), http dialihkan ke https, dan akses langsung ke port aplikasi ditutup (aplikasi hanya menerima koneksi dari Caddy). Konfigurasi ada di `/etc/caddy/sites/noc-monitoring.caddy`, sehingga bisa berdampingan dengan Gerbangku Lite di Caddy yang sama.
+   Skrip memakai Caddy: sertifikat HTTPS gratis (diperpanjang otomatis) dan http dialihkan ke https. Konfigurasi ada di `/etc/caddy/sites/noc-monitoring.caddy`, sehingga bisa berdampingan dengan Gerbangku Lite di Caddy yang sama.
 
 Bisa dijalankan lagi untuk domain lain. Bila memakai Cloudflare, set SSL/TLS ke *Full*.
+
+#### Opsional: tutup atau buka akses lewat IP
+
+Setelah domain terpasang, `http://IP_VPS:2552` tetap bisa dibuka sebagai cadangan bila domain bermasalah. Koneksinya tidak terenkripsi, jadi sehari-hari pakai domain. Untuk mengubahnya:
+
+```bash
+cd /opt/noc-monitoring
+sudo bash deploy/akses-ip.sh tutup   # hanya lewat domain
+sudo bash deploy/akses-ip.sh buka    # domain dan IP
+```
 
 #### Opsional: pembaruan otomatis tiap malam
 

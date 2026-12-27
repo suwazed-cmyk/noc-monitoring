@@ -1,5 +1,5 @@
 # Contoh konfigurasi nginx manual (bila tidak memakai Caddy lewat deploy/add-domain.sh).
-# Set di .env: HOST=127.0.0.1 dan TRUST_PROXY=1
+# Set di .env: TRUST_PROXY=1 (dan HOST=127.0.0.1 bila tidak ingin dibuka lewat IP:port)
 server {
     listen 80;
     server_name noc.domainanda.com;

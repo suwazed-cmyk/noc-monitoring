@@ -24,7 +24,9 @@ if (config.sessionSecretGenerated) config.sessionSecret = settings.sessionSecret
 if (settings.needsSetup()) console.log('Belum ada password: buka dashboard di browser untuk membuat password (setup wizard).');
 
 const app = express();
-if (config.trustProxy) app.set('trust proxy', 1);
+// hanya percaya X-Forwarded-* dari Caddy/nginx di server ini sendiri: yang membuka langsung lewat IP:port
+// tidak bisa memalsukan alamatnya untuk melewati batas percobaan login
+if (config.trustProxy) app.set('trust proxy', 'loopback');
 app.disable('x-powered-by');
 app.use(express.json({ limit: '100kb' }));
 app.use((req, res, next) => {

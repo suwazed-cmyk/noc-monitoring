@@ -262,7 +262,7 @@ step_env_and_port() {
   fi
 
   if [ -n "$DOMAIN" ]; then
-    sed -i 's|^HOST=.*|HOST=127.0.0.1|; s|^TRUST_PROXY=.*|TRUST_PROXY=1|' .env
+    sed -i 's|^TRUST_PROXY=.*|TRUST_PROXY=1|' .env
     grep -q '^TRUST_PROXY=' .env || echo "TRUST_PROXY=1" >> .env
   fi
 
@@ -431,21 +431,20 @@ fi
 IP="$(curl -fsS4 --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
 WEB_URL="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("url","") if d.get("state")=="ok" else "")' "$APP_DIR/data/domain-status.json" 2>/dev/null || true)"
 
-if [ -n "$DOMAIN" ]; then
-  URL="https://$DOMAIN"
-elif [ -n "$WEB_URL" ] && grep -q '^HOST=127.0.0.1' "$APP_DIR/.env"; then
-  URL="$WEB_URL"
-else
+IP_URL=""
+if ! grep -q '^HOST=127.0.0.1' "$APP_DIR/.env"; then
   if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
     ufw allow "$PORT"/tcp >/dev/null 2>&1 && printf '%bℹ Firewall (ufw): port %s/tcp dibuka%b\n' "$C_DIM" "$PORT" "$C_RST"
   fi
-  URL="http://${IP:-IP_VPS}:$PORT"
+  IP_URL="http://${IP:-IP_VPS}:$PORT"
 fi
+if [ -n "$DOMAIN" ]; then URL="https://$DOMAIN"; else URL="${WEB_URL:-${IP_URL:-http://${IP:-IP_VPS}:$PORT}}"; fi
 
 TOTAL_SEC=$(( $(date +%s) - INSTALL_START ))
 printf '\n%b============================================================%b\n' "$C_GREEN" "$C_RST"
 printf ' %b✔ NOC Monitoring terpasang dan berjalan!%b (%02d:%02d)\n\n' "$C_GREEN" "$C_RST" $((TOTAL_SEC / 60)) $((TOTAL_SEC % 60))
 printf ' Buka:  %b%s%b\n' "$C_BOLD" "$URL" "$C_RST"
+[ -z "$IP_URL" ] || [ "$IP_URL" = "$URL" ] || printf ' Cadangan bila domain bermasalah:  %s\n' "$IP_URL"
 printf ' Langkah pertama: buat password dashboard di halaman "Setup awal".\n'
 printf ' Lakukan SEKARANG, sebelum orang lain membuka alamat ini.\n\n'
 printf ' Perintah berguna:\n'

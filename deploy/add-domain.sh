@@ -81,15 +81,15 @@ systemctl reload-or-restart caddy
 sleep 1
 systemctl is-active --quiet caddy || { journalctl -u caddy -n 15 --no-pager; die "Caddy gagal berjalan (lihat log di atas)."; }
 
-say "Aplikasi hanya menerima koneksi dari Caddy (HOST=127.0.0.1)"
+# HOST tidak diubah: akses lewat IP:port tetap jadi cadangan bila domain bermasalah (tutup: deploy/akses-ip.sh tutup)
+say "Menyambungkan aplikasi dengan Caddy"
 if [ -f "$APP_DIR/.env" ]; then
-  sed -i 's|^HOST=.*|HOST=127.0.0.1|; s|^TRUST_PROXY=.*|TRUST_PROXY=1|' "$APP_DIR/.env"
+  sed -i 's|^TRUST_PROXY=.*|TRUST_PROXY=1|' "$APP_DIR/.env"
   grep -q '^TRUST_PROXY=' "$APP_DIR/.env" || echo "TRUST_PROXY=1" >>"$APP_DIR/.env"
 fi
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
   ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null
-  ufw delete allow "$PORT"/tcp >/dev/null 2>&1 || true
-  echo "Firewall (ufw): 80 & 443 dibuka, port $PORT ditutup dari luar"
+  echo "Firewall (ufw): 80 & 443 dibuka"
 fi
 
 say "Menunggu sertifikat HTTPS (biasanya < 1 menit)"
