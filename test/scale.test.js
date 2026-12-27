@@ -46,7 +46,7 @@ let agent = null;
     b.stop();
   }
 
-  /* ---- 3. 40 router dengan ping 1,5 detik (seperti di Windows): satu putaran tidak boleh mengantre di belakang ping ---- */
+  /* ---- 3. 40 router dengan ping lambat 1,5 detik: satu putaran tidak boleh mengantre di belakang ping ---- */
   let pings = 0, pingRun = 0, pingMax = 0;
   require('../src/ping').ping = async () => {
     pings++;

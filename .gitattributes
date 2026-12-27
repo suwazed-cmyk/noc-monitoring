@@ -1,0 +1,4 @@
+# Server Linux: semua berkas teks memakai akhir baris LF
+* text=auto eol=lf
+*.png binary
+*.woff2 binary

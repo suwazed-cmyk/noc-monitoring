@@ -264,7 +264,7 @@ app.post('/api/restore/apply', auth.requireAuth, (req, res) => {
   }, 400);
 });
 
-/** Mulai ulang aplikasi: systemd (Restart=always) atau PM2 menyalakannya lagi; selain itu (mis. Laragon) nyalakan sendiri. */
+/** Mulai ulang aplikasi: systemd (Restart=always) atau PM2 menyalakannya lagi; selain itu (dijalankan manual dengan npm start) nyalakan sendiri. */
 function relaunch() {
   if (process.env.INVOCATION_ID || process.env.pm_id !== undefined) process.exit(0);
   const child = require('child_process').spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], { stdio: 'inherit' });

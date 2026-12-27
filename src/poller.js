@@ -12,7 +12,7 @@ const now = () => Math.floor(Date.now() / 1000);
 const INFO_EVERY = 600; // detik, refresh info perangkat
 const FAIL_LIMIT = 2; // gagal berturut-turut sebelum dianggap down
 const RT_WINDOW = 1800; // detik data realtime yang disimpan di memori (30 menit)
-const PING_WAIT = 2500; // ms menunggu hasil ping sebelum data router tetap dikirim (ping bawaan Windows butuh ±2,1 detik)
+const PING_WAIT = 2500; // ms menunggu hasil ping sebelum data router tetap dikirim (3 percobaan ping ke router yang lambat)
 const PING_PER_SEC = 5; // perintah ping baru per detik; bila router banyak, tiap router di-ping bergantian antar-putaran
 
 db.exec(`CREATE TABLE IF NOT EXISTS router_events (

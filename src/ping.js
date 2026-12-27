@@ -1,12 +1,11 @@
 'use strict';
 /**
  * Ping ICMP dari server ke router memakai perintah `ping` bawaan sistem
- * (Windows & Linux, tanpa hak root). Hasil: rata-rata latensi (ms) & packet loss (%).
+ * (Linux, tanpa hak root). Hasil: rata-rata latensi (ms) & packet loss (%).
  */
 const { execFile } = require('child_process');
 const net = require('net');
 
-const isWin = process.platform === 'win32';
 const HOST_LABEL = /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
 
 /** Validasi IPv4, IPv6, atau hostname yang aman (tidak diawali '-' agar bebas flag injection) */
@@ -20,14 +19,12 @@ function isValidHost(host) {
 function ping(host, count = 3, timeoutMs = 1000) {
   return new Promise((resolve) => {
     if (!isValidHost(host)) return resolve({ ms: null, loss: 100, sent: count, recv: 0, error: 'host tidak valid' });
-    const args = isWin
-      ? ['-n', String(count), '-w', String(timeoutMs), host]
-      : ['-n', '-c', String(count), '-i', '0.2', '-W', String(Math.max(1, Math.ceil(timeoutMs / 1000))), '--', host];
-    execFile('ping', args, { timeout: count * timeoutMs + 3000, windowsHide: true }, (err, stdout) => {
+    const args = ['-n', '-c', String(count), '-i', '0.2', '-W', String(Math.max(1, Math.ceil(timeoutMs / 1000))), '--', host];
+    execFile('ping', args, { timeout: count * timeoutMs + 3000 }, (err, stdout) => {
       const out = String(stdout || '');
-      // Baris balasan selalu memuat "ttl=" (semua bahasa Windows & Linux)
+      // Baris balasan selalu memuat "ttl=" (apa pun bahasa sistemnya)
       const times = [];
-      for (const line of out.split(/\r?\n/)) {
+      for (const line of out.split('\n')) {
         if (!/ttl[=\s]/i.test(line)) continue;
         const m = line.match(/[=<]\s*([\d]+(?:[.,]\d+)?)\s*ms/i);
         times.push(m ? parseFloat(m[1].replace(',', '.')) : 0.5);

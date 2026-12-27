@@ -17,6 +17,8 @@ Monitoring banyak router MikroTik (RouterOS **v6 & v7**) lewat **SNMP v2c / v3**
 
 Stack: Node.js ≥ 18, Express, Socket.IO, net-snmp, better-sqlite3, Chart.js.
 
+Repo ini khusus untuk server **Linux** (Ubuntu/Debian).
+
 ---
 
 ## 1. Siapkan MikroTik (hanya baca)
@@ -186,7 +188,7 @@ Bila banyak ONU putus dalam satu pembacaan (bawaan ≥ 5), dikirim **satu pesan 
 
 **Pengaturan → Penyimpanan → Unduh backup** mengunduh salinan database lengkap (router, OLT, riwayat, pengaturan, password dashboard). Berkas ini tidak berisi kunci sesi login (disimpan terpisah di `data/session.key`), tetapi tetap berisi community SNMP: simpan di tempat aman.
 
-**Pengaturan → Penyimpanan → Pulihkan dari backup**: pilih berkas `.db`, server memeriksa isinya dan menampilkan jumlah router/OLT, lalu setelah dikonfirmasi database diganti dan aplikasi dijalankan ulang otomatis (di VPS oleh systemd, di Windows/Laragon oleh aplikasinya sendiri). Database sebelumnya disimpan sebagai `data/monitor.db.sebelum-pulih`. Setelah pulih, login dengan password yang ada di backup.
+**Pengaturan → Penyimpanan → Pulihkan dari backup**: pilih berkas `.db`, server memeriksa isinya dan menampilkan jumlah router/OLT, lalu setelah dikonfirmasi database diganti dan aplikasi dijalankan ulang otomatis (oleh systemd). Database sebelumnya disimpan sebagai `data/monitor.db.sebelum-pulih`. Setelah pulih, login dengan password yang ada di backup.
 
 Cara manual lewat terminal: hentikan layanan, ganti `data/monitor.db` dengan berkas backup (hapus `monitor.db-wal` dan `monitor.db-shm`), lalu jalankan lagi.
 
