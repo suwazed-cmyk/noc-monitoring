@@ -3406,6 +3406,22 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   }
 
   /* ================= form router ================= */
+  /** Alamat & port SNMP dalam satu kolom: "10.10.0.2" (port 161) atau "10.10.0.2:1161"; IPv6 berport ditulis "[fd00::1]:1161" */
+  function joinAddr(host, port) {
+    if (!host) return '';
+    if (!port || Number(port) === 161) return host;
+    return host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`;
+  }
+  function splitAddr(text) {
+    const t = String(text).replace(/\s+/g, '').replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '');
+    const v6 = t.match(/^\[([^\]]+)\](?::(.*))?$/);
+    if (!v6 && t.split(':').length > 2) return { host: t, port: 161 }; // IPv6 tanpa port
+    const [host, port] = v6 ? [v6[1], v6[2]] : t.split(':');
+    if (!host) throw new Error('Isi IP perangkat');
+    if (port === undefined) return { host, port: 161 };
+    if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) throw new Error('Port tidak valid. Contoh penulisan: 203.0.113.10:1161');
+    return { host, port: Number(port) };
+  }
   function openRouterForm(cfg, kind = 'router') {
     const edit = !!cfg;
     const K = kind === 'olt'
@@ -3418,8 +3434,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       <div class="modal-bg"><form class="modal" id="rf" autocomplete="off">
         <h2>${edit ? 'Edit' : 'Tambah'} ${K.t}</h2>
         <div class="form-grid">
-          <label class="field">${K.ip}<input name="host" required value="${esc(cfg.host || '')}" placeholder="203.0.113.10 atau 10.10.0.2" autofocus></label>
-          <label class="field">Port SNMP<input name="port" type="number" min="1" max="65535" value="${esc(cfg.port)}"></label>
+          <label class="field full">${K.ip}<input name="host" required value="${esc(joinAddr(cfg.host, cfg.port))}" placeholder="203.0.113.10 atau 203.0.113.10:1161" autocapitalize="off" spellcheck="false" autofocus></label>
+          <div class="hint full addr-hint">Port SNMP bawaan 161. Bila berbeda, tulis di belakang IP.</div>
           <label class="field full">Nama (opsional)<input name="name" value="${esc(cfg.name || '')}" placeholder="${K.namePh}"></label>
           <label class="check full"><input type="checkbox" name="enabled" ${cfg.enabled ? 'checked' : ''}> Aktifkan polling</label>
         </div>
@@ -3466,6 +3482,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     guardForm(f);
     const body = () => {
       const o = Object.fromEntries(new FormData(f).entries());
+      Object.assign(o, splitAddr(o.host));
       o.enabled = f.enabled.checked;
       if (edit) o.id = cfg.id;
       return o;

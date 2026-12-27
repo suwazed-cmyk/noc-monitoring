@@ -32,7 +32,7 @@ Jalankan `mikrotik/setup-snmp.rsc` di tiap router. Ganti dulu `203.0.113.50` den
 /ip firewall filter move [find comment="SNMP dari VPS monitor"] 0
 ```
 
-Di dashboard cukup isi **IP router** dan **port SNMP** (161). Nama router terisi otomatis dari identity router. Community default `public`. Community lain atau SNMP v3 bisa diatur di "Pengaturan lanjutan".
+Di dashboard cukup isi **IP router**. Bila port SNMP bukan 161, tulis di belakang IP, mis. `203.0.113.10:1161`. Nama router terisi otomatis dari identity router. Community default `public`. Community lain atau SNMP v3 bisa diatur di "Pengaturan lanjutan".
 
 ### Cara hitung user PPPoE & hotspot (SNMP read-only)
 
@@ -143,7 +143,7 @@ Pemasangan manual (tanpa skrip): `npm ci --omit=dev`, salin `.env.example` ke `.
 ## 3. Pakai
 
 1. Saat pertama dibuka, web menampilkan **Setup awal**: buat password dashboard (min. 8 karakter). Password disimpan terenkripsi (scrypt) di database; halaman setup otomatis tertutup setelah password dibuat. Segera lakukan langkah ini setelah instalasi, sebelum port dashboard dibuka ke internet.
-2. **+ Tambah router**: isi IP dan port (161). Klik **Tes koneksi**, lalu **Tambah**.
+2. **+ Tambah router**: isi IP (port selain 161 ditulis di belakangnya, mis. `203.0.113.10:1161`). Klik **Tes koneksi**, lalu **Tambah**.
 3. Di halaman detail router, klik **Atur interface**:
    - Centang interface yang ingin dipantau. Bawaannya kosong, hanya WAN yang dipantau.
    - **Interface WAN**: pilih "Otomatis dari default route" (disarankan) atau pilih interface tertentu. WAN selalu ikut dipantau. Pada mode otomatis, bila WAN pindah (mis. Starlink dari ether2 ke ether1), WAN baru langsung dipantau. WAN lama berhenti dipantau, kecuali Anda mencentangnya sendiri.
@@ -151,7 +151,7 @@ Pemasangan manual (tanpa skrip): `npm ci --omit=dev`, salin `.env.example` ke `.
 
 ## 3b. OLT (C-Data)
 
-Menu **OLT → + Tambah OLT**: isi IP dan port SNMP OLT (community bawaan `public`, bisa diubah di "Pengaturan lanjutan"). Klik **Tes koneksi** untuk melihat model, jumlah ONU & port, lalu **Tambah**. Semua akses tetap read-only.
+Menu **OLT → + Tambah OLT**: isi IP OLT (port SNMP selain 161 ditulis di belakangnya; community bawaan `public`, bisa diubah di "Pengaturan lanjutan"). Klik **Tes koneksi** untuk melihat model, jumlah ONU & port, lalu **Tambah**. Semua akses tetap read-only.
 
 Yang dipantau (daftar OID lengkap ada di `src/olt.js`):
 

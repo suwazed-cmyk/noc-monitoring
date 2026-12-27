@@ -98,7 +98,11 @@
     'Sejak': 'Since', 'Jarak terakhir': 'Last distance', 'Riwayat & pemakaian': 'History & usage', 'Kejadian': 'Events', 'Trafik': 'Traffic',
     '(tiap 5 menit)': '(every 5 minutes)', 'Belum ada kejadian untuk ONU ini.': 'No events for this ONU yet.',
     // ---- form router / OLT ----
-    'IP router': 'Router IP', 'Port SNMP': 'SNMP port', 'Nama (opsional)': 'Name (optional)', 'Aktifkan polling': 'Enable polling',
+    'IP router': 'Router IP',
+    '203.0.113.10 atau 203.0.113.10:1161': '203.0.113.10 or 203.0.113.10:1161',
+    'Port SNMP bawaan 161. Bila berbeda, tulis di belakang IP.': 'Default SNMP port is 161. If different, add it after the IP.',
+    'Isi IP perangkat': 'Enter the device IP', 'Port tidak valid. Contoh penulisan: 203.0.113.10:1161': 'Invalid port. Example: 203.0.113.10:1161',
+    'Nama (opsional)': 'Name (optional)', 'Aktifkan polling': 'Enable polling',
     'Kosongkan = otomatis dari identity router': 'Leave empty = taken from router identity', 'Kosongkan = otomatis dari nama/model OLT': 'Leave empty = taken from OLT name/model',
     'Pengaturan lanjutan (community / SNMP v3)': 'Advanced settings (community / SNMP v3)', 'Versi SNMP': 'SNMP version', 'Community': 'Community',
     'public (bawaan RouterOS)': 'public (RouterOS default)', 'Username (nama community v3)': 'Username (v3 community name)', 'Security level': 'Security level',

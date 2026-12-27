@@ -199,6 +199,7 @@ label.field { display: grid; gap: 6px; font-size: var(--f3); color: var(--text-2
 label.field input, label.field select { font-weight: 400; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .form-grid .full { grid-column: 1 / -1; }
+.form-grid .addr-hint { margin-top: -6px; }
 .check, .chk { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; font-size: var(--f3); }
 details summary { list-style: none; }
 details summary::-webkit-details-marker { display: none; }
