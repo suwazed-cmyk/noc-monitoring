@@ -70,7 +70,12 @@ note() { STEP_NOTES+=("$*"); }
 
 draw_bar() {
   local pct="$1" spin="$2" label="$3" elapsed="$4"
-  local width=26 i
+  local width=26 i cols max
+  cols="$(stty size </dev/tty 2>/dev/null | cut -d' ' -f2)" || true
+  [[ "$cols" =~ ^[0-9]+$ ]] && [ "$cols" -ge 40 ] || cols=80
+  [ "$cols" -ge 75 ] || width=10
+  max=$((cols - width - 28))
+  [ "${#label}" -le "$max" ] || label="${label:0:$((max - 1))}…"   # jangan sampai turun baris: sisanya tidak bisa dihapus
   local filled=$((pct * width / 100))
   local empty=$((width - filled))
   local bar_f="" bar_e=""
@@ -119,13 +124,13 @@ run_step() {
     wait "$pid" || rc=$?
     local dt=$(( $(date +%s) - t0 ))
     if [ "$rc" -ne 0 ]; then
-      printf '\r\033[K%b✖%b  [%2d/%d] %s %b(%dd)%b\n' "$C_RED" "$C_RST" "$CUR_STEP" "$TOTAL_STEPS" "$label" "$C_DIM" "$dt" "$C_RST"
+      printf '\r\033[K%b✖%b  [%2d/%d] %s %b(%d detik)%b\n' "$C_RED" "$C_RST" "$CUR_STEP" "$TOTAL_STEPS" "$label" "$C_DIM" "$dt" "$C_RST"
       rm -f "$tmp_note"
       die "Langkah '$label' berhenti dengan kode keluar $rc."
     fi
     local extra=""
-    [ -s "$tmp_note" ] && extra=" — $(tr '\n' '; ' < "$tmp_note" | sed 's/; $//')"
-    printf '\r\033[K%b✔%b  [%2d/%d] %s%b%s (%dd)%b\n' "$C_GREEN" "$C_RST" "$CUR_STEP" "$TOTAL_STEPS" "$label" "$C_DIM" "$extra" "$dt" "$C_RST"
+    [ -s "$tmp_note" ] && extra=" — $(paste -sd'|' "$tmp_note" | sed 's/|/; /g')"
+    printf '\r\033[K%b✔%b  [%2d/%d] %s%b%s (%d detik)%b\n' "$C_GREEN" "$C_RST" "$CUR_STEP" "$TOTAL_STEPS" "$label" "$C_DIM" "$extra" "$dt" "$C_RST"
     if [ "$CUR_STEP" -eq "$TOTAL_STEPS" ]; then
       draw_bar 100 "✔" "Instalasi selesai" $(( $(date +%s) - INSTALL_START ))
       printf '\n'
@@ -138,8 +143,8 @@ run_step() {
     fi
     local dt=$(( $(date +%s) - t0 ))
     local extra=""
-    [ -s "$tmp_note" ] && extra=" — $(tr '\n' '; ' < "$tmp_note" | sed 's/; $//')"
-    printf '  ✔ Selesai%s (%dd)\n' "$extra" "$dt"
+    [ -s "$tmp_note" ] && extra=" — $(paste -sd'|' "$tmp_note" | sed 's/|/; /g')"
+    printf '  ✔ Selesai%s (%d detik)\n' "$extra" "$dt"
   fi
   rm -f "$tmp_note"
 }
