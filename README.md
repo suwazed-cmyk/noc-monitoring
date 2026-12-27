@@ -73,36 +73,32 @@ Aplikasi cukup tahu IP router yang bisa dijangkau dari VPS:
 
 ## 2. Install di VPS (Ubuntu/Debian)
 
-Satu perintah. Skrip memasang Node.js 20 (bila belum ada), dependensi, file `.env`, dan layanan systemd `noc-monitoring` yang jalan otomatis saat VPS menyala.
+### Wajib
+
+Salin dan jalankan semuanya:
 
 ```bash
 sudo apt install -y git
 sudo git clone https://github.com/suwazed-cmyk/noc-monitoring /opt/noc-monitoring
 cd /opt/noc-monitoring
-
-# A. akses lewat IP:      http://IP_VPS:2552
 sudo bash install.sh
-
-# B. langsung dengan domain + HTTPS (Let's Encrypt)
-sudo bash install.sh --domain noc.domainanda.com
-
-# tambahkan --auto-update agar otomatis mengambil versi terbaru dari GitHub tiap malam
-sudo bash install.sh --auto-update
 ```
 
-- Bila server paket Ubuntu bawaan VPS tidak bisa dijangkau (timeout / 403 karena HTTP diblokir), skrip mengukur beberapa mirror HTTPS lalu memakai yang tercepat (file lama disimpan sebagai `*.sebelum-noc`). Memaksa mirror tertentu: `sudo APT_MIRROR=https://alamat/ubuntu bash install.sh`.
-- Kompiler tidak dipasang karena komponen database diunduh dalam bentuk jadi. Bila versi jadinya tidak tersedia untuk VPS Anda, skrip memasang `build-essential` sendiri lalu mencoba lagi.
-- Bila port 2552 sudah dipakai program lain, skrip otomatis memakai port kosong berikutnya (2553, 2554, …), menuliskannya ke `.env`, dan menampilkan alamat yang benar di akhir. Menjalankan ulang `install.sh` aman: isi `.env`, data, dan domain yang sudah terpasang tetap dipertahankan.
-- Aplikasi berjalan sebagai layanan systemd: otomatis menyala saat VPS restart dan dinyalakan ulang bila crash.
-- `--auto-update`: setiap malam (±03:30) mengecek GitHub; bila ada versi baru, database dibackup, aplikasi diperbarui dan di-restart. Bila versi baru gagal berjalan, otomatis kembali ke versi sebelumnya.
+Setelah selesai, **segera buka `http://IP_VPS:2552` dan buat password** di halaman *Setup awal* (lihat bagian 3). Bila port 2552 sudah dipakai program lain, alamat yang benar ditampilkan di akhir pemasangan.
 
-Setelah selesai, **segera buka alamatnya dan buat password** di halaman *Setup awal* (lihat bagian 3).
+Pemasangan selesai sampai di sini. Skrip sudah memasang Node.js 20 (bila belum ada), dependensi, file `.env`, dan layanan systemd `noc-monitoring` yang otomatis menyala saat VPS restart dan dinyalakan ulang bila crash.
 
-### Pasang domain dari web (otomatis)
+### Opsional
+
+Boleh dilewati, dan bisa dilakukan kapan saja setelah pemasangan wajib selesai. Pilih yang dibutuhkan saja.
+
+#### Opsional: domain + HTTPS dari dashboard (paling mudah)
 
 Setelah `install.sh`, domain bisa dipasang langsung dari dashboard: **Pengaturan → Panel → Domain** → isi nama domain → **Simpan**. Caranya sama seperti Gerbangku Lite: server menulis konfigurasi **Caddy** (`reverse_proxy` ke aplikasi), Caddy mengambil sertifikat Let's Encrypt sendiri dan memperpanjangnya otomatis, lalu dashboard pindah ke `https://domain`. Syarat: record A domain mengarah ke IP VPS ini (di Cloudflare pilih *DNS only* / awan abu-abu) dan port 80/443 terbuka.
 
-### Pasang domain lewat terminal
+#### Opsional: domain + HTTPS lewat terminal
+
+Hasilnya sama dengan cara di atas, jadi cukup pilih salah satu.
 
 Agar dashboard dibuka lewat domain (bukan IP):
 
@@ -115,6 +111,22 @@ Agar dashboard dibuka lewat domain (bukan IP):
    Skrip memakai Caddy: sertifikat HTTPS gratis (diperpanjang otomatis), http dialihkan ke https, dan akses langsung ke port aplikasi ditutup (aplikasi hanya menerima koneksi dari Caddy). Konfigurasi ada di `/etc/caddy/sites/noc-monitoring.caddy`, sehingga bisa berdampingan dengan Gerbangku Lite di Caddy yang sama.
 
 Bisa dijalankan lagi untuk domain lain. Bila memakai Cloudflare, set SSL/TLS ke *Full*.
+
+#### Opsional: pembaruan otomatis tiap malam
+
+```bash
+cd /opt/noc-monitoring
+sudo bash install.sh --auto-update
+```
+
+Setiap malam (±03:30) mengecek GitHub; bila ada versi baru, database dibackup, aplikasi diperbarui dan di-restart. Bila versi baru gagal berjalan, otomatis kembali ke versi sebelumnya.
+
+### Catatan pemasangan
+
+- Menjalankan ulang `install.sh` aman: isi `.env`, data, dan domain yang sudah terpasang tetap dipertahankan.
+- Bila port 2552 sudah dipakai program lain, skrip otomatis memakai port kosong berikutnya (2553, 2554, …) dan menuliskannya ke `.env`.
+- Bila server paket Ubuntu bawaan VPS tidak bisa dijangkau (timeout / 403 karena HTTP diblokir), skrip mengukur beberapa mirror HTTPS lalu memakai yang tercepat (file lama disimpan sebagai `*.sebelum-noc`). Memaksa mirror tertentu: `sudo APT_MIRROR=https://alamat/ubuntu bash install.sh`.
+- Kompiler tidak dipasang karena komponen database diunduh dalam bentuk jadi. Bila versi jadinya tidak tersedia untuk VPS Anda, skrip memasang `build-essential` sendiri lalu mencoba lagi.
 
 ### Perintah berguna
 
