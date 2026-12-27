@@ -90,7 +90,8 @@ sudo bash install.sh --domain noc.domainanda.com
 sudo bash install.sh --auto-update
 ```
 
-- Bila server paket Ubuntu bawaan VPS tidak bisa dijangkau (timeout / 403 karena HTTP diblokir), skrip otomatis beralih ke mirror HTTPS `mirrors.edge.kernel.org` (file lama disimpan sebagai `*.sebelum-noc`).
+- Bila server paket Ubuntu bawaan VPS tidak bisa dijangkau (timeout / 403 karena HTTP diblokir), skrip mengukur beberapa mirror HTTPS lalu memakai yang tercepat (file lama disimpan sebagai `*.sebelum-noc`). Memaksa mirror tertentu: `sudo APT_MIRROR=https://alamat/ubuntu bash install.sh`.
+- Kompiler tidak dipasang karena komponen database diunduh dalam bentuk jadi. Bila versi jadinya tidak tersedia untuk VPS Anda, skrip memasang `build-essential` sendiri lalu mencoba lagi.
 - Bila port 2552 sudah dipakai program lain, skrip otomatis memakai port kosong berikutnya (2553, 2554, …), menuliskannya ke `.env`, dan menampilkan alamat yang benar di akhir. Menjalankan ulang `install.sh` aman: isi `.env`, data, dan domain yang sudah terpasang tetap dipertahankan.
 - Aplikasi berjalan sebagai layanan systemd: otomatis menyala saat VPS restart dan dinyalakan ulang bila crash.
 - `--auto-update`: setiap malam (±03:30) mengecek GitHub; bila ada versi baru, database dibackup, aplikasi diperbarui dan di-restart. Bila versi baru gagal berjalan, otomatis kembali ke versi sebelumnya.

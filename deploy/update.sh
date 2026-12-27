@@ -26,16 +26,20 @@ if [ -f data/monitor.db ]; then
 fi
 echo "==> Memperbarui ke versi terbaru"
 G pull --ff-only --quiet
-sudo -u "$RUN_USER" -H npm ci --omit=dev --no-audit --no-fund --loglevel=error
-systemctl restart "$SERVICE"
-sleep 3
-if systemctl is-active --quiet "$SERVICE"; then
-  echo "==> Selesai: $(G log -1 --format='%h %s')"
-else
-  echo "==> Layanan gagal berjalan setelah update. Kembali ke versi sebelumnya."
+# shellcheck source=deploy/apt-lib.sh
+source "$APP_DIR/deploy/apt-lib.sh"
+
+kembali() {
+  echo "==> $1 Kembali ke versi sebelumnya."
   journalctl -u "$SERVICE" -n 20 --no-pager || true
   G reset --hard --quiet "$LOCAL"
-  sudo -u "$RUN_USER" -H npm ci --omit=dev --no-audit --no-fund --loglevel=error
+  sudo -u "$RUN_USER" -H npm ci --omit=dev --no-audit --no-fund --loglevel=error || true
   systemctl restart "$SERVICE"
   exit 1
-fi
+}
+
+npm_install_app sudo -u "$RUN_USER" -H || kembali "Dependensi gagal dipasang."
+systemctl restart "$SERVICE"
+sleep 3
+systemctl is-active --quiet "$SERVICE" || kembali "Layanan gagal berjalan setelah update."
+echo "==> Selesai: $(G log -1 --format='%h %s')"

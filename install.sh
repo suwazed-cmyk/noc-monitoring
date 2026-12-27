@@ -209,7 +209,7 @@ step_apt_update() {
 }
 
 step_base_pkgs() {
-  apt_install curl ca-certificates gnupg sudo build-essential python3 iputils-ping iproute2 git sqlite3
+  apt_install curl ca-certificates gnupg sudo python3 iputils-ping iproute2 git sqlite3
 }
 
 step_nodejs() {
@@ -232,13 +232,7 @@ step_user_dir() {
 
 step_npm_install() {
   cd "$APP_DIR"
-  if [ -f package-lock.json ]; then
-    run_as_user env HOME="$APP_DIR" npm ci --omit=dev --no-audit --no-fund --loglevel=error
-  else
-    run_as_user env HOME="$APP_DIR" npm install --omit=dev --no-audit --no-fund --loglevel=error
-  fi
-  # Verifikasi native module better-sqlite3 bisa dimuat
-  run_as_user node -e 'const D=require("better-sqlite3");const b=new D(":memory:");b.close();'
+  npm_install_app run_as_user env HOME="$APP_DIR"
 }
 
 step_env_and_port() {
