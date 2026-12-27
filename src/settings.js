@@ -5,6 +5,7 @@
  */
 const crypto = require('crypto');
 const fs = require('fs');
+const path = require('path');
 const db = require('./db');
 const config = require('./config');
 
@@ -15,7 +16,7 @@ const FIELDS = {
   pollInterval: { min: 5, max: 300, label: 'Interval polling trafik & resource', unit: 'detik' },
   countInterval: { min: 10, max: 900, label: 'Interval hitung user & deteksi interface/WAN', unit: 'detik' },
   storeInterval: { min: 30, max: 900, label: 'Interval simpan ke database', unit: 'detik' },
-  retentionDays: { min: 1, max: 730, label: 'Lama simpan riwayat', unit: 'hari' },
+  retentionDays: { min: 7, max: 730, label: 'Lama simpan riwayat', unit: 'hari' },
   snmpTimeout: { min: 500, max: 15000, label: 'Timeout SNMP', unit: 'ms' },
   snmpRetries: { min: 0, max: 5, label: 'Percobaan ulang SNMP', unit: 'kali' },
   concurrency: { min: 1, max: 50, label: 'Router dipolling bersamaan', unit: 'router' },
@@ -25,17 +26,18 @@ const FIELDS = {
   oltStatusInterval: { min: 15, max: 600, label: 'Interval status & redaman ONU', unit: 'detik' },
   onuRxWarn: { min: -40, max: 0, label: 'Redaman ONU waspada', unit: 'dBm' },
   onuRxBad: { min: -40, max: 0, label: 'Redaman ONU buruk', unit: 'dBm' },
-  oltRxBad: { min: -40, max: 0, label: 'Rx di OLT buruk', unit: 'dBm' },
   onuTempHot: { min: 30, max: 100, label: 'Suhu ONU panas', unit: '°C' },
   pingWarn: { min: 5, max: 2000, label: 'Ping kuning mulai', unit: 'ms' },
   pingBad: { min: 10, max: 5000, label: 'Ping merah mulai', unit: 'ms' },
 };
 if (config.pingMethod === undefined) config.pingMethod = 1; // bawaan: ICMP (ping biasa)
-for (const [k, v] of Object.entries({ oltPollInterval: 20, oltStatusInterval: 30, onuRxWarn: -25, onuRxBad: -27, oltRxBad: -30, onuTempHot: 70, pingWarn: 60, pingBad: 150 })) if (config[k] === undefined) config[k] = v;
+for (const [k, v] of Object.entries({ oltPollInterval: 20, oltStatusInterval: 30, onuRxWarn: -25, onuRxBad: -27, onuTempHot: 70, pingWarn: 60, pingBad: 150 })) if (config[k] === undefined) config[k] = v;
 
 // nilai dari .env dibatasi ke rentang yang sah (mis. POLL_INTERVAL=3 -> 5)
 for (const [k, f] of Object.entries(FIELDS)) {
-  if (typeof config[k] === 'number' && !f.options) config[k] = Math.min(f.max, Math.max(f.min, config[k]));
+  // lama simpan: nilai .env di bawah batas baru dibiarkan
+  const min = k === 'retentionDays' ? 1 : f.min;
+  if (typeof config[k] === 'number' && !f.options) config[k] = Math.min(f.max, Math.max(min, config[k]));
 }
 
 const defaultsFrom = () => Object.fromEntries(Object.keys(FIELDS).map((k) => [k, config[k]]));
@@ -66,6 +68,7 @@ function update(input) {
   for (const [k, f] of Object.entries(FIELDS)) {
     if (input[k] === undefined || input[k] === '' || input[k] === null) continue;
     const n = Number(input[k]);
+    if (n === config[k]) continue; // tidak diubah: nilai lama di luar batas baru tetap boleh
     if (!Number.isInteger(n) || n < f.min || n > f.max) {
       return { error: `${f.label} harus angka bulat ${f.min}–${f.max} ${f.unit}` };
     }
@@ -159,15 +162,26 @@ function needsSetup() {
   return !qGet.get('password_hash') && !config.password;
 }
 
-/** SESSION_SECRET kosong -> pakai rahasia acak yang disimpan di DB agar login tidak hilang saat restart */
+/**
+ * SESSION_SECRET kosong -> pakai rahasia acak di berkas data/session.key agar login tidak hilang saat restart.
+ * Sengaja tidak disimpan di database: berkas backup tidak boleh bisa dipakai membuat sesi login.
+ */
 function sessionSecret() {
-  let row = qGet.get('session_secret');
-  if (!row) {
-    qSet.run('session_secret', crypto.randomBytes(32).toString('hex'));
-    row = qGet.get('session_secret');
+  const file = path.join(path.dirname(config.dbPath), 'session.key');
+  try {
+    const key = fs.readFileSync(file, 'utf8').trim();
+    if (key.length >= 32) return key;
+  } catch (_) {}
+  const key = crypto.randomBytes(32).toString('hex');
+  try {
+    fs.writeFileSync(file, key, { mode: 0o600 });
+  } catch (e) {
+    console.error('[sesi] session.key tidak bisa disimpan, login diminta lagi setelah restart:', e.message);
   }
-  return row.value;
+  return key;
 }
+// rahasia versi lama yang masih tersimpan di database (juga dari backup lama) tidak dipakai lagi
+db.prepare("DELETE FROM settings WHERE key = 'session_secret'").run();
 
 function setPassword(pw) {
   qSet.run('password_hash', hashPassword(pw));
@@ -187,15 +201,24 @@ function stats() {
     } catch (_) {}
   }
   const c = (sql) => db.prepare(sql).get().c;
+  // tabel jutaan baris: perkiraan dari nomor baris (baris dihapus dari yang tertua), tanpa membaca seluruh tabel
+  const rows = (t) => {
+    const n = c(`SELECT COALESCE((SELECT MAX(rowid) FROM ${t}) - (SELECT MIN(rowid) FROM ${t}) + 1, 0) c`);
+    return n > 200000 ? n : c(`SELECT COUNT(*) c FROM ${t}`);
+  };
+  // data tertua dari router maupun OLT (sampel ditulis urut waktu, jadi baris pertama = tertua)
+  const first = ['resource_samples', 'olt_samples'].map((t) => {
+    try { return db.prepare(`SELECT ts FROM ${t} ORDER BY rowid LIMIT 1`).get()?.ts; } catch (_) { return null; }
+  }).filter(Boolean);
   return {
     dbPath: config.dbPath,
     dbSize,
     routers: c('SELECT COUNT(*) c FROM routers'),
     interfaces: c('SELECT COUNT(*) c FROM interfaces WHERE present = 1'),
     monitored: c('SELECT COUNT(*) c FROM interfaces WHERE present = 1 AND monitored = 1'),
-    trafficSamples: c('SELECT COUNT(*) c FROM traffic_samples'),
-    resourceSamples: c('SELECT COUNT(*) c FROM resource_samples'),
-    oldest: db.prepare('SELECT MIN(ts) t FROM resource_samples').get().t,
+    trafficSamples: rows('traffic_samples'),
+    resourceSamples: rows('resource_samples'),
+    oldest: first.length ? Math.min(...first) : null,
     passwordFromDb: !!qGet.get('password_hash'),
   };
 }

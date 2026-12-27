@@ -145,7 +145,10 @@ const q = {
   insSample: db.prepare('INSERT INTO olt_samples (olt_id, ts, rx_bps, tx_bps, online, total, cpu, mem, temp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
   insOptic: db.prepare('INSERT INTO olt_onu_samples (olt_id, idx, ts, rx, olt_rx, temp) VALUES (?, ?, ?, ?, ?, ?)'),
   insTraffic: db.prepare('INSERT INTO olt_onu_traffic (olt_id, idx, ts, rx_bps, tx_bps) VALUES (?, ?, ?, ?, ?)'),
+  // idx kosong = kejadian OLT itu sendiri (olt_down / olt_up)
   insEvent: db.prepare('INSERT INTO olt_events (olt_id, idx, ts, type, cause, name) VALUES (?, ?, ?, ?, ?, ?)'),
+  // kejadian hidup/mati terakhir: penentu apakah gangguan ini sudah tercatat
+  lastState: db.prepare("SELECT type, ts FROM olt_events WHERE olt_id = ? AND type IN ('olt_up', 'olt_down') ORDER BY ts DESC, id DESC LIMIT 1"),
 };
 
 async function walkMap(c, base, raw = false) {
@@ -277,6 +280,7 @@ class OltPoller extends EventEmitter {
   applySettings(changed) {
     if (changed.some((k) => ['oltPollInterval', 'storeInterval'].includes(k))) this._startTimers();
     if (changed.some((k) => ['snmpTimeout', 'snmpRetries'].includes(k))) for (const st of this.states.values()) st.resetClient = true;
+    if (changed.includes('retentionDays')) this.cleanup();
     if (changed.some((k) => k.startsWith('onu') || k.startsWith('olt'))) for (const id of this.states.keys()) this.emit('update', this.publicState(id));
   }
 
@@ -520,14 +524,19 @@ class OltPoller extends EventEmitter {
       if (this.states.get(st.olt.id) !== st) return;
       st.failures = 0;
       st.updatedAt = ts;
+      st.olt.last_seen = ts;
+      st.olt.last_error = null;
       q.updSeen.run(ts, st.olt.id);
       if (st.olt.status !== 'up') {
         const was = st.olt.status;
         st.olt.status = 'up';
-        st.olt.last_error = null;
         q.updOltStatus.run('up', null, st.olt.id);
-        if (was === 'down') this.emit('event', { kind: 'olt_up', id: st.olt.id, name: st.olt.name, host: st.olt.host, downFor: st.downSince ? ts - st.downSince : null });
-        st.downSince = null;
+        const last = q.lastState.get(st.olt.id);
+        const open = last?.type === 'olt_down' ? last : null; // gangguan yang belum ditutup
+        if (was === 'down' || open) {
+          q.insEvent.run(st.olt.id, null, ts, 'olt_up', null, st.olt.name);
+          this.emit('event', { kind: 'olt_up', id: st.olt.id, name: st.olt.name, host: st.olt.host, downFor: open ? ts - open.ts : null });
+        }
       }
     } catch (e) {
       if (this.states.get(st.olt.id) !== st) return;
@@ -538,12 +547,12 @@ class OltPoller extends EventEmitter {
       st.client?.close();
       st.client = null;
       if (st.failures >= FAIL_LIMIT && st.olt.status !== 'down') {
-        const was = st.olt.status;
         st.olt.status = 'down';
         q.updOltStatus.run('down', msg, st.olt.id);
         st.uplink = null;
-        st.downSince = now();
-        if (was === 'up') {
+        // gangguan yang sama tidak dicatat dua kali (mis. OLT diedit saat masih offline)
+        if (q.lastState.get(st.olt.id)?.type !== 'olt_down') {
+          q.insEvent.run(st.olt.id, null, now(), 'olt_down', msg, st.olt.name);
           this.emit('event', { kind: 'olt_down', id: st.olt.id, name: st.olt.name, host: st.olt.host, error: msg });
         }
       }
@@ -574,18 +583,21 @@ class OltPoller extends EventEmitter {
     }
   }
 
-  cleanup() {
-    const cut = now() - config.retentionDays * 86400;
+  async cleanup() {
+    if (this.cleaning) return (this.cleanAgain = true);
+    this.cleaning = true;
     try {
+      const cut = now() - config.retentionDays * 86400;
       let deleted = 0;
-      for (const t of ['olt_samples', 'olt_onu_samples', 'olt_onu_traffic']) deleted += db.prepare(`DELETE FROM ${t} WHERE ts < ?`).run(cut).changes;
-      deleted += db.prepare('DELETE FROM olt_events WHERE ts < ?').run(now() - 365 * 86400).changes;
-      if (deleted > 0) {
-        db.pragma('incremental_vacuum(1000)');
-        db.pragma('wal_checkpoint(PASSIVE)');
-      }
+      // tabel ini tidak punya indeks waktu, jadi dihapus menurut urutan tulisnya
+      for (const t of ['olt_samples', 'olt_onu_samples', 'olt_onu_traffic']) deleted += await db.deleteOld(t, cut, { byRowid: true });
+      deleted += await db.deleteOld('olt_events', now() - 365 * 86400, { byRowid: true });
+      if (deleted > 0) db.reclaimSpace();
     } catch (e) {
       console.error('[olt cleanup]', e.message);
+    } finally {
+      this.cleaning = false;
+      if (this.cleanAgain) { this.cleanAgain = false; this.cleanup(); }
     }
   }
 
@@ -606,6 +618,8 @@ class OltPoller extends EventEmitter {
     const worst = on.filter((o) => o.rx !== null).sort((a, b) => a.rx - b.rx)[0];
     const hottest = on.filter((o) => o.temp !== null).sort((a, b) => b.temp - a.temp)[0];
     const label = (o) => o.name || `ONU ${o.onu_no ?? o.idx}`;
+    // yang paling baru putus disebut namanya di Dashboard ("Perlu perhatian")
+    const offNames = [...off].sort((a, b) => String(b.last_down || '').localeCompare(String(a.last_down || ''))).slice(0, 3).map(label);
     const r = st.olt;
     return {
       id: r.id,
@@ -628,6 +642,7 @@ class OltPoller extends EventEmitter {
         total: onus.length,
         online: on.length,
         offline: off.length,
+        offNames,
         dyingGasp: off.filter((o) => /dying/i.test(o.last_cause || '')).length,
         los: off.filter((o) => /los/i.test(o.last_cause || '')).length,
         weak: weak.length,
@@ -657,7 +672,6 @@ function thresholds() {
   return {
     onuRxWarn: config.onuRxWarn ?? -25,
     onuRxBad: config.onuRxBad ?? -27,
-    oltRxBad: config.oltRxBad ?? -30,
     onuTempHot: config.onuTempHot ?? 70,
   };
 }

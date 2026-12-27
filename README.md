@@ -11,6 +11,7 @@ Monitoring banyak router MikroTik (RouterOS **v6 & v7**) lewat **SNMP v2c / v3**
 - Dashboard web: nilai terkini live (Socket.IO), grafik riwayat 1 jam · 6 jam · 12 jam · 24 jam · 7 hari · 30 hari (diperbarui tiap menit), mode gelap/terang, responsif (desktop, tablet & ponsel)
 - **Notifikasi Telegram** ke chat pribadi, grup, atau **topik** tertentu di grup; jenis notifikasi bisa dipilih (router/OLT offline, WAN pindah, ONU putus massal, redaman memburuk, dll)
 - Tampilan **dua bahasa** (Indonesia / English), dipilih per browser; data perangkat tidak diterjemahkan
+- **Dashboard menunjuk masalah**: daftar "Perlu perhatian" (router/OLT offline, ONU offline, redaman buruk) dan "Kejadian terbaru" dari semua perangkat
 - **Riwayat kejadian** router & OLT, **backup database** sekali klik, batas warna ping bisa diatur
 - Login satu password (dibuat lewat **setup wizard** saat pertama dibuka), tambah/edit/hapus router dari dashboard (hapus router = semua datanya ikut terhapus)
 
@@ -144,7 +145,7 @@ Yang dipantau (daftar OID lengkap ada di `src/olt.js`):
 - Status & redaman dibaca tiap 30 detik, identitas ONU tiap 5 menit, trafik tiap interval polling.
 - Disimpan: trafik uplink & jumlah ONU online (tiap interval simpan), trafik per ONU, redaman & suhu per ONU tiap 5 menit, dan **riwayat kejadian** ONU putus/tersambung.
 
-Batas warna redaman (waspada −25 dBm, buruk −27 dBm, Rx di OLT −30 dBm) dan suhu ONU (70 °C) bisa diubah di **Pengaturan → OLT & ONU**.
+Batas redaman (waspada −25 dBm, buruk −27 dBm) dan suhu ONU (70 °C) bisa diubah di **Pengaturan → OLT & ONU**. Redaman dinilai dari Rx di ONU saja; Rx di OLT hanya ditampilkan sebagai informasi.
 
 Saat ini mendukung OLT **C-Data** (enterprise OID 17409, diuji dengan FD1601S-B1 firmware V3.2.26).
 
@@ -163,9 +164,13 @@ Nilai awal dari `.env`:
 | `DAILY_RETENTION_DAYS` | 730 | hari, ringkasan harian (grafik 1 tahun) |
 | `TZ` | zona server | batas hari ringkasan harian, mis. `Asia/Makassar` (penting di VPS yang memakai UTC) |
 | `SNMP_TIMEOUT` / `SNMP_RETRIES` | 3000 / 1 | ms / kali percobaan |
-| `POLL_CONCURRENCY` | 10 | router yang dipolling bersamaan |
+| `POLL_CONCURRENCY` | 10 | jumlah minimal router yang dipolling bersamaan; otomatis naik bila router lebih dari sekitar 30 |
 
-Router dianggap **Offline** setelah 2 kali polling gagal berturut-turut.
+Router dan OLT dianggap **Offline** setelah 2 kali polling gagal berturut-turut. Selama offline, angka terakhirnya tetap tampil tetapi diredupkan, dan waktu matinya masuk hitungan **Uptime SLA** (juga bila ping dimatikan).
+
+**Banyak router:** tiap router dibaca sendiri-sendiri, jadi yang lambat atau mati tidak menahan yang lain. Router yang terlewat satu putaran tetap dihitung dengan nilai terakhirnya, di kartu maupun di grafik total. Browser hanya dikirimi router yang berubah, dan datanya dikompres. Bila lebih dari sekitar 50 router di-ping lewat ICMP (interval 10 detik), router di-ping bergantian antar-putaran supaya perintah ping tidak menumpuk. Grafik 7 dan 30 hari memakai ringkasan per 30 menit yang diperbarui sendiri.
+
+**Lama simpan riwayat** minimal 7 hari. Menurunkannya meminta konfirmasi karena riwayat yang lebih lama dihapus permanen; setelah itu berkas database mengecil sendiri. Saat versi ini pertama dijalankan, database lama dirapikan sekali (sekitar 5 detik per 1 GB, butuh ruang kosong ±2× ukuran database).
 
 **Ping** bawaan memakai ICMP. Per router bisa diatur di *Edit router → Pengaturan lanjutan*: Otomatis / ICMP / SNMP / Nonaktif, plus *Alamat ping* khusus. Pada mode Otomatis, router yang dipantau lewat port-forward (port SNMP selain 161, mis. lewat server VPN) di-ping lewat SNMP, karena ICMP ke alamat itu hanya mengukur sampai server VPN, bukan sampai MikroTik.
 
@@ -173,13 +178,15 @@ Router dianggap **Offline** setelah 2 kali polling gagal berturut-turut.
 
 **Pengaturan → Notifikasi**: isi token bot (dari @BotFather), Chat ID (grup diawali `-100…`), dan **ID topik** bila grup memakai Topik. Klik **Kirim tes**, pilih jenis notifikasi, aktifkan, lalu **Simpan**. Panduan lengkap ada di halaman tersebut.
 
+Bila internet server putus, pesan disimpan di database dan dikirim berurutan setelah tersambung lagi (paling lama 24 jam).
+
 Bila banyak ONU putus dalam satu pembacaan (bawaan ≥ 5), dikirim **satu pesan ringkasan** beserta penyebabnya (dying gasp / LOS), bukan satu pesan per ONU.
 
 ### Backup
 
-**Pengaturan → Penyimpanan → Unduh backup** mengunduh salinan database lengkap (router, OLT, riwayat, pengaturan, password dashboard).
+**Pengaturan → Penyimpanan → Unduh backup** mengunduh salinan database lengkap (router, OLT, riwayat, pengaturan, password dashboard). Berkas ini tidak berisi kunci sesi login (disimpan terpisah di `data/session.key`), tetapi tetap berisi community SNMP: simpan di tempat aman.
 
-**Pengaturan → Penyimpanan → Pulihkan dari backup**: pilih berkas `.db`, server memeriksa isinya dan menampilkan jumlah router/OLT, lalu setelah dikonfirmasi database diganti dan aplikasi dijalankan ulang otomatis. Database sebelumnya disimpan sebagai `data/monitor.db.sebelum-pulih`. Setelah pulih, login dengan password yang ada di backup.
+**Pengaturan → Penyimpanan → Pulihkan dari backup**: pilih berkas `.db`, server memeriksa isinya dan menampilkan jumlah router/OLT, lalu setelah dikonfirmasi database diganti dan aplikasi dijalankan ulang otomatis (di VPS oleh systemd, di Windows/Laragon oleh aplikasinya sendiri). Database sebelumnya disimpan sebagai `data/monitor.db.sebelum-pulih`. Setelah pulih, login dengan password yang ada di backup.
 
 Cara manual lewat terminal: hentikan layanan, ganti `data/monitor.db` dengan berkas backup (hapus `monitor.db-wal` dan `monitor.db-shm`), lalu jalankan lagi.
 

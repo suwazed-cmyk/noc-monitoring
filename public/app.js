@@ -60,64 +60,61 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     PG.fn[b.dataset.pgk]?.();
   });
 
-  function fmtBps(v) {
+  /* ---------- angka & waktu: satu format di semua tempat ----------
+     Desimal mengikuti bahasa tampilan (ID: 25,6 · EN: 25.6), jam selalu memakai titik dua. */
+  const nfCache = {};
+  const nf = (v, d = 0) =>
+    (nfCache[`${LOC}|${d}`] ||= new Intl.NumberFormat(LOC, { minimumFractionDigits: d, maximumFractionDigits: d })).format(v);
+  /** satu desimal hanya bila memang ada pecahannya */
+  const dec1 = (v) => (Math.round(v * 10) % 10 ? 1 : 0);
+  const p2 = (n) => String(n).padStart(2, '0');
+  const hm = (d) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  const hms = (d) => `${hm(d)}:${p2(d.getSeconds())}`;
+
+  const unitFmt = (base, units) => (v) => {
     if (!isNum(v)) return '–';
-    const u = ['bps', 'Kbps', 'Mbps', 'Gbps', 'Tbps'];
     let i = 0;
-    while (v >= 1000 && i < u.length - 1) { v /= 1000; i++; }
-    return `${v.toFixed(v >= 100 || i === 0 ? 0 : 1)} ${u[i]}`;
-  }
-  function fmtBytes(v) {
-    if (!isNum(v)) return '–';
-    const u = ['B', 'KB', 'MB', 'GB', 'TB'];
-    let i = 0;
-    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
-    return `${v.toFixed(v >= 100 || i === 0 ? 0 : 1)} ${u[i]}`;
-  }
+    while (v >= base - 0.5 && i < units.length - 1) { v /= base; i++; } // 999,9 Kbps ditulis 1,0 Mbps, bukan 1.000 Kbps
+    return `${nf(v, v >= 99.95 || i === 0 ? 0 : 1)} ${units[i]}`;
+  };
+  const fmtBps = unitFmt(1000, ['bps', 'Kbps', 'Mbps', 'Gbps', 'Tbps']);
+  const fmtBytes = unitFmt(1024, ['B', 'KB', 'MB', 'GB', 'TB']);
   // semua durasi berjalan memakai format seperti MikroTik: "1d 11:13:20"
   function fmtUptime(s) {
     if (!isNum(s) || s < 0) return '–';
     const d = Math.floor(s / 86400);
-    const p = (n) => String(n).padStart(2, '0');
-    return `${d ? d + 'd ' : ''}${p(Math.floor((s % 86400) / 3600))}:${p(Math.floor((s % 3600) / 60))}:${p(Math.floor(s % 60))}`;
+    return `${d ? d + 'd ' : ''}${p2(Math.floor((s % 86400) / 3600))}:${p2(Math.floor((s % 3600) / 60))}:${p2(Math.floor(s % 60))}`;
   }
-  // lama sejak waktu teks OLT "2026-12-13 13:05:00" (detik)
+  const nowS = () => Math.floor(Date.now() / 1000);
   // perangkat offline: lama offline sejak terakhir terlihat, format sama
   const offFor = (lastSeen) =>
     isNum(lastSeen) && lastSeen > 0
-      ? `<span class="t-bad" title="Terakhir terlihat ${new Date(lastSeen * 1000).toLocaleString(LOC)}">${fmtUptime(Math.floor(Date.now() / 1000) - lastSeen)}</span>`
+      ? `<span class="t-bad" title="Terakhir terlihat ${fmtTime(lastSeen, true)}">${fmtUptime(Math.max(0, nowS() - lastSeen))}</span>`
       : '<span class="muted" title="Belum pernah online sejak ditambahkan">–</span>';
+  // lama sejak waktu teks OLT "2026-12-13 13:05:00" (detik)
   const sinceText = (t) => {
     const ms = Date.parse(String(t || '').replace(' ', 'T'));
     return Number.isFinite(ms) ? Math.max(0, Math.floor((Date.now() - ms) / 1000)) : null;
   };
   const pct = (a, b) => (isNum(a) && isNum(b) && b > 0 ? (a / b) * 100 : null);
-  const fmtPct = (v) => (isNum(v) ? `${v.toFixed(v < 10 ? 1 : 0)}%` : '–');
-  const fmtNum = (v) => (isNum(v) ? v.toLocaleString(LOC) : '–');
-  const fmtTemp = (v) => (isNum(v) ? `${v.toFixed(v % 1 ? 1 : 0)}°C` : '–');
-  const fmtVolt = (v) => (isNum(v) ? `${v.toFixed(1)} V` : '–');
+  const fmtPct = (v) => (isNum(v) ? `${nf(v, v < 10 ? dec1(v) : 0)}%` : '–');
+  const fmtNum = (v) => (isNum(v) ? nf(v) : '–');
+  const fmtTemp = (v) => (isNum(v) ? `${nf(v, dec1(v))}°C` : '–');
+  const fmtVolt = (v) => (isNum(v) ? `${nf(v, 1)} V` : '–');
+  const fmtMs = (v) => (isNum(v) ? `${nf(v, v < 10 ? 1 : 0)} ms` : '–');
   // label sumbu grafik: jam untuk <=24 jam, tanggal+jam untuk 7/30 hari
   function axisLabel(ts, range) {
     const d = new Date(ts * 1000);
-    const hm = d.toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' });
-    if (range === '1y') return d.toLocaleDateString(LOC, { day: 'numeric', month: 'short' });
-    if (range === '7d' || range === '30d') return `${d.getDate()}/${d.getMonth() + 1} ${hm}`;
-    if (range === 'rt') return d.toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    return hm;
+    if (range === '1y') return `${d.getDate()} ${BLN[d.getMonth()]}`;
+    if (range === '7d' || range === '30d') return `${d.getDate()}/${d.getMonth() + 1} ${hm(d)}`;
+    return range === 'rt' ? hms(d) : hm(d);
   }
   function fmtTime(ts, withDate) {
     const d = new Date(ts * 1000);
-    const hm = d.toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit', });
-    return withDate ? `${d.toLocaleDateString(LOC, { day: '2-digit', month: 'short' })} ${hm}` : hm;
+    return withDate ? `${p2(d.getDate())} ${BLN[d.getMonth()]} ${hm(d)}` : hm(d);
   }
-  function fmtAgo(ts) {
-    if (!ts) return 'belum pernah';
-    const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
-    if (s < 60) return `${s} detik lalu`;
-    if (s < 3600) return `${Math.floor(s / 60)} menit lalu`;
-    if (s < 86400) return `${Math.floor(s / 3600)} jam lalu`;
-    return `${Math.floor(s / 86400)} hari lalu`;
-  }
+  /** hari ini: "16:08" · hari lain: "25 Des 16:08" */
+  const fmtWhen = (ts) => fmtTime(ts, new Date(ts * 1000).toDateString() !== new Date().toDateString());
   const level = (p) => (!isNum(p) ? '' : p >= 90 ? 'bad' : p >= 75 ? 'warn' : '');
   const STATUS_TXT = { up: 'Online', down: 'Offline', unknown: 'Menunggu', disabled: 'Nonaktif' };
   const SRC_TXT = { interface: 'via interface PPPoE', queue: 'perkiraan via queue hotspot' };
@@ -148,16 +145,15 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   function confirmModal({ title, body, note, okText, danger, onConfirm }) {
     $('#modal-root').innerHTML = `
       <div class="modal-bg"><div class="modal" role="dialog" aria-modal="true" style="max-width:440px">
-        <h2 style="font-size:17px">${esc(T(title))}</h2>
-        <p style="margin:0">${body}</p>
-        ${note ? `<p class="small muted" style="margin:0">${note}</p>` : ''}
+        <h2>${esc(T(title))}</h2>
+        <div>${body}</div>
+        ${note ? `<p class="small muted">${note}</p>` : ''}
         <div class="foot">
           <button type="button" class="btn" id="cm-no">${esc(T('Batal'))}</button>
           <button type="button" class="btn ${danger ? 'danger solid' : 'primary'}" id="cm-yes">${esc(T(okText))}</button>
         </div>
       </div></div>`;
     $('#cm-no').onclick = closeModal;
-    $('.modal-bg').addEventListener('mousedown', (e) => { if (e.target.classList.contains('modal-bg')) closeModal(); });
     $('#cm-yes').onclick = async () => {
       const b = $('#cm-yes');
       b.disabled = true;
@@ -173,32 +169,54 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   }
 
   async function api(method, url, body) {
-    const res = await fetch(url, {
-      method,
-      credentials: 'same-origin',
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    let res;
+    try {
+      res = await fetch(url, {
+        method,
+        credentials: 'same-origin',
+        headers: body ? { 'Content-Type': 'application/json' } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch (_) {
+      throw new Error('Server tidak menjawab. Periksa koneksi atau apakah aplikasi sedang berjalan.');
+    }
     let data = null;
     try { data = await res.json(); } catch {}
     if (res.status === 401 && url !== '/api/login') {
       showLogin();
-      throw new Error('Sesi berakhir, silakan login ulang');
+      throw Object.assign(new Error('Sesi berakhir, silakan login ulang'), { auth: true });
     }
-    if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(data?.error || `Server menjawab dengan kesalahan (HTTP ${res.status})`);
     return data;
   }
 
+  /** kotak pesan gagal muat + tombol coba lagi */
+  function errBox(msg, retry) {
+    const el = document.createElement('div');
+    el.className = 'card err-box';
+    el.innerHTML = `<span class="eb-ic">${ICON.alert}</span><b>Data tidak bisa dimuat</b><p class="muted">${esc(T(String(msg || '')))}</p><button type="button" class="btn primary">Coba lagi</button>`;
+    $('button', el).onclick = retry;
+    return el;
+  }
+
   /* ================= state ================= */
+  // rentang waktu grafik diingat per halaman di browser ini
+  const RANGES = [['rt', 'Realtime'], ['1h', '1 jam'], ['6h', '6 jam'], ['12h', '12 jam'], ['24h', '24 jam'], ['7d', '7 hari'], ['30d', '30 hari'], ['1y', '1 tahun']];
+  const OLT_RANGES = [['rt', 'Realtime'], ['1h', '1 jam'], ['6h', '6 jam'], ['24h', '24 jam'], ['7d', '7 hari'], ['30d', '30 hari']];
+  const savedRange = (() => { try { return JSON.parse(ls.get('msm-range')) || {}; } catch { return {}; } })();
+  const ONU_RANGES = [['24h', '24 jam'], ['7d', '7 hari'], ['30d', '30 hari']];
+  const rangeOf = (page, list, def = 'rt') => (list.some(([k]) => k === savedRange[page]) ? savedRange[page] : def);
+  const keepRange = (page, v) => { savedRange[page] = v; ls.set('msm-range', JSON.stringify(savedRange)); return v; };
+
   const S = {
     routers: new Map(),
     olts: new Map(),
-    olt: { id: null, range: 'rt', filter: 'all', search: '', sort: null },
+    fleet: { range: rangeOf('fleet', RANGES), status: 'all' },
+    olt: { id: null, range: rangeOf('olt', OLT_RANGES), filter: 'all', search: '', sort: null },
     socket: null,
     view: null,
-    filter: '',
     charts: {},
-    detail: { id: null, range: 'rt', ifaceId: null },
+    detail: { id: null, range: rangeOf('detail', RANGES), ifaceId: null },
     brand: { name: 'NOC Monitoring', sub: 'MikroTik · OLT' },
     started: false,
   };
@@ -211,6 +229,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       S.charts[k]?.destroy();
       delete S.charts[k];
     }
+    S.onuModal = null;
+    S.modalForm = null;
     const root = $('#modal-root');
     if (root) root.innerHTML = '';
     if (S.lastFocus && S.lastFocus.isConnected) {
@@ -218,6 +238,24 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     }
     S.lastFocus = null;
   }
+  const formData = (f) => JSON.stringify([...new FormData(f).entries()]);
+  /** Ingat isi awal form di modal supaya isian yang sudah diubah tidak hilang karena salah klik */
+  const guardForm = (f) => { S.modalForm = { el: f, first: formData(f) }; };
+  /** Klik di luar modal atau tombol Esc: tutup, kecuali modal terkunci atau formnya sudah diisi */
+  function dismissModal() {
+    const bg = $('#modal-root .modal-bg');
+    if (!bg || bg.dataset.lock) return;
+    const g = S.modalForm;
+    if (g?.el.isConnected && formData(g.el) !== g.first) {
+      if (!$('.dirty-note', g.el)) $('.foot', g.el)?.insertAdjacentHTML('beforebegin', '<div class="dirty-note" role="status">Isian belum disimpan. Klik Batal untuk membuangnya.</div>');
+      g.el.classList.remove('nudge');
+      void g.el.offsetWidth;
+      g.el.classList.add('nudge');
+      return;
+    }
+    closeModal();
+  }
+  document.addEventListener('mousedown', (e) => { if (e.target.classList?.contains('modal-bg')) dismissModal(); });
   function setChartLoading(ids, on) {
     for (const id of ids) document.getElementById(id)?.closest('.chart-card')?.classList.toggle('loading', !!on);
   }
@@ -227,14 +265,22 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     if (range === 'rt') return;
     chartTimer = setInterval(fn, 60000);
   }
-  const syncTimers = { router: null, olt: null };
-  function clearSyncTimers() {
-    clearTimeout(syncTimers.router); syncTimers.router = null;
-    clearTimeout(syncTimers.olt); syncTimers.olt = null;
+  /** jalankan `fn` paling sering tiap `ms`: langsung pada panggilan pertama, lalu sekali lagi bila ada panggilan susulan */
+  function throttle(fn, ms) {
+    let last = 0, timer = null;
+    const run = () => { last = Date.now(); timer = null; fn(); };
+    return () => {
+      if (timer) return;
+      const wait = last + ms - Date.now();
+      if (wait <= 0) run();
+      else timer = setTimeout(run, wait);
+    };
   }
+  const lastHtml = new WeakMap();
+  /** ganti isi elemen hanya bila berubah (mencegah kedip & menghemat kerja browser) */
   const setHtmlIfChanged = (el, html) => {
-    if (!el || el.dataset.prevHtml === html) return false;
-    el.dataset.prevHtml = html;
+    if (!el || lastHtml.get(el) === html) return false;
+    lastHtml.set(el, html);
     el.innerHTML = html;
     return true;
   };
@@ -245,7 +291,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     document.documentElement.dataset.theme = t;
     ls.set('msm-theme', t);
     const tc = $('meta[name="theme-color"]');
-    if (tc) tc.content = t === 'dark' ? '#0b1120' : '#f8fafc';
+    if (tc) tc.content = t === 'dark' ? '#0b1120' : '#f5f7fa';
     $('#theme-btn').innerHTML = t === 'light' ? ICON.sun : ICON.moon;
     if (S.view === 'detail') renderCharts();
     if (S.view === 'olt') renderOltCharts();
@@ -546,7 +592,6 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
 
   const svg = (d) => `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const ICON = {
-    grid: svg('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'),
     gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
     logout: svg('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>'),
     sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
@@ -555,7 +600,6 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     check: svg('<path d="M20 6 9 17l-5-5"/>'),
     edit: svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
     trash: svg('<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>'),
-    back: svg('<path d="m15 18-6-6 6-6"/>'),
     menu: svg('<path d="M4 6h16M4 12h16M4 18h16"/>'),
     router: svg('<rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 17.5h.01M10 17.5h.01M15 14v-4"/><path d="M17.8 7.2a4 4 0 0 0-5.6 0"/><path d="M20.6 4.4a8 8 0 0 0-11.2 0"/>'),
     users: svg('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>'),
@@ -573,10 +617,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     up: svg('<path d="M12 20V4M5 11l7-7 7 7"/>'),
     dots: svg('<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>'),
     caret: svg('<path d="m6 9 6 6 6-6"/>'),
-    tag: svg('<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>'),
     globe: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'),
     clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
-    bolt: svg('<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'),
     olt: svg('<rect x="2" y="4" width="20" height="7" rx="1.5"/><rect x="2" y="13" width="20" height="7" rx="1.5"/><path d="M6 7.5h.01M6 16.5h.01M10 7.5h8M10 16.5h8"/>'),
     onu: svg('<rect x="3" y="9" width="18" height="10" rx="2"/><path d="M7 14h.01M11 14h.01M8 9l-2-5M16 9l2-5"/>'),
     signal: svg('<path d="M4 20v-3M9 20v-7M14 20v-11M19 20V5"/>'),
@@ -595,11 +637,11 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     $('#app').innerHTML = `
       <div class="shell" id="shell">
         <aside class="side" id="side">
-          <div class="side-brand"><a href="#/" style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">${logo()}<span><b data-brand-name data-notr>${esc(S.brand.name)}</b><small data-brand-sub data-notr${S.brand.sub ? '' : ' hidden'}>${esc(S.brand.sub)}</small></span></a><button type="button" class="side-close" id="side-close" title="Tutup menu" aria-label="Tutup menu">✕</button></div>
+          <div class="side-brand"><a href="#/">${logo()}<span><b data-brand-name data-notr>${esc(S.brand.name)}</b><small data-brand-sub data-notr${S.brand.sub ? '' : ' hidden'}>${esc(S.brand.sub)}</small></span></a><button type="button" class="side-close" id="side-close" title="Tutup menu" aria-label="Tutup menu">✕</button></div>
           <nav class="side-nav" id="nav">
             <div class="side-label">Menu</div>
             <a href="#/" data-nav="fleet" title="Dashboard" aria-label="Dashboard">${ICON.dash}<span class="nl">Dashboard</span></a>
-            <a href="#/routers" data-nav="router" title="Router" aria-label="Router">${ICON.router}<span class="nl">Router</span><span class="side-badge" id="side-count"></span></a>
+            <a href="#/routers" data-nav="router" data-router-status="all" title="Router" aria-label="Router">${ICON.router}<span class="nl">Router</span><span class="side-badge" id="side-count"></span></a>
             <a href="#/olts" data-nav="olt" title="OLT" aria-label="OLT">${ICON.olt}<span class="nl">OLT</span><span class="side-badge" id="side-olt"></span></a>
             <a href="#/settings" data-nav="settings" title="Pengaturan" aria-label="Pengaturan">${ICON.gear}<span class="nl">Pengaturan</span></a>
           </nav>
@@ -628,12 +670,16 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
               </div>
             </div>
           </header>
+          <div class="conn-bar" id="conn-bar" role="status" hidden>${ICON.alert}<span><b>Koneksi ke server terputus.</b> <span id="conn-txt"></span></span><button type="button" class="btn sm" id="conn-retry">Coba sekarang</button></div>
           <main id="view"></main>
         </div>
       </div>`;
     const shell = $('#shell');
-    const narrow = () => window.matchMedia('(max-width: 960px)').matches;
-    if (wasNoside || (!narrow() && ls.get('msm-side') === '0')) shell.classList.add('noside');
+    const narrow = () => document.documentElement.classList.contains('laci'); // tablet & HP
+    // layar sedang (laptop kecil): menu ikon saja supaya tabel muat, kecuali pengguna membukanya sendiri
+    const mid = () => window.matchMedia('(max-width: 1240px)').matches;
+    const side = ls.get('msm-side');
+    if (wasNoside || (!narrow() && (side === '0' || (side === null && mid())))) shell.classList.add('noside');
     $('#side-btn').onclick = () => {
       if (narrow()) shell.classList.toggle('side-open');
       else {
@@ -645,6 +691,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     $('#side-shade').onclick = () => shell.classList.remove('side-open');
     $('#side-close').onclick = () => shell.classList.remove('side-open');
     $('#qj-btn').onclick = () => openQuickJump();
+    $('#conn-retry').onclick = () => { S.socket?.disconnect(); S.socket?.connect(); };
     $('#theme-btn').onclick = toggleTheme;
     bindDD('lang-dd');
     bindDD('user-dd');
@@ -667,24 +714,56 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     window.I18N?.apply?.($('#app'));
   }
 
-  async function startApp() {
-    S.started = true;
-    renderShell();
+  function applyMe(me) {
+    S.pollInterval = me.pollInterval;
+    S.pingWarn = me.pingWarn || 60;
+    S.pingBad = me.pingBad || 150;
+    if (me.brand) applyBrand(me.brand);
+  }
+  async function loadDevices() {
+    const [routers, olts] = await Promise.all([
+      api('GET', '/api/routers'),
+      // data OLT gagal dimuat: bagian router tetap bisa dipakai
+      api('GET', '/api/olts').catch((e) => { if (e.auth) throw e; return [...S.olts.values()]; }),
+    ]);
+    // kiriman live yang tiba selagi daftar ini dimuat bisa lebih baru: jangan ditimpa
+    const newer = (r) => { const c = S.routers.get(r.id); return c && (c.updated_at || 0) > (r.updated_at || 0) ? c : r; };
+    S.routers = new Map(routers.map((r) => [r.id, newer(r)]));
+    S.lastUpd = Math.max(S.lastUpd || 0, ...routers.map((r) => r.updated_at || 0), ...olts.map((o) => (o.updated_at || 0) * 1000)) || null;
+    // daftar OLT dari API tidak memuat ONU: pertahankan data ONU yang sudah ada
+    S.olts = new Map(olts.map((o) => [o.id, { ...o, onus: S.olts.get(o.id)?.onus }]));
+  }
+
+  async function startApp(me) {
     try {
-      const me = await api('GET', '/api/me');
-      S.pollInterval = me.pollInterval;
-      S.pingWarn = me.pingWarn || 60;
-      S.pingBad = me.pingBad || 150;
-      if (me.brand) applyBrand(me.brand);
-      const list = await api('GET', '/api/routers');
-      S.routers = new Map(list.map((r) => [r.id, r]));
-      const ol = await api('GET', '/api/olts').catch(() => []);
-      S.olts = new Map(ol.map((o) => [o.id, o]));
+      applyMe(me || (await api('GET', '/api/me')));
+      await loadDevices();
     } catch (e) {
+      // sesi habis: halaman login tampil. Selain itu tampilkan pesan, jangan halaman kosong
+      if (!e.auth) bootError(e, () => startApp());
       return;
     }
+    clearTimeout(bootTimer);
+    S.started = true;
+    renderShell();
     connectSocket();
     route();
+  }
+
+  let bootTimer = null;
+  /** Server belum bisa dihubungi saat halaman dibuka: jelaskan, beri tombol, dan coba lagi sendiri */
+  function bootError(e, retry) {
+    clearTimeout(bootTimer);
+    const again = () => { clearTimeout(bootTimer); retry(); };
+    if (!$('.boot-err')) {
+      $('#app').innerHTML = `<div class="boot-err"><div class="card">
+        ${logo()}<h1>Dashboard belum bisa dibuka</h1><p class="muted" id="boot-msg"></p>
+        <button type="button" class="btn primary" id="boot-again">Coba lagi</button>
+        <p class="muted small">Dicoba lagi otomatis tiap 5 detik.</p></div></div>`;
+    }
+    $('#boot-msg').textContent = T(e.message);
+    $('#boot-again').onclick = again;
+    bootTimer = setTimeout(again, 5000);
   }
 
   window.I18N?.onChange?.(() => {
@@ -724,59 +803,94 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     if (!el) return;
     const all = [...S.routers.values()];
     const down = all.filter((r) => r.status === 'down').length;
-    el.textContent = all.length ? (down ? `${down} off` : all.length) : '';
+    el.textContent = all.length ? (down ? `${down} offline` : all.length) : '';
     el.classList.toggle('bad', down > 0);
-    el.title = all.length ? `${all.length} router · ${down} offline` : '';
     const ob = $('#side-olt');
     if (ob) {
       const ol = [...S.olts.values()];
       const od = ol.filter((o) => o.status === 'down').length;
-      ob.textContent = ol.length ? (od ? `${od} off` : ol.length) : '';
+      ob.textContent = ol.length ? (od ? `${od} offline` : ol.length) : '';
       ob.classList.toggle('bad', od > 0);
     }
   }
 
+  let connTimer = null;
   function setLiveState(connected) {
     const el = $('#live');
     if (!el) return;
     el.classList.toggle('on', connected);
     el.classList.toggle('off', !connected);
     const sp = $('span', el);
-    if (sp) sp.textContent = connected ? 'Live' : 'Terputus…';
+    if (sp) sp.textContent = connected ? 'Live' : 'Terputus';
     el.title = connected ? T('Koneksi live ke server') : T('Koneksi terputus, menyambung ulang…');
+    // pita peringatan: angka di layar tidak bergerak lagi. Muncul setelah 3 detik agar putus sekejap tidak mengganggu
+    clearTimeout(connTimer);
+    const bar = $('#conn-bar');
+    if (connected) {
+      S.lostAt = null;
+      bar.hidden = true;
+      return;
+    }
+    S.lostAt ||= Date.now();
+    connTimer = setTimeout(() => {
+      if (!S.lostAt || !bar.isConnected) return;
+      $('#conn-txt').textContent = T(`Angka di layar berhenti sejak ${hms(new Date(S.lastUpd || S.lostAt))}. Menyambung ulang otomatis…`);
+      bar.hidden = false;
+    }, Math.max(0, S.lostAt + 3000 - Date.now()));
   }
 
   function connectSocket() {
-    const sock = io({ withCredentials: true });
+    // changed: halaman ini menerima router yang berubah saja, bukan seluruh daftar setiap kali
+    const sock = io({ withCredentials: true, auth: { changed: 1 } });
     S.socket = sock;
-    sock.on('connect', () => setLiveState(true));
-    sock.on('disconnect', () => setLiveState(false));
+    let first = true;
+    sock.on('connect', () => {
+      setLiveState(true);
+      // tersambung lagi setelah putus: ambil keadaan terbaru tanpa menunggu siklus berikutnya
+      if (!first) loadDevices().then(() => { if (S.socket === sock) redrawLive(); }).catch(() => {});
+      first = false;
+    });
+    sock.on('disconnect', (reason) => {
+      if (S.socket !== sock) return;
+      setLiveState(false);
+      // diputus server (password diganti / masa login habis): sambung lagi memakai cookie terbaru;
+      // bila sudah tidak berlaku, server menjawab "unauthorized" dan halaman login tampil
+      if (reason === 'io server disconnect') setTimeout(() => { if (S.socket === sock) sock.connect(); }, 300);
+    });
     sock.on('connect_error', (err) => {
+      if (S.socket !== sock) return;
       setLiveState(false);
       if (err.message === 'unauthorized') showLogin();
     });
+    const redrawLive = () => {
+      drawSideRouters();
+      if (S.view === 'fleet') updateDash();
+      else if (S.view === 'routers') drawList();
+      else if (S.view === 'olts') drawOltList();
+      else if (S.view === 'detail' && S.routers.get(S.detail.id)) updateDetail(S.routers.get(S.detail.id));
+    };
+    // router selesai dibaca pada saat yang berbeda-beda: kartu digambar ulang paling sering tiap detik,
+    // grafik di awal putaran lalu sekali lagi setelah router lainnya melapor
+    const dashCards = throttle(() => { if (S.view === 'fleet') updateDash(); }, 1000);
+    const dashChart = throttle(() => { if (S.view === 'fleet' && S.fleet.range === 'rt') renderFleetCharts(true, 'router'); }, 4000);
     const applyRouterBatch = (list, isFull = false) => {
       if (!Array.isArray(list) || !list.length) return;
-      const prevDetailUpd = S.view === 'detail' ? S.routers.get(S.detail.id)?.updated_at : null;
-      if (isFull) {
-        const nextIds = new Set(list.map((d) => d.id));
-        for (const id of [...S.routers.keys()]) if (!nextIds.has(id)) S.routers.delete(id);
-      }
+      const before = new Map(S.routers);
+      if (isFull) S.routers.clear();
       for (const d of list) S.routers.set(d.id, d);
       S.lastUpd = Date.now();
       drawSideRouters();
       if (S.view === 'fleet') {
-        updateDash();
-        headerSub();
-        if (S.fleet.range === 'rt') renderFleetCharts(true, 'router');
+        dashCards();
+        dashChart();
       } else if (S.view === 'routers') {
-        for (const d of list) updateList(d);
+        updateRows(list, before);
       } else if (S.view === 'detail') {
         const d = S.routers.get(S.detail.id);
         if (!d && isFull) { location.hash = '#/routers'; return; }
-        if (d) {
+        if (d && list.includes(d)) {
           updateDetail(d);
-          if (S.detail.range === 'rt' && d.updated_at !== prevDetailUpd) renderCharts(null, true);
+          if (S.detail.range === 'rt' && d.updated_at !== before.get(d.id)?.updated_at) renderCharts(null, true);
         }
       }
     };
@@ -793,14 +907,14 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
           if (S.olt.range === 'rt') renderOltCharts(true);
         }
       } else if (S.view === 'fleet') {
-        drawOltSummary();
-        headerSub();
+        updateDash();
         if (S.fleet.range === 'rt') renderFleetCharts(true, 'olt');
       }
+      if (S.onuModal && list.some((x) => x.id === S.onuModal.oltId)) drawOnuModal();
     };
+    sock.on('routers:changed', (list) => applyRouterBatch(list));
     sock.on('routers:batch', (list) => applyRouterBatch(list, true));
     sock.on('olts:batch', applyOltBatch);
-    sock.on('router:update', (d) => applyRouterBatch([d], false));
     sock.on('olt:update', (d) => applyOltBatch([d]));
     sock.on('olt:removed', (id) => {
       S.olts.delete(id);
@@ -820,7 +934,6 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   function route() {
     if (!S.started) return;
     clearInterval(chartTimer);
-    clearSyncTimers();
     clearTimeout(domTimer);
     closeModal();
     destroyCharts();
@@ -842,162 +955,275 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       ? `<a href="#/routers" class="big">Router</a><span class="sep">/</span><b class="big">${esc(S.routers.get(Number(m[1]))?.name || 'Router')}</b>`
       : om
         ? `<a href="#/olts" class="big">OLT</a><span class="sep">/</span><b class="big" id="top-olt">${esc(S.olts.get(Number(om[1]))?.name || 'OLT')}</b>`
-        : `<b class="big">${titles[navKey]}</b>`;
+        : `<h1 class="big">${titles[navKey]}</h1>`;
     window.I18N?.apply?.($('#app'));
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', route);
 
-  /* ================= fleet overview ================= */
-  const RANGES = [['rt', 'Realtime'], ['1h', '1 jam'], ['6h', '6 jam'], ['12h', '12 jam'], ['24h', '24 jam'], ['7d', '7 hari'], ['30d', '30 hari'], ['1y', '1 tahun']];
+  /* ================= Dashboard ================= */
+  /** kartu angka ringkas; tautan opsional (isi `link` = atribut <a>) */
+  /** angka besar dengan satuan kecil: "-20,05 dBm" -> -20,05 <dBm> */
+  const big = (s) => String(s).replace(/^(\S+) ([^\s<]+)$/, '$1<i class="un">$2</i>');
+  const kpi = (cls, icon, label, value, sub, link) =>
+    `<${link ? `a ${link}` : 'div'} class="kpi ${cls}"><span class="kpi-l"><span>${label}</span>${icon}</span><b>${value}</b><small>${sub || '&nbsp;'}</small></${link ? 'a' : 'div'}>`;
+  const rangeSelect = (id, list, cur) =>
+    `<label class="range-pick" title="Rentang waktu untuk semua grafik di halaman ini">${ICON.clock}<select id="${id}">${list.map(([k, l]) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
 
   function renderDashboard() {
     S.view = 'fleet';
-    S.fleet = S.fleet || { range: 'rt', status: 'all' };
     const F = S.fleet;
     $('#view').innerHTML = `
       <div class="page">
-        <div class="section-head dsec"><h2>${ICON.router}Router</h2><span class="dash-upd">${ICON.clock}<span id="f-sub">–</span></span><a class="btn sm" href="#/routers">Lihat router</a></div>
-        <div class="minis fleet-minis" id="f-sum"></div>
-        <div id="f-olt-sec" hidden>
-          <div class="section-head dsec"><h2>${ICON.olt}OLT & ONU</h2><a class="btn sm" href="#/olts">Lihat OLT</a></div>
-          <div class="minis fleet-minis" id="f-olt"></div>
-        </div>
-        <div class="traffic-row">
-          <div class="card chart-card tchart">
-            <div class="card-head"><h3>Network Traffic</h3>
-              <label class="range-pick" title="Rentang waktu untuk semua grafik di halaman ini">${ICON.clock}<select id="f-range">${RANGES.map(([k, l]) => `<option value="${k}" ${F.range === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+        <section class="dsec">
+          <div class="section-head"><h2>${ICON.router}Router</h2><span class="dash-upd">${ICON.clock}<span id="f-sub">–</span></span><a class="btn sm" href="#/routers" data-router-status="all">Lihat router</a></div>
+          <div class="kpis" id="f-sum"></div>
+        </section>
+        <section class="dsec" id="f-olt-sec" hidden>
+          <div class="section-head"><h2>${ICON.olt}OLT & ONU</h2><a class="btn sm" href="#/olts">Lihat OLT</a></div>
+          <div class="kpis" id="f-olt"></div>
+        </section>
+        <div class="dash-grid" id="f-grid">
+          <div class="card chart-card g-traffic">
+            <div class="card-head"><h3>Trafik jaringan</h3>${rangeSelect('f-range', RANGES, F.range)}</div>
             <div class="chart-box"><canvas id="fc-wan"></canvas></div>
+            <div class="chart-foot"><div class="pstat duo-stat" id="f-tstats"></div></div>
           </div>
-          <div class="card tstats" id="f-tstats"></div>
-        </div>
-        <div class="chart-grid" id="f-cgrid">
-          <div class="card chart-card"><div class="card-head"><h3>Total User Aktif</h3></div><div class="chart-box"><canvas id="fc-users"></canvas></div><div class="chart-foot"><div class="pstat" id="fc-users-stat"></div></div></div>
-          <div class="card chart-card" id="fc-onl-card" hidden><div class="card-head"><h3>ONU Online</h3></div><div class="chart-box"><canvas id="fc-onl"></canvas></div><div class="chart-foot"><div class="pstat" id="fc-onl-stat"></div></div></div>
+          <div class="card list-card g-att" id="f-att"></div>
+          <div class="chart-grid g-charts" id="f-cgrid">
+            <div class="card chart-card"><div class="card-head"><h3>Total user aktif</h3></div><div class="chart-box"><canvas id="fc-users"></canvas></div><div class="chart-foot"><div class="pstat" id="fc-users-stat"></div></div></div>
+            <div class="card chart-card" id="fc-onl-card" hidden><div class="card-head"><h3>ONU online</h3><span class="muted small" id="fc-onl-note"></span></div><div class="chart-box"><canvas id="fc-onl"></canvas></div><div class="chart-foot"><div class="pstat" id="fc-onl-stat"></div></div></div>
+          </div>
+          <div class="card list-card g-ev" id="f-ev" hidden><div class="card-head"><h3>Kejadian terbaru</h3></div><div class="evfeed" id="f-evlist"></div></div>
         </div>
       </div>`;
     initPickers($('#view'));
     $('#f-range').onchange = (e) => {
-      F.range = e.target.value;
+      F.range = keepRange('fleet', e.target.value);
       renderFleetCharts();
     };
-    drawSummary();
-    drawOltSummary();
+    S.evSig = null;
+    updateDash();
     renderFleetCharts();
+  }
+
+  /* ---------- Perlu perhatian: apa yang sedang bermasalah sekarang ----------
+     Hanya perangkat mati dan sinyal ONU buruk (RX Power di ONU). */
+  function attentionItems() {
+    const out = [];
+    const since = (x) => (x.last_seen ? offFor(x.last_seen) : 'belum pernah online');
+    for (const o of S.olts.values()) {
+      const sm = o.summary || {};
+      if (o.status === 'down') {
+        out.push({ rank: 0, cls: 'bad', icon: ICON.olt, name: o.name, href: `#/olt/${o.id}`, value: since(o),
+          sub: `OLT offline${sm.total ? ` · ${fmtNum(sm.total)} ONU tidak terpantau` : ''}` });
+      } else if (o.status === 'up') {
+        const thr = o.thr || THR0;
+        if (sm.offline) {
+          const names = sm.offNames || [];
+          const more = sm.offline - names.length;
+          out.push({ rank: 2, cls: sm.los ? 'bad' : 'warn', icon: ICON.onu, name: `${fmtNum(sm.offline)} ONU offline`, href: `#/olt/${o.id}/running`, f: 'offline', id: o.id,
+            sub: [S.olts.size > 1 || !names.length ? o.name : '', names.length ? `${names.join(', ')}${more > 0 ? ` +${more}` : ''}` : ''].filter(Boolean).map(esc).join(' · '),
+            value: [sm.los ? `LOS ${sm.los}` : '', sm.dyingGasp ? `dying gasp ${sm.dyingGasp}` : ''].filter(Boolean).join(' · ') });
+        }
+        if (sm.weak) {
+          out.push({ rank: 3, cls: 'warn', icon: ICON.signal, name: `${fmtNum(sm.weak)} ONU redaman buruk`, href: `#/olt/${o.id}/optical`, f: 'weak', id: o.id,
+            sub: [S.olts.size > 1 || !sm.worst ? o.name : '', sm.worst ? sm.worst.name : ''].filter(Boolean).map(esc).join(' · '), value: sm.worst ? fmtDbm(sm.worst.rx) : `≤ ${thr.onuRxBad} dBm` });
+        }
+      }
+    }
+    for (const r of S.routers.values()) {
+      if (r.status === 'down') out.push({ rank: 1, cls: 'bad', icon: ICON.router, name: r.name, href: `#/router/${r.id}`, value: since(r), sub: `Router offline${r.last_error ? ` · ${esc(shortErr(r.last_error))}` : ''}` });
+    }
+    return out.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
+  }
+
+  function drawAttention() {
+    const box = $('#f-att');
+    if (!box) return;
+    const list = attentionItems();
+    const has = S.routers.size + S.olts.size > 0;
+    box.classList.toggle('calm', !list.length);
+    setHtmlIfChanged(box, `<div class="card-head"><h3>Perlu perhatian</h3>${list.length ? `<span class="badge ${list.some((x) => x.cls === 'bad') ? 'down' : 'unknown'}">${list.length}</span>` : ''}</div>` + (list.length
+      ? `<div class="alist">${list.map((x) => `<a class="aitem ${x.cls}" href="${x.href}"${x.f ? ` data-olt="${x.id}" data-f="${x.f}"` : ''}>
+          <span class="ai-ic">${x.icon}</span><span class="ai-t"><b>${esc(x.name)}</b><small>${x.sub}</small></span><span class="ai-v">${x.value}</span></a>`).join('')}</div>`
+      : `<div class="calm-box"><span class="calm-ic">${has ? ICON.check : ICON.plus}</span><b>${has ? 'Semua perangkat normal' : 'Belum ada perangkat'}</b>
+          <p class="muted small">${has ? 'Tidak ada router, OLT, atau ONU yang bermasalah.' : 'Tambahkan router atau OLT untuk mulai memantau.'}</p>
+          ${has ? '' : '<div class="calm-act"><button type="button" class="btn sm primary" data-add="router">Tambah router</button><button type="button" class="btn sm" data-add="olt">Tambah OLT</button></div>'}</div>`));
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-add]');
+    if (b) openRouterForm(null, b.dataset.add);
+  });
+
+  /* ---------- Kejadian terbaru dari semua router & OLT ---------- */
+  const EV_ROUTER = { down: ['Offline', 'down'], up: ['Online kembali', 'up'], wan: ['WAN berpindah', 'warn'] };
+  function feedRow(e) {
+    const href = e.kind === 'router' ? `#/router/${e.id}` : e.kind === 'olt' ? `#/olt/${e.id}` : `#/olt/${e.id}/running`;
+    let dot, title, text;
+    if (e.kind === 'onu') {
+      const on = e.type === 'online';
+      dot = on ? 'up' : /dying/i.test(e.detail || '') ? 'warn' : 'down';
+      title = e.n > 1 ? `${e.n} ONU` : esc(e.onu || `ONU ${e.idx}`);
+      text = `${on ? 'Tersambung kembali' : 'Putus'} · ${esc(e.name)}`;
+    } else {
+      const [t, d] = EV_ROUTER[e.type] || [esc(e.type), 'warn'];
+      dot = d;
+      title = esc(e.name);
+      text = `${e.kind === 'olt' ? 'OLT ' : 'Router '}${t.toLowerCase()}`;
+      if (e.type === 'wan') text = `${t} · ${esc(e.detail || '')}`;
+    }
+    return `<a class="fev" href="${href}"><span class="dot ${dot}"></span><span class="ai-t"><b>${title}</b><small>${text}</small></span><time>${fmtWhen(e.ts)}</time></a>`;
+  }
+  async function loadFeed() {
+    const box = $('#f-evlist');
+    if (!box) return;
+    let rows;
+    try { rows = await api('GET', '/api/events?limit=12'); } catch (_) { return; } // server versi lama: kartu tetap tersembunyi
+    if (S.view !== 'fleet' || !box.isConnected) return;
+    $('#f-ev').hidden = false;
+    $('#f-grid').classList.add('has-ev');
+    setHtmlIfChanged(box, rows.map(feedRow).join('') || '<div class="empty-list muted">Belum ada kejadian tercatat.</div>');
+  }
+
+  /** kepala kartu daftar router / OLT: judul, tombol tambah, cari, urutkan (HP), dan saringan status */
+  function listHead({ icon, title, add, id, list, cols, sort, ph }) {
+    return `<div class="card-head list-head">
+        <h2>${icon}${title}</h2>
+        <button class="btn primary" id="${id}-add">${ICON.plus}<span>${add}</span></button>
+        <div class="toolbar">
+          <div class="seg" id="${id}-status">${[['all', 'Semua'], ['up', 'Online'], ['down', 'Offline']].map(([k, l]) => `<button type="button" data-s="${k}" class="${list.status === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+          <div class="find">
+            <input type="search" class="search" id="${id}-q" placeholder="${ph}" aria-label="${ph}" value="${esc(list.filter)}">
+            ${sortSelect(`${id}-sort`, cols, sort)}
+          </div>
+        </div>
+      </div>`;
+  }
+  /* ---------- urutan kolom ----------
+     Kolom: [kunci, judul, kelas, mulaiDariKecil]. Kepala tabel berisi tombol (bisa dipakai lewat keyboard).
+     Di tampilan kartu (HP) kepala tabel tidak ada, jadi urutannya dipilih lewat kotak pilihan. */
+  const colDir = (cols, k) => (cols.find((c) => c[0] === k)?.[3] ? 1 : -1);
+  const nextSort = (cur, k, cols) => {
+    const d = colDir(cols, k);
+    return cur?.k !== k ? { k, dir: d } : cur.dir === d ? { k, dir: -d } : null;
+  };
+  const headHtml = (cols, sort) => cols.map(([k, l, cls]) => {
+    const on = sort?.k === k;
+    const [, name, unit] = l.match(/^(.*?)(?:\s*\((.+)\))?$/);
+    return `<div class="${cls || ''}"><button type="button" data-s="${k}" class="th${on ? ' sorted' : ''}" aria-label="${T('Urutkan')}: ${T(name)}${on ? ` (${T(sort.dir === 1 ? 'naik' : 'turun')})` : ''}"><span>${name}${unit ? ` <span class="u">${unit}</span>` : ''}</span><i class="arr" aria-hidden="true">${on ? (sort.dir === 1 ? '↑' : '↓') : ''}</i></button></div>`;
+  }).join('');
+  function sortOptions(cols, sort) {
+    const cur = sort ? `${sort.k}:${sort.dir}` : '';
+    return `<option value="">Urutan bawaan</option>${cols.filter(([k]) => k !== 'no').map(([k, l]) => {
+      const v = `${k}:${colDir(cols, k)}`;
+      return `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`;
+    }).join('')}`;
+  }
+  const sortSelect = (id, cols, sort) => `<select class="sort-sel" id="${id}" aria-label="Urutkan">${sortOptions(cols, sort)}</select>`;
+  const parseSort = (v) => (v ? { k: v.split(':')[0], dir: Number(v.split(':')[1]) } : null);
+  /** ganti isi daftar hanya bila berubah, tanpa menghilangkan fokus keyboard di barisnya */
+  function setRows(box, html) {
+    const act = document.activeElement;
+    const key = box.contains(act) ? act.closest('[data-id],[data-idx]') : null;
+    const sel = key && (key.dataset.idx !== undefined ? `[data-idx="${key.dataset.idx}"]` : `[data-id="${key.dataset.id}"]`);
+    if (setHtmlIfChanged(box, html) && sel) $(sel, box)?.focus({ preventScroll: true });
   }
 
   function renderRouters() {
     S.view = 'routers';
-    S.fleet = S.fleet || { range: 'rt', status: 'all' };
     const F = S.fleet;
+    F.filter ??= '';
     $('#view').innerHTML = `
       <div class="page">
         <div class="card list-card">
-          <div class="card-head list-head">
-            <div class="lh-top">
-              <div class="lh-title"><span class="lh-ic">${ICON.router}</span><h3>Daftar router</h3></div>
-              <button class="btn primary lh-add" id="f-add">${ICON.plus}<span>Tambah router</span></button>
-            </div>
-            <div class="toolbar">
-              <div class="seg" id="f-status">
-                ${[['all', 'Semua'], ['up', 'Online'], ['down', 'Offline']].map(([k, l]) => `<button data-s="${k}" class="${F.status === k ? 'on' : ''}">${l}</button>`).join('')}
-              </div>
-            </div>
-          </div>
-          <div class="rlist v3">
+          ${listHead({ icon: ICON.router, title: 'Daftar router', add: 'Tambah router', id: 'f', list: F, cols: ROUTER_COLS, sort: S.routerSort, ph: 'Cari router…' })}
+          <div class="rlist routers">
             <div class="rrow rhead" id="f-rhead"></div>
-            <div id="f-list"></div>
+            <div class="rbody" id="f-list"></div>
           </div>
         </div>
       </div>`;
     $('#f-add').onclick = () => openRouterForm();
-    $$('#f-status button').forEach((b) => {
+    bindList('f', F, ROUTER_COLS, 'routers', drawList, () => S.routerSort, (s) => (S.routerSort = s));
+    drawList();
+  }
+  /** cari, saringan status, dan urutan untuk daftar router / OLT */
+  function bindList(id, F, cols, pgKey, draw, getSort, setSort) {
+    const redraw = () => { PG.reset(pgKey); draw(); };
+    $$(`#${id}-status button`).forEach((b) => {
       b.onclick = () => {
         F.status = b.dataset.s;
-        PG.reset('routers');
-        $$('#f-status button').forEach((x) => x.classList.toggle('on', x === b));
-        drawList();
+        $$(`#${id}-status button`).forEach((x) => x.classList.toggle('on', x === b));
+        redraw();
       };
     });
-    $('#f-rhead').onclick = (e) => {
+    $(`#${id}-q`).oninput = (e) => { F.filter = e.target.value; redraw(); };
+    $(`#${id}-sort`).onchange = (e) => { setSort(parseSort(e.target.value)); redraw(); };
+    $(`#${id}-rhead`).onclick = (e) => {
       const h = e.target.closest('[data-s]');
       if (!h) return;
       const k = h.dataset.s;
-      const asc = k === 'name';
-      S.routerSort = S.routerSort?.k === k ? (S.routerSort.dir === (asc ? 1 : -1) ? { k, dir: asc ? -1 : 1 } : null) : { k, dir: asc ? 1 : -1 };
-      PG.reset('routers');
-      drawList();
+      setSort(nextSort(getSort(), k, cols));
+      redraw();
+      $(`#${id}-rhead [data-s="${k}"]`)?.focus({ preventScroll: true });
     };
-    headerSub();
-    drawList();
   }
 
-  // ringkasan di kartu header (Dashboard & Router)
   function headerSub() {
     const sub = $('#f-sub');
-    if (S.view === 'fleet') {
-      if (!sub) return;
-      const t = S.lastUpd;
-      sub.textContent = t ? `Update terakhir ${new Date(t).toLocaleTimeString(LOC, { hour12: false }).replace(/\./g, ':')}` : 'Menunggu data…';
-      return;
-    }
-    const all = [...S.routers.values()];
-    const down = all.filter((r) => r.status === 'down').length;
-    if (sub) sub.textContent = all.length ? `${all.length} router dipantau` : 'Belum ada router';
-    const bd = $('#f-badge');
-    if (bd) bd.innerHTML = !all.length ? '' : down ? `<span class="badge down">${down} offline</span>` : '<span class="badge up">Semua online</span>';
+    if (sub) sub.textContent = S.lastUpd ? `Update terakhir ${hms(new Date(S.lastUpd))}` : 'Menunggu data…';
   }
 
-  // ringkasan gabungan semua OLT di Dashboard (download & upload selalu terpisah)
+  // ringkasan gabungan semua OLT di Dashboard (download & upload selalu terpisah).
+  // OLT yang mati tidak ikut dijumlahkan: ONU-nya ditulis "tidak terpantau", bukan dianggap aman.
   function drawOltSummary() {
     const sec = $('#f-olt-sec');
     if (!sec) return;
-    const list = [...S.olts.values()];
+    const list = [...S.olts.values()].filter((o) => o.status !== 'disabled');
     sec.hidden = !list.length;
     const card = $('#fc-onl-card');
     if (card) card.hidden = !list.length;
     $('#f-cgrid')?.classList.toggle('solo', !list.length);
     if (!list.length) return;
     const up = list.filter((o) => o.status === 'up');
-    const sumS = (k) => up.reduce((a, o) => a + (o.summary?.[k] || 0), 0);
-    const total = sumS('total'), online = sumS('online'), offline = sumS('offline');
+    const down = list.filter((o) => o.status === 'down');
+    const sumS = (k, of = up) => of.reduce((a, o) => a + (o.summary?.[k] || 0), 0);
+    const total = sumS('total'), online = sumS('online'), offline = sumS('offline'), blind = sumS('total', down);
     const thr = list[0].thr || THR0;
-    const pick = (fn, better) => up.filter((o) => fn(o) !== null && fn(o) !== undefined).sort((a, b) => better(fn(a), fn(b)))[0];
-    const worstO = pick((o) => o.summary?.worst?.rx, (a, b) => a - b);
-    const hotO = pick((o) => o.summary?.hottest?.temp, (a, b) => b - a);
-    const worst = worstO?.summary.worst, hot = hotO?.summary.hottest;
+    const worstO = up.filter((o) => isNum(o.summary?.worst?.rx)).sort((a, b) => a.summary.worst.rx - b.summary.worst.rx)[0];
+    const worst = worstO?.summary.worst;
     const hasUp = up.some((o) => isNum(o.uplink?.rx));
     const dl = hasUp ? up.reduce((a, o) => a + (o.uplink?.rx || 0), 0) : null;
     const ul = hasUp ? up.reduce((a, o) => a + (o.uplink?.tx || 0), 0) : null;
-
     const one = list.length === 1 ? list[0] : null;
-    const go = (o, tab, filter, sort) => (o ? `data-olt="${o.id}" data-tab="${tab}" data-f="${filter || 'all'}" data-sort="${sort || ''}"` : 'data-go="#/olts"');
-    const m = (cls, icon, l, v, sub, link) =>
-      `<div class="mini v2 click ${cls}" ${link} role="button" tabindex="0"><div class="mi-top"><span class="l">${l}</span><span class="mi">${icon}</span></div><b>${v}</b><small>${sub || '&nbsp;'}</small></div>`;
-    const oltDown = list.length - up.length;
-    const weak = sumS('weak'), warn = sumS('warn');
-    const wcls = !worst ? '' : { bad: 'hot', warn: 'warnc', ok: 'ok' }[rxCls(worst.rx, thr)];
-    const hcls = !hot ? '' : { bad: 'hot', warn: 'warnc' }[tmpCls(hot.temp, thr)] || '';
+    const go = (o, tab, filter, sort) => (o ? `href="#/olt/${o.id}${tab ? '/' + tab : ''}" data-olt="${o.id}" data-f="${filter || 'all'}" data-sort="${sort || ''}"` : 'href="#/olts"');
+    const weak = sumS('weak');
+    const live = up.length > 0;
+    const blindTxt = `<span class="t-bad">${fmtNum(blind)} ONU tidak terpantau</span>`;
+    const causes = [sumS('los') && `LOS ${sumS('los')}`, sumS('dyingGasp') && `dying gasp ${sumS('dyingGasp')}`].filter(Boolean).join(' · ');
     setHtmlIfChanged($('#f-olt'), [
-      m(!up.length ? 'hot' : offline ? '' : total ? 'ok' : '', ICON.onu, 'ONU online', up.length ? `${fmtNum(online)} / ${fmtNum(total)}` : '–',
-        oltDown ? `<span class="t-bad">${oltDown} OLT offline</span>` : `${list.length} OLT online`, go(one, 'info', 'online')),
-      m(offline ? 'hot' : 'ok', ICON.alert, 'ONU offline', fmtNum(offline), offline ? `dying-gasp ${sumS('dyingGasp')} · LOS ${sumS('los')}` : 'tidak ada', go(one, 'running', 'offline')),
-      m(weak ? 'hot' : warn ? 'warnc' : 'ok', ICON.signal, 'Redaman buruk', fmtNum(weak),
-        worst ? `terburuk ${esc(worst.name)} <span class="t-${wcls === 'hot' ? 'bad' : wcls === 'warnc' ? 'warn' : 'ok'}">${fmtDbm(worst.rx)}</span>` : `≤ ${thr.onuRxBad} dBm`, go(worstO || one, 'optical', 'all', 'rx')),
-      m('', ICON.updown, 'Trafik uplink', duo(dl, ul), `gabungan ${up.length} OLT`, go(one, 'overview')),
+      kpi(live ? '' : 'hot', ICON.onu, 'ONU online', live ? `${fmtNum(online)}<i class="of">/${fmtNum(total)}</i>` : '–',
+        down.length ? `<span class="t-bad">${down.length} OLT offline</span>` : `${up.length} OLT online`, go(one, 'info', 'online')),
+      kpi(down.length || sumS('los') ? 'hot' : offline ? 'warnc' : '', ICON.alert, 'ONU offline', live ? fmtNum(offline) : '–',
+        blind ? blindTxt : offline ? causes || 'sebab tidak diketahui' : 'tidak ada', go(one, 'running', 'offline')),
+      kpi(weak ? 'hot' : '', ICON.signal, 'Redaman buruk', live ? fmtNum(weak) : '–',
+        worst ? `terburuk ${esc(worst.name)} <span class="${rxCls(worst.rx, thr) === 'ok' ? '' : `t-${rxCls(worst.rx, thr)}`}">${fmtDbm(worst.rx)}</span>` : `≤ ${thr.onuRxBad} dBm`, go(worstO || one, 'optical', weak ? 'weak' : 'all', 'rx')),
+      kpi('', ICON.updown, 'Trafik uplink', duo(dl, ul), hasUp ? `gabungan ${up.length} OLT` : 'tidak ada data', go(one)),
     ].join(''));
   }
 
-  // klik kartu OLT di Dashboard -> buka OLT dengan tab & filter yang sesuai
+  // klik kartu/daftar di Dashboard: buka OLT dengan saringan & urutan yang sesuai
   document.addEventListener('click', (e) => {
-    const c = e.target.closest('#f-olt .mini.click, #f-sum .mini.click');
-    if (!c) return;
-    if (c.dataset.go) return (location.hash = c.dataset.go);
-    const id = Number(c.dataset.olt);
-    const k = c.dataset.sort;
-    S.olt = { id, range: 'rt', filter: c.dataset.f || 'all', search: '', tab: c.dataset.tab, sort: k ? { k, dir: k === 'temp' ? -1 : 1 } : null };
-    PG.reset('onus'); PG.reset('oev');
-    location.hash = `#/olt/${id}${c.dataset.tab === 'overview' ? '' : '/' + c.dataset.tab}`;
+    const c = e.target.closest('a[data-olt]');
+    if (c) {
+      const id = Number(c.dataset.olt);
+      const k = c.dataset.sort;
+      S.olt = { id, range: S.olt.range, filter: c.dataset.f || 'all', search: '', tab: 'overview', sort: k ? { k, dir: 1 } : null };
+      PG.reset('onus'); PG.reset('oev');
+    }
+    const r = e.target.closest('a[data-router-status]');
+    if (r) { S.fleet.status = r.dataset.routerStatus; S.fleet.filter = ''; PG.reset('routers'); }
   });
 
   /**
@@ -1032,22 +1258,35 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   function updateDash() {
     drawSummary();
     drawOltSummary();
-    const t = fleetTotals();
-    setLiveTraffic('#f-tstats', t.hasWan ? t.rx : 0, t.hasWan ? t.tx : 0);
+    drawAttention();
+    headerSub();
+    // daftar kejadian dimuat ulang saat ada perangkat yang berubah keadaan (atau tiap menit)
+    const sig = [...S.routers.values()].map((r) => r.status).join() + '|' + [...S.olts.values()].map((o) => `${o.status}:${o.summary?.online}`).join();
+    if (sig !== S.evSig || Date.now() - (S.evAt || 0) > 60000) {
+      S.evSig = sig;
+      S.evAt = Date.now();
+      loadFeed();
+    }
   }
 
-  function updateList(d) {
-    headerSub();
-    const el = $(`.rrow[data-id="${d.id}"]`);
-    if (!el || !el.classList.contains(d.status)) return drawList();
-    el.innerHTML = rowInner(d);
+  const reorderRows = throttle(() => { if (S.view === 'routers') drawList(); }, 5000);
+  /** Perbarui baris yang sedang tampil saja. Daftar disusun ulang bila ada router baru, dihapus, atau berubah keadaan. */
+  function updateRows(list, before) {
+    if (S.routers.size !== before.size || list.some((d) => { const b = before.get(d.id); return !b || b.status !== d.status || b.name !== d.name; })) return drawList();
+    let drawn = false;
+    for (const d of list) {
+      const el = $(`.rrow[data-id="${d.id}"]`);
+      if (el && setHtmlIfChanged(el, rowInner(d))) drawn = true;
+    }
+    if (drawn) lastHtml.delete($('#f-list'));
+    if (S.routerSort && S.routerSort.k !== 'name') reorderRows(); // diurutkan menurut angka live
   }
 
   const ROUTER_COLS = [
-    ['name', 'Router', ''],
-    ['ping', 'Ping · loss', 'num'],
-    ['cpu', 'CPU', ''],
-    ['ram', 'RAM', ''],
+    ['name', 'Router', '', 1],
+    ['ping', 'Ping', 'num', 1],
+    ['cpu', 'CPU', 'bcell'],
+    ['ram', 'RAM', 'bcell'],
     ['temp', 'Suhu', 'num'],
     ['pppoe', 'PPPoE', 'num'],
     ['hotspot', 'Hotspot', 'num'],
@@ -1056,17 +1295,10 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     ['uptime', 'Uptime', 'num'],
   ];
 
-  function drawRouterHead() {
-    const hd = $('#f-rhead');
-    if (!hd) return;
-    const html = ROUTER_COLS.map(([k, l, cls]) => `<div data-s="${k}" class="${cls}${S.routerSort?.k === k ? ' sorted' : ''}">${l}${S.routerSort?.k === k ? (S.routerSort.dir === 1 ? ' ↑' : ' ↓') : ''}</div>`).join('');
-    if (hd.dataset.h !== html) { hd.innerHTML = html; hd.dataset.h = html; }
-  }
-
   function sortedRouters() {
     const order = { down: 0, unknown: 1, up: 2, disabled: 3 };
-    const f = S.filter.trim().toLowerCase();
-    const st = S.fleet?.status || 'all';
+    const f = (S.fleet.filter || '').trim().toLowerCase();
+    const st = S.fleet.status || 'all';
     const list = [...S.routers.values()]
       .filter((r) => !f || `${r.name} ${r.host} ${r.info?.board || ''}`.toLowerCase().includes(f))
       .filter((r) => st === 'all' || (st === 'up' ? r.status === 'up' : r.status === 'down'));
@@ -1096,15 +1328,12 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     return list.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || a.name.localeCompare(b.name));
   }
 
-  function fmtPing(p, withLoss = true) {
+  const pingCls = (p) => (p.ms === null || p.loss > 0 || p.ms >= PB() ? 'bad' : p.ms >= PW() ? 'warn' : 'ok');
+  function fmtPing(p) {
     if (!p || (p.ms === null && !p.loss)) return '<span class="muted">–</span>';
-    if (p.ms === null) return '<span class="ping bad">timeout</span>';
-    const cls = p.loss > 0 || p.ms >= PB() ? 'bad' : p.ms >= PW() ? 'warn' : 'ok';
-    const ms = p.ms < 10 ? p.ms.toFixed(1) : Math.round(p.ms);
-    return `<span class="ping ${cls}">${ms} ms</span>${withLoss && p.loss > 0 ? `<small class="loss">loss ${p.loss}%</small>` : ''}`;
+    return `<span class="ping ${pingCls(p)}">${p.ms === null ? 'timeout' : fmtMs(p.ms)}</span>`;
   }
 
-  const avgOf = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
   const tempOf = (r) => (isNum(r.resource?.temperature) ? r.resource.temperature : r.resource?.cpuTemperature);
 
   // nilai download & upload dalam satu kartu (tetap dua angka, warna beda)
@@ -1118,32 +1347,23 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     if (!el) return;
     const { all, up, down, pppoe, hotspot: hs, wanCount, hasWan, rx, tx } = fleetTotals();
     const maxBy = (fn) => up.filter((r) => isNum(fn(r))).sort((a, b) => fn(b) - fn(a))[0];
-    const topTemp = maxBy(tempOf);
     const one = all.length === 1 ? all[0] : null;
-    const link = one ? `#/router/${one.id}` : '#/routers';
-    const m = (cls, icon, l, v, sub) =>
-      `<div class="mini v2 click ${cls}" data-go="${link}" role="button" tabindex="0"><div class="mi-top"><span class="l">${l}</span><span class="mi">${icon}</span></div><b>${v}</b><small>${sub || '&nbsp;'}</small></div>`;
+    const link = one ? `href="#/router/${one.id}"` : 'href="#/routers" data-router-status="all"';
+    const names = down.map((r) => r.name);
+    const mem = (r) => pct(r.resource?.memUsed, r.resource?.memTotal);
+    const tc = maxBy((r) => r.resource?.cpu), tm = maxBy(mem), tt = maxBy(tempOf);
+    const c = tc?.resource.cpu, rm = tm ? mem(tm) : null;
+    const t = tt ? `suhu ${fmtTemp(tempOf(tt))}` : '';
     setHtmlIfChanged(el, [
-      m(down.length ? 'hot' : all.length ? 'ok' : '', ICON.router, 'Router online', `${up.length} / ${all.length}`,
-        down.length ? `<span class="t-bad">offline: ${esc(down.map((r) => r.name).join(', '))}</span>` : 'semua online'),
-      m('', ICON.users, 'User aktif', fmtNum(pppoe + hs), `PPPoE ${fmtNum(pppoe)} · Hotspot ${fmtNum(hs)}`),
-      m('', ICON.updown, 'Trafik WAN', duo(hasWan ? rx : null, hasWan ? tx : null), `gabungan ${wanCount} WAN`),
-      (() => {
-        const mem = (r) => pct(r.resource?.memUsed, r.resource?.memTotal);
-        const tc = maxBy((r) => r.resource?.cpu), tm = maxBy(mem);
-        const c = tc?.resource.cpu, rm = tm ? mem(tm) : null;
-        const cls = (isNum(c) && c >= 80) || (isNum(rm) && rm >= 90) ? 'hot' : (isNum(c) && c >= 60) || (isNum(rm) && rm >= 80) ? 'warnc' : isNum(c) ? 'ok' : '';
-        const val = `${isNum(c) ? fmtPct(c) : '–'} <i class="cr-sep">·</i> ${isNum(rm) ? fmtPct(rm) : '–'}`;
-        const t = topTemp ? `suhu ${fmtTemp(tempOf(topTemp))}` : '';
-        const sub = up.length > 1 && tc ? `tertinggi ${esc(tc.name)}${t ? ' · ' + t : ''}` : t || 'CPU · RAM';
-        return m(cls, ICON.cpu, 'CPU · RAM', val, sub);
-      })(),
+      // ada yang mati: kartu langsung membuka daftar yang offline saja
+      kpi(down.length ? 'hot' : '', ICON.router, 'Router online', `${up.length}<i class="of">/${all.length}</i>`,
+        down.length ? `<span class="t-bad" title="${esc(names.join(', '))}">offline: ${esc(names.join(', '))}</span>` : all.length ? 'semua online' : 'belum ada router',
+        down.length && !one ? 'href="#/routers" data-router-status="down"' : link),
+      kpi('', ICON.users, 'User aktif', fmtNum(pppoe + hs), `PPPoE ${fmtNum(pppoe)} · Hotspot ${fmtNum(hs)}`, link),
+      kpi('', ICON.updown, 'Trafik WAN', duo(hasWan ? rx : null, hasWan ? tx : null), hasWan ? `gabungan ${wanCount} WAN` : 'tidak ada data', link),
+      kpi((isNum(c) && c >= 80) || (isNum(rm) && rm >= 90) ? 'hot' : (isNum(c) && c >= 60) || (isNum(rm) && rm >= 80) ? 'warnc' : '', ICON.cpu, 'CPU · RAM',
+        `${fmtPct(c)}<i class="of dotsep">·</i>${fmtPct(rm)}`, up.length > 1 && tc ? `tertinggi ${esc(tc.name)}${t ? ' · ' + t : ''}` : t, link),
     ].join(''));
-    headerSub();
-  }
-
-  function miniBar(p) {
-    return `<div class="mbar"><div class="bar"><i class="${level(p)}" style="width:${isNum(p) ? Math.min(100, p) : 0}%"></i></div><span>${fmtPct(p)}</span></div>`;
   }
 
   // pesan error singkat untuk tabel ("Timeout: router tidak merespon SNMP" -> "Timeout")
@@ -1152,62 +1372,70 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     return t.length > 22 ? t.slice(0, 20) + '…' : t || 'Error';
   }
 
+  const dash = '<span class="muted">–</span>';
+  const cbar = (v) => (isNum(v) ? `<span class="cbar"><b>${fmtPct(v)}</b><i class="bar"><i class="${level(v)}" style="width:${Math.min(100, v)}%"></i></i></span>` : '<span class="cbar"><b class="muted">–</b></span>');
+  /** sel nama perangkat di daftar: titik status, nama, alamat (atau sebab gagal) */
+  const nameCell = (x, title) => `<div class="r-name" title="${esc(title)}"><span class="dot ${x.status}"></span>
+        <span class="r-id"><b>${esc(x.name)}</b><span class="sub mono">${x.status === 'down' && x.last_error ? `<span class="t-bad" title="${esc(x.last_error)}">${esc(shortErr(x.last_error))}</span>` : esc(x.host)}</span></span>
+        <span class="badge ${x.status} r-badge">${STATUS_TXT[x.status] || x.status}</span></div>`;
+
   function rowInner(r) {
     const res = r.resource || {};
-    // Router yang down tetap menampilkan nilai terakhirnya bersama status & badge down
-    const hasData = r.status === 'up' || r.status === 'down' || !!r.updated_at;
     const info = [r.host, r.info?.board, r.info?.ros_version && `RouterOS ${r.info.ros_version}`].filter(Boolean).join(' · ');
     const wanName = r.wan?.names?.length ? r.wan.names.join(' + ') : '';
-    const dash = '<span class="muted">–</span>';
     const p = r.ping;
-    const pingTxt = !p || (p.ms === null && !p.loss) ? dash
-      : p.ms === null ? '<span class="ping bad">timeout</span>'
-      : `<span class="ping ${p.loss > 0 || p.ms >= PB() ? 'bad' : p.ms >= PW() ? 'warn' : 'ok'}">${p.ms < 10 ? p.ms.toFixed(1) : Math.round(p.ms)} ms</span>`;
-    const bar = (v) => (isNum(v) ? `<span class="cbar"><b>${fmtPct(v)}</b><i class="bar"><i class="${level(v)}" style="width:${Math.min(100, v)}%"></i></i></span>` : dash);
-    const sub = r.status === 'down' && r.last_error ? `<span class="err" title="${esc(r.last_error)}">${esc(shortErr(r.last_error))}</span>` : esc(r.host);
-    return `
-      <div class="r-name onu-cell" title="${esc(info)}"><span class="dot ${r.status}"></span>
-        <span class="onu-id"><b>${esc(r.name)}</b><span class="sub mono">${sub}</span></span>
-        <span class="badge ${r.status} r-badge">${STATUS_TXT[r.status] || r.status}</span>
-      </div>
-      <div class="num" data-l="Ping">${pingTxt}${p && p.loss > 0 && p.ms !== null ? ` <span class="t-bad lossx" title="Packet loss">${p.loss}%</span>` : ''}</div>
-      <div data-l="CPU">${hasData ? bar(res.cpu) : dash}</div>
-      <div data-l="RAM">${hasData ? bar(pct(res.memUsed, res.memTotal)) : dash}</div>
-      <div class="num" data-l="Suhu">${hasData ? fmtTemp(tempOf(r)) : dash}</div>
-      <div class="num" data-l="PPPoE">${hasData ? fmtNum(r.counts?.pppoe) : dash}</div>
-      <div class="num" data-l="Hotspot">${hasData ? fmtNum(r.counts?.hotspot) : dash}</div>
-      <div class="num rx" data-l="Download" title="${esc(wanName)}">${hasData && r.uplink ? `↓ ${fmtBps(r.uplink.rx)}` : dash}</div>
-      <div class="num tx" data-l="Upload" title="${esc(wanName)}">${hasData && r.uplink ? `↑ ${fmtBps(r.uplink.tx)}` : dash}</div>
-      <div class="num" data-l="Uptime">${r.status === 'down' ? offFor(r.last_seen) : hasData ? fmtClock(res.uptime) : dash}</div>`;
+    // router yang mati tetap menampilkan nilai terakhirnya, tetapi diredupkan (kelas "old") supaya tidak terbaca live
+    const old = r.status === 'up' ? '' : ' old';
+    const loss = p && p.loss > 0 && p.ms !== null ? ` <small class="t-bad" title="Packet loss">${nf(p.loss)}%</small>` : '';
+    return `${nameCell(r, info)}
+      <div class="num" data-l="Ping">${fmtPing(p)}${loss}</div>
+      <div class="bcell${old}" data-l="CPU">${cbar(res.cpu)}</div>
+      <div class="bcell${old}" data-l="RAM">${cbar(pct(res.memUsed, res.memTotal))}</div>
+      <div class="num${old}" data-l="Suhu">${fmtTemp(tempOf(r))}</div>
+      <div class="num${old}" data-l="PPPoE">${fmtNum(r.counts?.pppoe)}</div>
+      <div class="num${old}" data-l="Hotspot">${fmtNum(r.counts?.hotspot)}</div>
+      <div class="num rx${old}" data-l="Download" title="${esc(wanName)}">${r.uplink ? fmtBps(r.uplink.rx) : dash}</div>
+      <div class="num tx${old}" data-l="Upload" title="${esc(wanName)}">${r.uplink ? fmtBps(r.uplink.tx) : dash}</div>
+      ${r.status === 'down' ? `<div class="num" data-l="Lama offline">${offFor(r.last_seen)}</div>` : `<div class="num" data-l="Uptime">${fmtUptime(res.uptime)}</div>`}`;
   }
 
   function drawList() {
     const box = $('#f-list');
     if (!box) return;
-    drawRouterHead();
+    setHtmlIfChanged($('#f-rhead'), headHtml(ROUTER_COLS, S.routerSort));
     const list = sortedRouters();
-    if ($('#f-count')) $('#f-count').textContent = `(${S.routers.size})`;
     if (!S.routers.size) {
-      box.innerHTML = `<div class="empty-list"><h3>Belum ada router</h3><p class="muted">Tambahkan router MikroTik pertama Anda untuk mulai memantau.</p>
+      box.innerHTML = `<div class="empty-list"><h2>Belum ada router</h2><p class="muted">Tambahkan router MikroTik pertama Anda untuk mulai memantau.</p>
         <button class="btn primary" onclick="document.getElementById('f-add').click()">${ICON.plus}<span>Tambah router</span></button></div>`;
+      lastHtml.delete(box);
       PG.put(box, null);
       return;
     }
     const pg = PG.slice('routers', list, 20);
     PG.on('routers', drawList);
-    box.innerHTML =
-      pg.rows.map((r) => `<a class="rrow ${r.status}" href="#/router/${r.id}" data-id="${r.id}">${rowInner(r)}</a>`).join('') ||
-      `<div class="empty-list muted">Tidak ada router yang cocok.</div>`;
+    setRows(box, pg.rows.map((r) => `<a class="rrow ${r.status}" href="#/router/${r.id}" data-id="${r.id}">${rowInner(r)}</a>`).join('') ||
+      `<div class="empty-list muted">Tidak ada router yang cocok.</div>`);
     PG.put(box, pg);
   }
 
-
+  /** Data grafik realtime gabungan: pertama kali lengkap (30 menit), berikutnya hanya titik terbaru */
+  async function fleetRealtime(live) {
+    const old = live ? S.fleetRt : null;
+    const from = old?.rows.length ? old.rows[old.rows.length - 1].t - old.bucket * 3 : 0;
+    const d = await api('GET', `/api/fleet/realtime${from ? `?since=${from}` : ''}`);
+    if (from && d.bucket === old.bucket) {
+      const t0 = d.rows.length ? d.rows[0].t : Infinity;
+      const oldest = (d.rows.length ? d.rows : old.rows).at(-1).t - 1800;
+      d.rows = [...old.rows.filter((r) => r.t < t0 && r.t >= oldest), ...d.rows];
+    }
+    return (S.fleetRt = d);
+  }
 
   async function renderFleetCharts(live, group = 'all') {
     const range = S.fleet.range;
     const doRouter = group === 'all' || group === 'router';
     const doOlt = group === 'all' || group === 'olt';
-    if (!live) for (const k of ['fwan', 'fusers', 'fres', 'ftemp', 'fping', 'fonl']) { S.charts[k]?.destroy(); delete S.charts[k]; }
+    if (!live) for (const k of ['fwan', 'fusers', 'fonl']) { S.charts[k]?.destroy(); delete S.charts[k]; }
     if (!live) {
       scheduleCharts(range, () => {
         if (S.view === 'fleet' && S.fleet.range === range) renderFleetCharts(true, 'all');
@@ -1220,13 +1448,13 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       let h;
       try {
         if (range === 'rt') {
-          const rt = await api('GET', '/api/fleet/realtime');
+          const rt = await fleetRealtime(live);
           h = { bucket: rt.bucket, since: null, resource: rt.rows, wan: rt.rows };
         } else {
           h = await api('GET', `/api/fleet/history?range=${range}`);
         }
       } catch (e) {
-        if (!live) setChartLoading(['fc-wan', 'fc-users', 'fc-onl'], false);
+        if (!live) { setChartLoading(['fc-wan', 'fc-users', 'fc-onl'], false); chartFail(['fc-wan', 'fc-users', 'fc-onl']); }
         return;
       }
       if (!live) setChartLoading(['fc-wan', 'fc-users'], false);
@@ -1235,11 +1463,11 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       const r = fillTimeline({ bucket: h.bucket, since: h.since, offset: h.offset, rows: h.resource });
       const wl = w.map((x) => labelFn(x.t));
       const rl = r.map((x) => labelFn(x.t));
-      setChart('fwan', 'fc-wan', wl, trafficSets(w), fmtBps, { wide: true, legendBottom: true });
-      const ft = fleetTotals();
-      trafficStats('#f-tstats', w, h.bucket, range, { rx: ft.hasWan ? ft.rx : 0, tx: ft.hasWan ? ft.tx : 0 }, 'Semua WAN', true);
-      setChart('fusers', 'fc-users', rl, [ds('PPPoE', r.map((x) => x.pppoe), '--rx'), ds('Hotspot', r.map((x) => x.hotspot), '--c4')], (v) => (isNum(v) ? fmtNum(Math.round(v)) : '–'), { y: { ticks: { precision: 0 } } });
-      usersStat('fc-users-stat', r);
+      const none = S.routers.size ? {} : { emptyText: 'Belum ada router' };
+      setChart('fwan', 'fc-wan', wl, trafficSets(w), fmtBps, { wide: true, ...none });
+      trafficStrip('f-tstats', w, h.bucket, range);
+      setChart('fusers', 'fc-users', rl, [ds('PPPoE', r.map((x) => x.pppoe), '--rx'), ds('Hotspot', r.map((x) => x.hotspot), '--c4')], (v) => (isNum(v) ? fmtNum(Math.round(v)) : '–'), { y: { ticks: { precision: 0 } }, ...none });
+      usersStat('fc-users-stat', r, fleetTotals().up.length > 0);
     }
     if (doOlt) {
       if (S.olts.size) {
@@ -1247,39 +1475,29 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         const oh = await api('GET', `/api/olt-fleet/history?range=${hr}`).catch(() => null);
         if (!live) setChartLoading(['fc-onl'], false);
         if (!oh || S.view !== 'fleet' || S.fleet.range !== range) return;
+        // riwayat jumlah ONU disimpan per menit selama 30 hari: rentang yang tidak tersedia ditulis apa adanya
+        const note = $('#fc-onl-note');
+        if (note) note.textContent = hr === range ? '' : RANGE_TXT[hr];
         const orows = fillTimeline(oh);
         const ol = orows.map((x) => axisLabel(x.t, hr));
         setChart('fonl', 'fc-onl', ol, [ds('Online', orows.map((x) => x.online), '--ok-dot'), ds('Total', orows.map((x) => x.total), '--muted')], (v) => (isNum(v) ? fmtNum(Math.round(v)) : '–'), { y: { ticks: { precision: 0 } } });
-        const on = orows.map((x) => x.online).filter(isNum);
-        statBox('fc-onl-stat', on.length ? [['Sekarang', fmtNum(on[on.length - 1])], ['Terendah', fmtNum(Math.min(...on)), Math.min(...on) < Math.max(...on) ? 'warn' : ''], ['Tertinggi', fmtNum(Math.max(...on))]] : []);
+        onlStat('fc-onl-stat', orows, [...S.olts.values()].some((o) => o.status === 'up'));
       } else if (!live) setChartLoading(['fc-onl'], false);
     }
   }
 
-  // CPU & RAM: skala Y menyesuaikan data (tidak selalu 0–100%) + ringkasan di kepala kartu
-  function resChart(key, canvasId, labels, rows, memLabel = 'RAM') {
-    const cpu = rows.map((x) => (isNum(x.cpu) ? x.cpu : null));
-    const mem = rows.map((x) => (isNum(x.mem) ? x.mem : null));
-    const all = [...cpu, ...mem].filter(isNum);
-    const top = all.length ? Math.max(...all) : 0;
-    let max = Math.min(100, Math.max(20, Math.ceil((top * 1.3 + 2) / 10) * 10));
-    const stp = max <= 20 ? 5 : max <= 60 ? 10 : 20;
-    max = Math.min(100, Math.ceil(max / stp) * stp);
-    const f = (v) => (isNum(v) ? `${Math.round(v)}%` : '–');
-    const cd = ds('CPU', cpu, '--accent'), md = ds(memLabel, mem, '--c3');
-    cd.unit = md.unit = '%';
-    setChart(key, canvasId, labels, [cd, md], (v) => (isNum(v) ? `${Math.round(v)}` : '–'),
-      { y: { min: 0, max, ticks: { stepSize: stp } } });
-    const st = document.getElementById(`${canvasId}-stat`);
-    if (st) {
-      const c = cpu.filter(isNum);
-      const m = mem.filter(isNum);
-      const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
-      const cls = (v) => (v >= 90 ? 'bad' : v >= 75 ? 'warn' : '');
-      st.innerHTML = c.length
-        ? `<span><small>CPU rata-rata</small><b>${f(avg(c))}</b></span><span class="${cls(Math.max(...c))}"><small>CPU maks</small><b>${f(Math.max(...c))}</b></span>${m.length ? `<span class="${cls(avg(m))}"><small>${memLabel}</small><b>${f(m[m.length - 1] ?? avg(m))}</b></span>` : ''}`
-        : '';
-    }
+  /** sumbu data dengan angka bulat dalam satu satuan (0 · 100 · 200 · 300 GB), bukan 93,1 · 186 · 279 */
+  function byteAxis(values) {
+    const top = Math.max(0, ...values.filter(isNum));
+    if (!top) return { ticks: { maxTicksLimit: 5 } };
+    const names = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.min(names.length - 1, Math.floor(Math.log(top) / Math.log(1024)));
+    const unit = 1024 ** i;
+    const raw = top / unit / 4;
+    const mag = 10 ** Math.floor(Math.log10(raw));
+    const step = [1, 2, 2.5, 5, 10].find((m) => m * mag >= raw * 0.999) * mag;
+    const dec = step >= 1 && step % 1 === 0 ? 0 : step * 10 % 1 === 0 ? 1 : 2;
+    return { max: Math.ceil(top / unit / step) * step * unit, ticks: { stepSize: step * unit, callback: (v) => (v ? `${nf(v / unit, dec)} ${names[i]}` : '0') } };
   }
 
   // pemakaian WAN per hari: batang download & upload terpisah
@@ -1293,13 +1511,15 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     for (let i = 0; i < days; i++) { const t = d.since + i * 86400; rows.push(by.get(t) || { t, rx: null, tx: null }); }
     const lab = rows.map((r) => { const x = new Date(r.t * 1000); return `${x.getDate()}/${x.getMonth() + 1}`; });
     const bar = (label, key, cv) => { const c = cssVar(cv); return { type: 'bar', label: T(label), data: rows.map((r) => r[key]), backgroundColor: c + 'cc', borderRadius: 4, maxBarThickness: 18, yAxisID: 'y' }; };
-    setChart('daily', 'c-daily', lab, [bar('Download', 'rx', '--rx'), bar('Upload', 'tx', '--tx')], (v) => (isNum(v) ? fmtBytes(v) : '–'), { y: { ticks: { maxTicksLimit: 5 } }, emptyText: 'Belum ada data pemakaian WAN' });
-    if ($('#c-daily-sub')) $('#c-daily-sub').textContent = `Total data WAN per hari · ${days} hari terakhir`;
-    const rx = rows.map((r) => r.rx).filter(isNum), tx = rows.map((r) => r.tx).filter(isNum);
+    setChart('daily', 'c-daily', lab, [bar('Download', 'rx', '--rx'), bar('Upload', 'tx', '--tx')], fmtBytes, { y: byteAxis(rows.flatMap((r) => [r.rx, r.tx])), emptyText: 'Belum ada data pemakaian WAN' });
+    const note = $('#c-daily-note');
+    if (note) note.textContent = `${days} hari terakhir`;
     const last = rows[rows.length - 1];
-    const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
-    const f = (v) => (isNum(v) ? fmtBytes(v) : '–');
-    statBox('c-daily-stat', rx.length ? [['Hari ini ↓', f(last.rx)], ['Hari ini ↑', f(last.tx)], ['Rata-rata ↓', f(avg(rx))], ['Rata-rata ↑', f(avg(tx))]] : []);
+    // rata-rata per hari: hari ini belum lengkap, jadi tidak ikut dihitung (kecuali baru ada hari ini)
+    const full = rows.slice(0, -1).filter((r) => isNum(r.rx));
+    const src = full.length ? full : [last];
+    const avg = (k) => { const a = src.map((r) => r[k]).filter(isNum); return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null; };
+    statBox('c-daily-stat', rows.some((r) => isNum(r.rx)) ? [['Hari ini', duoRows(last.rx, last.tx, fmtBytes)], ['Rata-rata per hari', duoRows(avg('rx'), avg('tx'), fmtBytes)]] : []);
   }
 
   // CPU & RAM (%) + suhu (°C, sumbu kanan) dalam satu grafik
@@ -1326,7 +1546,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       tds.unit = '°C';
       sets.push(tds);
     }
-    setChart(key, canvasId, labels, sets, (v) => (isNum(v) ? `${Math.round(v)}` : '–'),
+    setChart(key, canvasId, labels, sets, (v) => (isNum(v) ? `${Math.round(v)}%` : '–'),
       { y: { min: 0, max, ticks: { stepSize: stp } }, ...(hasTemp ? { yt: tempAxis(temp).y } : {}) });
     const c = cpu.filter(isNum), m = mem.filter(isNum), t = temp.filter(isNum);
     const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
@@ -1345,20 +1565,13 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const el = document.getElementById(id);
     if (el) el.innerHTML = items.map(([l, v, c]) => `<span class="${c || ''}"><small>${l}</small><b>${v}</b></span>`).join('');
   }
-  function usersStat(id, rows) {
+  function usersStat(id, rows, live = true) {
     const last = (k) => { for (let i = rows.length - 1; i >= 0; i--) if (isNum(rows[i][k])) return rows[i][k]; return null; };
     const tot = rows.map((x) => (isNum(x.pppoe) || isNum(x.hotspot) ? (x.pppoe || 0) + (x.hotspot || 0) : null)).filter(isNum);
     const f = (v) => (isNum(v) ? fmtNum(Math.round(v)) : '–');
-    statBox(id, tot.length ? [['PPPoE', f(last('pppoe'))], ['Hotspot', f(last('hotspot'))], ['Total', f(isNum(last('pppoe')) || isNum(last('hotspot')) ? (last('pppoe') || 0) + (last('hotspot') || 0) : null)]] : []);
+    const now = (v) => (live ? f(v) : '–');
+    statBox(id, tot.length ? [['PPPoE', now(last('pppoe'))], ['Hotspot', now(last('hotspot'))], ['Total', now(isNum(last('pppoe')) || isNum(last('hotspot')) ? (last('pppoe') || 0) + (last('hotspot') || 0) : null)]] : []);
   }
-  function tempStat(id, vals) {
-    const v = vals.filter(isNum);
-    const f = (x) => (isNum(x) ? `${(Math.round(x * 10) / 10).toString().replace('.', ',')}°C` : '–');
-    const cls = (x) => (x >= 70 ? 'bad' : x >= 60 ? 'warn' : '');
-    const avg = v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
-    statBox(id, v.length ? [['Rata-rata', f(avg), cls(avg)], ['Maks', f(Math.max(...v)), cls(Math.max(...v))], ['Min', f(Math.min(...v))]] : []);
-  }
-
   function pingChart(key, canvasId, labels, rows) {
     const ms = rows.map((x) => (isNum(x.ping_ms) ? x.ping_ms : null));
     const loss = rows.map((x) => (isNum(x.ping_loss) && x.ping_loss > 0 ? x.ping_loss : null));
@@ -1371,33 +1584,30 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       barPercentage: 1, categoryPercentage: 1, maxBarThickness: 6,
     };
     lat.order = 1;
-    const fmtMs = (v) => (isNum(v) ? `${v < 10 ? (Math.round(v * 10) / 10).toString().replace('.', ',') : Math.round(v)} ms` : '–');
-    setChart(key, canvasId, labels, [lat, lossDs], fmtMs, { y1: true, legendBottom: true });
-    // ringkasan di kepala kartu
-    const st = document.getElementById(`${canvasId}-stat`);
-    if (st) {
-      const v = ms.filter(isNum);
-      const lv = rows.map((x) => x.ping_loss).filter(isNum);
-      const avgMs = v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
-      const avgLoss = lv.length ? lv.reduce((a, b) => a + b, 0) / lv.length : null;
-      st.innerHTML = v.length
-        ? `<span><small>Rata-rata</small><b>${fmtMs(avgMs)}</b></span><span><small>Maks</small><b>${fmtMs(Math.max(...v))}</b></span><span class="${avgLoss > 0 ? 'bad' : 'ok'}"><small>Loss</small><b>${(Math.round(avgLoss * 10) / 10).toString().replace('.', ',')}%</b></span>`
-        : '';
-    }
+    setChart(key, canvasId, labels, [lat, lossDs], fmtMs, { y1: true });
+    // rata-rata loss di bawah 1% wajar di link nirkabel/VPN; kuning mulai 1%, merah mulai 5%
+    const v = ms.filter(isNum);
+    const lv = rows.map((x) => x.ping_loss).filter(isNum);
+    const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+    const loss1 = mean(lv);
+    statBox(`${canvasId}-stat`, v.length || lv.length ? [
+      ['Rata-rata', fmtMs(mean(v))], ['Maks', v.length ? fmtMs(Math.max(...v)) : '–'],
+      ['Loss', isNum(loss1) ? `${nf(loss1, dec1(loss1) || (loss1 > 0 && loss1 < 0.1) ? 1 : 0)}%` : '–', !isNum(loss1) ? '' : loss1 >= 5 ? 'bad' : loss1 >= 1 ? 'warn' : 'ok'],
+    ] : []);
   }
 
 
   /* ================= detail router ================= */
   async function renderDetail(id) {
     S.view = 'detail';
-    if (S.detail.id !== id) { S.detail = { id, range: S.detail.range || 'rt', ifaceId: null, ifacePicked: false }; PG.reset('rev'); PG.reset('ifaces'); }
+    if (S.detail.id !== id) { S.detail = { id, range: S.detail.range, ifaceId: null, ifacePicked: false }; PG.reset('rev'); PG.reset('ifaces'); }
     const r = S.routers.get(id);
     if (!r) {
-      $('#view').innerHTML = `<div class="page"><a href="#/routers">← Kembali</a><div class="card">Router tidak ditemukan.</div></div>`;
+      $('#view').innerHTML = `<div class="page"><div class="card err-box"><b>Router tidak ditemukan.</b><p class="muted">Mungkin sudah dihapus.</p><a class="btn primary" href="#/routers">Lihat router</a></div></div>`;
       return;
     }
     $('#view').innerHTML = `
-      <div class="page">
+      <div class="page" id="d-page">
         <div class="card rbar">
           <div class="rbar-ic" id="d-ic">${ICON.router}</div>
           <div class="rbar-t">
@@ -1414,46 +1624,42 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
             </div>
           </div>
         </div>
-        <div class="err-bar" id="d-err"></div>
+        <div class="note-bar" id="d-note"></div>
         <div class="dgrid">
-          <div class="minis" id="d-kpis"></div>
+          <div class="kpis two" id="d-kpis"></div>
           <div class="card sys">
-            <div class="card-head"><div><h3>MikroTik</h3><div class="sub" id="d-model"></div></div></div>
-            <div class="inset">
-              <div class="inset-row"><span class="l">${ICON.tag}Identity</span><b id="d-sys-name">–</b></div>
-              <div class="inset-row"><span class="l">${ICON.pulse}Uptime</span><b class="mono" id="d-uptime">–</b></div>
-            </div>
-            <div class="sbars" id="d-bars"></div>
+            <div class="card-head"><h2>Perangkat</h2><span class="muted small" id="d-model"></span></div>
+            <div class="sbars old-able" id="d-bars"></div>
             <div class="srows" id="d-rows"></div>
           </div>
         </div>
         <div class="traffic-row">
           <div class="card chart-card tchart">
-            <div class="card-head nowrap"><h3>Network Traffic</h3>
+            <div class="card-head"><h2>Trafik interface</h2>
               <div class="head-tools"><label class="range-pick iface-pick" title="Interface">${ICON.router}<select id="d-iface"></select></label>
-              <label class="range-pick" title="Rentang waktu untuk semua grafik di halaman ini">${ICON.clock}<select id="d-range">${RANGES.map(([k, l]) => `<option value="${k}" ${S.detail.range === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div></div>
+              ${rangeSelect('d-range', RANGES, S.detail.range)}</div></div>
             <div class="chart-box"><canvas id="c-traffic"></canvas></div>
           </div>
           <div class="card tstats" id="d-tstats"></div>
         </div>
         <div class="chart-grid fgrid">
-          <div class="card chart-card"><div class="card-head"><h3>CPU & RAM</h3></div><div class="chart-box"><canvas id="c-res"></canvas></div><div class="chart-foot"><div class="pstat" id="c-res-stat"></div></div></div>
-          <div class="card chart-card"><div class="card-head"><h3>Pemakaian Harian</h3></div><div class="chart-box"><canvas id="c-daily"></canvas></div><div class="chart-foot"><div class="pstat" id="c-daily-stat"></div></div></div>
-          <div class="card chart-card"><div class="card-head"><h3>User Aktif</h3></div><div class="chart-box"><canvas id="c-users"></canvas></div><div class="chart-foot"><div class="pstat" id="c-users-stat"></div></div></div>
-          <div class="card chart-card"><div class="card-head"><h3>Ping</h3></div><div class="chart-box"><canvas id="c-ping"></canvas></div><div class="chart-foot"><div class="pstat" id="c-ping-stat"></div></div></div>
+          <div class="card chart-card"><div class="card-head"><h2>CPU & RAM</h2></div><div class="chart-box"><canvas id="c-res"></canvas></div><div class="chart-foot"><div class="pstat" id="c-res-stat"></div></div></div>
+          <div class="card chart-card"><div class="card-head"><h2>Pemakaian harian</h2><span class="muted small" id="c-daily-note"></span></div><div class="chart-box"><canvas id="c-daily"></canvas></div><div class="chart-foot"><div class="pstat" id="c-daily-stat"></div></div></div>
+          <div class="card chart-card"><div class="card-head"><h2>User aktif</h2></div><div class="chart-box"><canvas id="c-users"></canvas></div><div class="chart-foot"><div class="pstat" id="c-users-stat"></div></div></div>
+          <div class="card chart-card"><div class="card-head"><h2>Ping</h2></div><div class="chart-box"><canvas id="c-ping"></canvas></div><div class="chart-foot"><div class="pstat" id="c-ping-stat"></div></div></div>
         </div>
         <div class="card">
           <div class="card-head if-head">
-            <h3>Interface</h3>
-            <button class="btn" id="d-if-set" title="Atur interface" aria-label="Atur interface">${ICON.gear}<span>Atur interface</span></button>
+            <h2>Interface</h2>
+            <button class="btn sm" id="d-if-set" title="Atur interface" aria-label="Atur interface">${ICON.gear}<span>Atur interface</span></button>
           </div>
           <div class="table-wrap"><table class="iftable">
-            <thead><tr><th>Interface</th><th class="hide-sm">Tipe</th><th>Status</th><th class="num">↓ Download</th><th class="num">↑ Upload</th></tr></thead>
-            <tbody id="d-ifaces"></tbody>
+            <thead><tr><th>Interface</th><th class="hide-sm">Tipe</th><th>Status</th><th class="num">↓ Masuk (Rx)</th><th class="num">↑ Keluar (Tx)</th></tr></thead>
+            <tbody id="d-ifaces" class="old-able"></tbody>
           </table></div>
         </div>
         <div class="card list-card">
-          <div class="card-head"><h3>Riwayat Kejadian</h3></div>
+          <div class="card-head"><h2>Riwayat kejadian</h2></div>
           <div id="d-events" class="evlist"><div class="empty-list muted">Memuat…</div></div>
         </div>
       </div>`;
@@ -1486,7 +1692,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     document.addEventListener('click', outside);
     initPickers($('#view'));
     $('#d-range').onchange = (e) => {
-      S.detail.range = e.target.value;
+      S.detail.range = keepRange('detail', e.target.value);
       renderCharts();
     };
     $('#d-iface').onchange = (e) => {
@@ -1499,59 +1705,69 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     renderCharts();
   }
 
-  // uptime gaya "1d 22:38:56"
-  function fmtClock(sec) {
-    if (!isNum(sec)) return '–';
-    const d = Math.floor(sec / 86400);
-    const p = (n) => String(n).padStart(2, '0');
-    return `${d ? d + 'd ' : ''}${p(Math.floor((sec % 86400) / 3600))}:${p(Math.floor((sec % 3600) / 60))}:${p(Math.floor(sec % 60))}`;
+  /** pita keterangan saat perangkat tidak bisa dibaca: sejak kapan, sebabnya, dan arti angka yang redup */
+  function offNote(x, what) {
+    if (x.status === 'down') {
+      return `${ICON.alert}<span><b>${what} offline${x.last_seen ? ` sejak ${fmtWhen(x.last_seen)}` : ''}.</b>${x.last_error ? ` <span>${esc(T(x.last_error).replace(/\.$/, ''))}.</span>` : ''}${x.last_seen ? ' <span>Angka yang redup adalah data terakhir sebelum offline.</span>' : ''}</span>`;
+    }
+    if (x.status === 'disabled') return `${ICON.alert}<span><b>${what} ini tidak dipantau.</b> <span>Polling dimatikan, jadi angka di halaman ini adalah data terakhir.</span></span>`;
+    return '';
   }
 
   function detailHeader(r) {
     const i = r.info || {};
     const res = r.resource || {};
+    $('#d-page').classList.toggle('dev-off', r.status !== 'up');
     $('#d-name').textContent = r.name;
     $('#d-ic').className = `rbar-ic ${r.status}`;
     const dSt = STATUS_TXT[r.status] || r.status;
     $('#d-badge').innerHTML = `<span class="st-pill ${r.status}" title="${dSt}" aria-label="${dSt}"><i class="st-dot"></i><span class="st-txt">${dSt}</span></span>`;
     $('#d-host').textContent = `${r.host}:${r.port}`;
     $('#d-model').textContent = [i.board || i.model, i.ros_version && `RouterOS ${i.ros_version}`].filter(Boolean).join(' · ') || 'Menunggu data router…';
-    $('#d-sys-name').textContent = i.sys_name || r.name;
-    $('#d-uptime').textContent = fmtClock(res.uptime);
     const memP = pct(res.memUsed, res.memTotal);
     const diskP = pct(res.diskUsed, res.diskTotal);
-    const temp = isNum(res.temperature) ? res.temperature : res.cpuTemperature;
-    const tempCls = !isNum(temp) ? '' : temp >= 70 ? 'bad' : temp >= 60 ? 'warn' : '';
+    const temp = tempOf(r);
+    // kolom label, lintasan, dan angka sama lebar di ketiga baris supaya panjang batangnya bisa dibandingkan
     const sb = (l, p, size) =>
-      `<div class="sbar"><span class="l">${l}</span><div class="bar"><i class="${level(p)}" style="width:${isNum(p) ? Math.min(100, p) : 0}%"></i></div><b class="mono">${size ? `<span class="sz">${size}</span>` : ''}${fmtPct(p)}</b></div>`;
+      `<div class="sbar"><span class="l">${l}</span><div class="bar"><i class="${level(p)}" style="width:${isNum(p) ? Math.min(100, p) : 0}%"></i></div><b>${fmtPct(p)}</b><small>${size}</small></div>`;
     const size = (u, t) => (isNum(u) && isNum(t) ? `${fmtBytes(u)} / ${fmtBytes(t)}` : '');
-    $('#d-bars').innerHTML = sb('CPU', res.cpu) + sb('Memori', memP, size(res.memUsed, res.memTotal)) + sb('Penyimpanan', diskP, size(res.diskUsed, res.diskTotal));
-    const row = (l, v) => `<div class="srow"><span>${l}</span><b class="mono">${v}</b></div>`;
-    const tTxt = isNum(temp) ? `<span class="${tempCls ? 't-' + (tempCls === 'bad' ? 'bad' : 'warn') : ''}">${fmtTemp(temp)}</span>` : '–';
+    setHtmlIfChanged($('#d-bars'), sb('CPU', res.cpu, isNum(res.cpuCount) && res.cpuCount > 1 ? `${res.cpuCount} core` : '') + sb('Memori', memP, size(res.memUsed, res.memTotal)) + sb('Penyimpanan', diskP, size(res.diskUsed, res.diskTotal)));
+    const row = (l, v, old) => `<div class="srow${old ? ' old-able' : ''}"><span>${l}</span><b>${v}</b></div>`;
+    const tCls = !isNum(temp) ? '' : temp >= 70 ? 't-bad' : temp >= 60 ? 't-warn' : '';
     const cpuT = isNum(res.temperature) && isNum(res.cpuTemperature) ? ` · CPU ${fmtTemp(res.cpuTemperature)}` : '';
-    $('#d-rows').innerHTML = row('Suhu', tTxt + cpuT) + row('Tegangan', fmtVolt(res.voltage));
-    $('#d-err').textContent = r.status === 'down' && r.last_error ? r.last_error : '';
+    setHtmlIfChanged($('#d-rows'), row('Nama perangkat', esc(i.sys_name || '–'))
+      + (r.status === 'down' ? row('Lama offline', offFor(r.last_seen)) : row('Uptime', fmtUptime(res.uptime), true))
+      + row('Suhu', `<span class="${tCls}">${fmtTemp(temp)}</span>${cpuT}`, true) + row('Tegangan', fmtVolt(res.voltage), true)
+      + row('Serial', esc(i.serial || '–')));
+    setHtmlIfChanged($('#d-note'), offNote(r, 'Router'));
+  }
+
+  /** persen SLA dibulatkan ke bawah: 99,996% tidak boleh tampil sebagai 100% */
+  const fmtSla = (v) => (isNum(v) ? `${v >= 100 ? '100' : nf(Math.floor(v * 100) / 100, 2)}%` : '–');
+  /** SLA 30 hari beserta cakupan datanya, supaya "100%" dari beberapa jam data tidak menyesatkan */
+  function slaCard(r) {
+    const v = r.sla?.d30;
+    const days = isNum(r.sla?.cover) ? r.sla.cover / 86400 : null; // null: server versi lama
+    const span = days === null || days >= 29 ? '30 hari' : days >= 1 ? `dari ${Math.floor(days)} hari data` : `baru ${Math.max(1, Math.round(days * 24))} jam data`;
+    const cls = !isNum(v) || (days !== null && days < 1) ? '' : v >= 99.5 ? '' : v >= 98 ? 'warnc' : 'hot';
+    return kpi(cls, ICON.clock, 'Uptime SLA', fmtSla(v), r.sla ? `${span}${days === null || days >= 1 ? ` · 24 jam ${fmtSla(r.sla.d1)}` : ''}` : 'menghitung…');
   }
 
   function detailKpis(r) {
     const p = r.ping;
-    const wan = r.wan?.names?.length ? r.wan.names.join(' + ') : 'WAN belum terdeteksi';
-    const m = (cls, icon, l, v, sub) =>
-      `<div class="mini v2 ${cls}"><div class="mi-top"><span class="l">${l}</span><span class="mi">${icon}</span></div><b>${v}</b><small>${sub || '&nbsp;'}</small></div>`;
-    const todayB = r.today ? r.today.rx + r.today.tx : null;
-    const sla = r.sla?.d30;
-    const slaCls = !isNum(sla) ? '' : sla >= 99.5 ? 'ok' : sla >= 98 ? 'warnc' : 'hot';
-    const fmtSla = (v) => (isNum(v) ? `${v >= 99.995 ? '100' : v.toFixed(2).replace('.', ',')}%` : '–');
-    const pingCls = !p ? '' : p.ms === null || p.loss > 0 || p.ms >= PB() ? 'hot' : p.ms >= PW() ? 'warnc' : '';
-    const lossTxt = p && isNum(p.loss) ? `<span class="${p.loss > 0 ? 't-bad' : ''}">loss ${p.loss}%</span>` : '';
-    $('#d-kpis').innerHTML = [
-      m('', ICON.updown, 'Trafik WAN', duo(r.uplink?.rx, r.uplink?.tx), esc(wan)),
-      m('', ICON.swap, 'Pemakaian hari ini', duo(r.today?.rx, r.today?.tx, fmtBytes), isNum(todayB) ? `total ${fmtBytes(todayB)}` : 'sejak 00:00'),
-      m('', ICON.users, 'User PPPoE', fmtNum(r.counts?.pppoe), 'sesi aktif'),
-      m('', ICON.wifi, 'User Hotspot', fmtNum(r.counts?.hotspot), r.counts?.hotspotSource === 'queue' ? 'perkiraan via queue' : 'sesi aktif'),
-      m(pingCls, ICON.pulse, 'Ping', p ? fmtPing(p, false) : '–', p ? `${lossTxt}${lossTxt ? ' · ' : ''}${p.method === 'icmp' ? `ICMP${p.target && p.target !== r.host ? ` ${esc(p.target)}` : ''}` : 'SNMP'}` : 'server → router'),
-      m(slaCls, ICON.clock, 'Uptime SLA', fmtSla(sla), r.sla ? `30 hari · 24 jam ${fmtSla(r.sla.d1)}` : 'menghitung…'),
-    ].join('');
+    const wan = r.wan?.names?.length ? esc(r.wan.names.join(' + ')) : 'WAN belum terdeteksi';
+    const today = r.today ? r.today.rx + r.today.tx : null;
+    const old = r.status === 'up' ? '' : 'old';
+    const via = !p ? 'server → router' : p.method === 'icmp' ? `ICMP${p.target && p.target !== r.host ? ` ${esc(p.target)}` : ''}` : 'SNMP';
+    setHtmlIfChanged($('#d-kpis'), [
+      kpi(old, ICON.updown, 'Trafik WAN', duo(r.uplink?.rx, r.uplink?.tx), wan),
+      kpi('', ICON.swap, 'Pemakaian hari ini', duo(r.today?.rx, r.today?.tx, fmtBytes), isNum(today) ? `total ${fmtBytes(today)}` : 'sejak 00:00'),
+      kpi(old, ICON.users, 'User PPPoE', fmtNum(r.counts?.pppoe), 'sesi aktif'),
+      kpi(old, ICON.wifi, 'User Hotspot', fmtNum(r.counts?.hotspot), r.counts?.hotspotSource === 'queue' ? 'perkiraan via queue' : 'sesi aktif'),
+      kpi(!p ? '' : { bad: 'hot', warn: 'warnc' }[pingCls(p)] || '', ICON.pulse, 'Ping', p ? (p.ms === null ? 'timeout' : big(fmtMs(p.ms))) : '–',
+        [p && isNum(p.loss) ? `<span class="${p.loss > 0 ? 't-bad' : ''}">loss ${nf(p.loss)}%</span>` : '', via].filter(Boolean).join(' · ')),
+      slaCard(r),
+    ].join(''));
   }
 
   function detailIfaces(r) {
@@ -1572,9 +1788,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         </tr>`
       )
       .join('');
-    $('#d-ifaces').innerHTML =
-      rows ||
-      `<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Belum ada interface yang dipantau. Klik <b>Atur interface</b> untuk memilih.</td></tr>`;
+    setHtmlIfChanged($('#d-ifaces'), rows ||
+      `<tr><td colspan="5" class="muted td-empty">Belum ada interface yang dipantau. Klik <b>Atur interface</b> untuk memilih.</td></tr>`);
 
     // isi pilihan interface untuk grafik
     const sel = $('#d-iface');
@@ -1586,37 +1801,11 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     }
     if (prevIf !== null && prevIf !== S.detail.ifaceId && S.charts.traffic) renderCharts('traffic');
 
-    // status WAN
-    const w = r.wan || {};
-    const names = (w.names || []).join(' + ');
-    if ($('#d-wan-info')) $('#d-wan-info').textContent =
-      w.mode === 'manual'
-        ? `WAN manual: ${names || 'belum dipilih'}`
-        : w.detected
-          ? `WAN otomatis dari default route 0.0.0.0/0: ${names}`
-          : names
-            ? `WAN: ${names} (terakhir terdeteksi) · default route belum terbaca`
-            : 'Mendeteksi WAN dari default route…';
     const opts = mon.map((f) => `<option value="${f.id}" ${f.id === S.detail.ifaceId ? 'selected' : ''}>${esc(f.name)}${f.is_uplink ? ' (WAN)' : ''}</option>`).join('');
     if (sel.dataset.opts !== opts) {
       sel.innerHTML = opts || '<option>Tidak ada interface dipantau</option>';
       sel.dataset.opts = opts;
       syncPicker(sel);
-    }
-  }
-
-  async function onIfaceToggle(e) {
-    const mon = e.target.closest('[data-mon]');
-    const up = e.target.closest('[data-up]');
-    if (e.type === 'change' && mon) {
-      try {
-        await api('PUT', `/api/interfaces/${mon.dataset.mon}`, { monitored: mon.checked });
-      } catch (err) { toast(err.message, true); mon.checked = !mon.checked; }
-    } else if (e.type === 'click' && up && !up.disabled) {
-      try {
-        const res = await api('PUT', `/api/interfaces/${up.dataset.up}`, { is_uplink: !up.classList.contains('on') });
-        if (res.switchedManual) toast('Deteksi WAN otomatis dimatikan karena WAN dipilih manual');
-      } catch (err) { toast(err.message, true); }
     }
   }
 
@@ -1628,6 +1817,15 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const b = $('[data-cur="tx"]', el);
     if (a) a.textContent = fmtBps(rx);
     if (b) b.textContent = fmtBps(tx);
+  }
+
+  /** satu baris riwayat kejadian */
+  const evLine = (dot, ts, title, text) =>
+    `<div class="ev"><span class="dot ${dot}"></span><span class="ev-t">${fmtTime(ts, true)}</span><b>${title}</b><span class="ev-m">${text || ''}</span></div>`;
+  /** "offline 00:12:33": jarak ke kejadian mati sebelumnya (daftar urut dari yang terbaru) */
+  function downFor(rows, i, type) {
+    const d = rows.slice(i + 1).find((e) => e.type === type && e.idx === rows[i].idx);
+    return d ? `offline ${fmtUptime(rows[i].ts - d.ts)}` : '';
   }
 
   async function loadRouterEvents(id) {
@@ -1643,11 +1841,12 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       if (pg.p !== p) return loadRouterEvents(id);
       const rows = res.rows;
       PG.put(box, pg);
-      const TXT = { down: 'Offline', up: 'Online kembali', wan: 'WAN berpindah' };
-      box.innerHTML = rows.length
-        ? rows.map((e) => `<div class="ev ${e.type === 'up' ? 'online' : e.type === 'down' ? 'offline' : 'wan'}"><span class="dot ${e.type === 'down' ? 'down' : e.type === 'up' ? 'up' : 'warn'}"></span>
-            <span class="ev-t mono">${fmtTime(e.ts, true)}</span><b>${TXT[e.type] || esc(e.type)}</b><span class="ev-m">${esc(e.detail || '')}</span></div>`).join('')
-        : '<div class="empty-list muted">Belum ada kejadian tercatat. Dicatat saat router offline, online kembali, atau WAN berpindah.</div>';
+      setHtmlIfChanged(box, rows.length
+        ? rows.map((e, i) => {
+          const [t, dot] = EV_ROUTER[e.type] || [esc(e.type), 'warn'];
+          return evLine(dot, e.ts, t, e.type === 'up' ? downFor(rows, i, 'down') : esc(T(e.detail || '')));
+        }).join('')
+        : '<div class="empty-list muted">Belum ada kejadian tercatat. Dicatat saat router offline, online kembali, atau WAN berpindah.</div>');
     } catch (_) {}
   }
 
@@ -1661,15 +1860,16 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   }
 
   /* ================= pulihkan dari backup ================= */
-  function restoreModal(html) {
-    $('#modal-root').innerHTML = `<div class="modal-bg"><div class="modal rs-modal" style="max-width:480px">${html}</div></div>`;
+  function restoreModal(html, lock) {
+    // terkunci selama mengunggah / memulihkan: tidak tertutup oleh Esc atau klik di luar
+    $('#modal-root').innerHTML = `<div class="modal-bg"${lock ? ' data-lock="1"' : ''}><div class="modal rs-modal" style="max-width:480px">${html}</div></div>`;
     const c = $('#rs-cancel');
-    if (c) c.onclick = () => ($('#modal-root').innerHTML = '');
+    if (c) c.onclick = closeModal;
   }
   function restoreUpload(file) {
-    restoreModal(`<h2 style="font-size:17px">Memeriksa backup</h2>
+    restoreModal(`<h2>Memeriksa backup</h2>
       <div class="muted small">${esc(file.name)} · ${fmtBytes(file.size)}</div>
-      <div class="rs-bar"><i id="rs-prog" style="width:0%"></i></div><div class="muted small" id="rs-st">Mengunggah… 0%</div>`);
+      <div class="rs-bar"><i id="rs-prog" style="width:0%"></i></div><div class="muted small" id="rs-st">Mengunggah… 0%</div>`, true);
     const x = new XMLHttpRequest();
     x.open('POST', '/api/restore/check');
     x.setRequestHeader('Content-Type', 'application/octet-stream');
@@ -1682,9 +1882,9 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     x.onload = () => {
       let d = null;
       try { d = JSON.parse(x.responseText); } catch {}
-      if (x.status !== 200 || !d) return restoreModal(`<h2 style="font-size:17px">Backup tidak bisa dipakai</h2><p class="t-bad">${esc(d?.error || `HTTP ${x.status}`)}</p>
+      if (x.status !== 200 || !d) return restoreModal(`<h2>Backup tidak bisa dipakai</h2><p class="t-bad">${esc(d?.error || `HTTP ${x.status}`)}</p>
         <div class="foot"><button type="button" class="btn" id="rs-cancel">Tutup</button></div>`);
-      restoreModal(`<h2 style="font-size:17px">Pulihkan dari backup?</h2>
+      restoreModal(`<h2>Pulihkan dari backup?</h2>
         <div class="rs-kvs">
           <div><span>Berkas</span><b>${esc(file.name)}</b></div>
           <div><span>Router</span><b>${fmtNum(d.routers)}</b></div>
@@ -1697,19 +1897,19 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       $('#rs-go').onclick = async () => {
         $('#rs-go').disabled = true;
         try { await api('POST', '/api/restore/apply', { id: d.id }); } catch (err) { toast(err.message, true); $('#rs-go').disabled = false; return; }
-        restoreModal(`<h2 style="font-size:17px">Memulihkan…</h2><div class="muted small" id="rs-st">Database diganti, aplikasi sedang dijalankan ulang.</div><div class="rs-bar busy"><i></i></div>`);
+        restoreModal(`<h2>Memulihkan…</h2><div class="muted small" id="rs-st">Database diganti, aplikasi sedang dijalankan ulang.</div><div class="rs-bar busy"><i></i></div>`, true);
         S.socket?.disconnect();
         const t0 = Date.now();
         await new Promise((r) => setTimeout(r, 2500));
         for (;;) {
           try { const r = await fetch('/api/setup', { cache: 'no-store' }); if (r.ok) break; } catch (_) {}
-          if (Date.now() - t0 > 90000) { const st = $('#rs-st'); if (st) st.textContent = 'Aplikasi belum menyala lagi. Cek di VPS: sudo systemctl status noc-monitoring'; return; }
+          if (Date.now() - t0 > 90000) { const st = $('#rs-st'); if (st) st.textContent = 'Aplikasi belum menyala lagi. Jalankan lagi di server (npm start), atau di VPS cek: sudo systemctl status noc-monitoring'; return; }
           await new Promise((r) => setTimeout(r, 1500));
         }
         location.hash = '#/'; location.reload();
       };
     };
-    x.onerror = () => restoreModal(`<h2 style="font-size:17px">Unggahan gagal</h2><p class="t-bad">Koneksi terputus saat mengunggah.</p><div class="foot"><button type="button" class="btn" id="rs-cancel">Tutup</button></div>`);
+    x.onerror = () => restoreModal(`<h2>Unggahan gagal</h2><p class="t-bad">Koneksi terputus saat mengunggah.</p><div class="foot"><button type="button" class="btn" id="rs-cancel">Tutup</button></div>`);
     x.send(file);
   }
 
@@ -1730,126 +1930,82 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       layout: { padding: { left: 4, right: 10 } },
       interaction: { mode: 'index', intersect: false },
       plugins: {
-        legend: { position: 'top', align: 'end', labels: { color: muted, usePointStyle: true, pointStyle: 'circle', boxWidth: 7, boxHeight: 7, padding: 6, font: { size: 11.5 } } },
-        tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.dataset.yAxisID === 'y1' ? `${Math.round(c.parsed.y)}%` : c.dataset.unit ? `${Math.round(c.parsed.y)}${c.dataset.unit}` : yFmt(c.parsed.y)}` } },
+        legend: { position: 'top', align: 'end', labels: { color: muted, usePointStyle: true, pointStyle: 'circle', boxWidth: 7, boxHeight: 7, padding: 10, font: { size: 12 },
+          generateLabels: (ch) => Chart.defaults.plugins.legend.labels.generateLabels(ch).map((l) => (l.lineWidth ? { ...l, fillStyle: l.strokeStyle, lineWidth: 0 } : l)) } },
+        tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.dataset.yAxisID === 'y1' ? `${nf(c.parsed.y, dec1(c.parsed.y))}%` : c.dataset.unit ? `${nf(c.parsed.y, dec1(c.parsed.y))}${c.dataset.unit}` : yFmt(c.parsed.y)}` } },
       },
       scales: {
         ...(opts.y1
           ? { y1: { display: false, min: 0, max: 100 } }
           : {}),
         ...(opts.yt
-          ? { yt: { position: 'right', grid: { display: false }, ...opts.yt, ticks: { color: muted, font: { size: 10.5 }, callback: (v) => `${v}°`, ...(opts.yt.ticks || {}) } } }
+          ? { yt: { position: 'right', grid: { display: false }, ...opts.yt, ticks: { color: muted, font: { size: 11 }, callback: (v) => `${v}°`, ...(opts.yt.ticks || {}) } } }
           : {}),
-        x: { ticks: { color: muted, maxTicksLimit: window.innerWidth <= 640 ? (opts.wide ? 5 : 4) : (opts.wide ? 10 : 5), autoSkip: true, autoSkipPadding: 14, maxRotation: 0, font: { size: 10.5 } }, grid: { color: grid, display: false } },
+        x: { ticks: { color: muted, maxTicksLimit: window.innerWidth <= 640 ? (opts.wide ? 5 : 4) : (opts.wide ? 10 : 5), autoSkip: true, autoSkipPadding: 14, maxRotation: 0, font: { size: 11 } }, grid: { color: grid, display: false } },
         y: {
           beginAtZero: true,
           grid: { color: grid },
           ...opts.y,
-          ticks: { color: muted, font: { size: 10.5 }, callback: (v) => yFmt(v), ...(opts.y?.ticks || {}) },
+          ticks: { color: muted, font: { size: 11 }, maxTicksLimit: 7, callback: (v) => (v === 0 ? '0' : yFmt(v).replace(/[.,]0{1,2}(?=\s|$)/, '')), ...(opts.y?.ticks || {}) },
         },
       },
     };
   }
 
-  /** Dataset trafik gaya referensi: garis tebal halus + isian lembut */
-  function trafficSets(rows) {
-    const mk = (label, key, colorVar) => {
-      return ds(label, rows.map((x) => x[key]), colorVar);
-    };
-    return [mk('Download', 'rx', '--rx'), mk('Upload', 'tx', '--tx')];
-  }
+  // Di interface WAN trafik masuk = download. Di LAN, VLAN, atau bridge arahnya terbalik bagi pelanggan,
+  // jadi di sana dipakai istilah netral "Masuk (Rx)" & "Keluar (Tx)".
+  const DIR_WAN = ['Download', 'Upload'];
+  const DIR_LAN = ['Masuk (Rx)', 'Keluar (Tx)'];
+  const trafficSets = (rows, dir = DIR_WAN) => [ds(dir[0], rows.map((x) => x.rx), '--rx'), ds(dir[1], rows.map((x) => x.tx), '--tx')];
 
   const RANGE_TXT = { rt: 'Realtime · 30 menit terakhir', '1h': '1 jam terakhir', '6h': '6 jam terakhir', '12h': '12 jam terakhir', '24h': '24 jam terakhir', '7d': '7 hari terakhir', '30d': '30 hari terakhir', '1y': '1 tahun terakhir · per hari' };
 
-  /** Kartu statistik trafik di samping grafik */
-  function trafficStats(sel, rows, bucket, range, cur, name, noCur) {
+  /** rata-rata, puncak (+waktunya), terendah, dan total data dari titik grafik */
+  function trafficSum(rows, bucket, range) {
+    const of = (k) => {
+      const v = rows.map((x) => x[k]).filter(isNum);
+      if (!v.length) return null;
+      let peak = null;
+      for (const x of rows) {
+        const m = isNum(x[k + '_max']) ? x[k + '_max'] : x[k];
+        if (isNum(m) && (!peak || m > peak.v)) peak = { v: m, t: x.t };
+      }
+      const sum = v.reduce((a, b) => a + b, 0);
+      return { avg: sum / v.length, min: Math.min(...v), peak: peak.v, at: range === '1y' ? fmtTime(peak.t, true).slice(0, 6) : fmtWhen(peak.t), total: (sum * (bucket || 60)) / 8 };
+    };
+    return { rx: of('rx'), tx: of('tx') };
+  }
+  /** dua angka (turun & naik) bertumpuk untuk kaki kartu grafik */
+  const duoRows = (d, u, fm = fmtBps) => `<span class="duo2"><span class="rx">↓ ${fm(d)}</span><span class="tx">↑ ${fm(u)}</span></span>`;
+  /** Dashboard: ringkasan trafik di bawah grafik */
+  function trafficStrip(id, rows, bucket, range) {
+    const { rx, tx } = trafficSum(rows, bucket, range);
+    statBox(id, rx || tx ? [
+      ['Rata-rata', duoRows(rx?.avg, tx?.avg)],
+      ['Puncak', duoRows(rx?.peak, tx?.peak)],
+      ['Total data', duoRows(rx?.total, tx?.total, fmtBytes)],
+    ] : []);
+  }
+  /** Halaman router & OLT: tabel statistik di samping grafik */
+  function trafficTable(sel, rows, bucket, range, cur, name, dir = DIR_WAN) {
     const el = $(sel);
     if (!el) return;
-    const rx = rows.map((x) => x.rx).filter(isNum);
-    const tx = rows.map((x) => x.tx).filter(isNum);
-    const peakRx = Math.max(0, ...rows.map((x) => (isNum(x.rx_max) ? x.rx_max : x.rx)).filter(isNum));
-    const peakTx = Math.max(0, ...rows.map((x) => (isNum(x.tx_max) ? x.tx_max : x.tx)).filter(isNum));
-    const total = (arr) => arr.reduce((a, v) => a + (v * (bucket || 60)) / 8, 0);
-    const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
-    const curRx = cur && isNum(cur.rx) ? cur.rx : rx[rx.length - 1];
-    const curTx = cur && isNum(cur.tx) ? cur.tx : tx[tx.length - 1];
-    const totRx = total(rx);
-    const totTx = total(tx);
-    const share = totRx + totTx > 0 ? (totRx / (totRx + totTx)) * 100 : 50;
-    const has = rx.length > 0;
-    const dir = (cls, icon, l, v) =>
-      `<div class="tdir v2 ${cls}" title="${l} saat ini"><div class="tdir-h"><span class="tdir-ic">${icon}</span>${l}</div><b class="mono" data-cur="${cls}">${fmtBps(v)}</b></div>`;
-    const tr = (l, a1, a2) => `<tr><th>${l}</th><td class="mono">${a1}</td><td class="mono">${a2}</td></tr>`;
-    // data lebih lengkap untuk Dashboard: jam puncak, terendah
-    const longR = ['7d', '30d', '1y'].includes(range);
-    const when = (t) => {
-      if (!isNum(t)) return '';
-      const d = new Date(t * 1000);
-      const hm = d.toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit', hour12: false }).replace(/\./g, ':');
-      return longR ? `${d.getDate()}/${d.getMonth() + 1} ${hm}` : hm;
-    };
-    const peakAt = (k) => {
-      let best = null;
-      for (const x of rows) { const v = isNum(x[k + '_max']) ? x[k + '_max'] : x[k]; if (isNum(v) && (!best || v > best.v)) best = { v, t: x.t }; }
-      return best;
-    };
-    const vt = (v, t) => `${fmtBps(v)}${t ? `<small class="tw">pukul ${t}</small>` : ''}`;
-    const pR = peakAt('rx'), pT = peakAt('tx');
-    const minOf = (a) => (a.length ? Math.min(...a) : null);
-    el.classList.toggle('nocur', !!noCur);
-    if (noCur) {
-      // versi visual untuk Dashboard: donat total data + bar rentang kecepatan
-      const R = 46, C = 2 * Math.PI * R;
-      const tot = totRx + totTx;
-      const segRx = tot > 0 ? (totRx / tot) * C : 0;
-      const donut = `<svg viewBox="0 0 120 120" class="tdonut">
-          <circle cx="60" cy="60" r="${R}" class="trk"/>
-          ${tot > 0 ? `<circle cx="60" cy="60" r="${R}" class="seg tx" stroke-dasharray="${C} 0"/>
-          <circle cx="60" cy="60" r="${R}" class="seg rx" stroke-dasharray="${segRx} ${C - segRx}"/>` : ''}
-        </svg>
-        <div class="tdonut-c"><b class="mono">${tot > 0 ? fmtBytes(tot) : '–'}</b><span>total data</span></div>`;
-      const leg = (cls, l, v, pc) => `<div class="tleg ${cls}"><span class="dotc"></span><div><span>${l}</span><b class="mono">${has ? fmtBytes(v) : '–'}</b></div><em class="mono">${has ? Math.round(pc) + '%' : ''}</em></div>`;
-      const rbar = (cls, icon, l, arr, pk) => {
-        if (!arr.length || !pk) return `<div class="trange ${cls}"><div class="trange-h"><span class="tdir-ic">${icon}</span>${l}<span class="muted">tidak ada data</span></div></div>`;
-        const mx = pk.v || Math.max(...arr) || 1, mn = Math.min(...arr), av = avg(arr);
-        const p = (v) => Math.max(0, Math.min(100, (v / mx) * 100));
-        return `<div class="trange ${cls}">
-            <div class="trange-h"><span class="tdir-ic">${icon}</span>${l}</div>
-            <div class="trange-bar"><i class="fill" style="left:${p(mn)}%;width:${Math.max(1, p(mx) - p(mn))}%"></i><i class="avg" style="left:${p(av)}%" title="Rata-rata ${fmtBps(av)}"></i></div>
-            <div class="trange-v">
-              <div><span>Puncak${when(pk.t) ? ` · ${when(pk.t)}` : ''}</span><b class="mono">${fmtBps(pk.v)}</b></div>
-              <div class="mid"><span>Terendah</span><b class="mono">${fmtBps(mn)}</b></div>
-              <div class="end"><span><i class="avgk"></i>Rata-rata</span><b class="mono">${fmtBps(av)}</b></div>
-            </div>
-          </div>`;
-      };
-      el.innerHTML = `
-        <div class="card-head"><h3>Statistik Trafik</h3></div>
-        <div class="tviz">
-          <div class="tdonut-w">${donut}</div>
-          <div class="tlegs">${leg('rx', 'Download', totRx, share)}${leg('tx', 'Upload', totTx, 100 - share)}</div>
-        </div>
-        <div class="tranges">${rbar('rx', ICON.down, 'Download', rx, pR)}${rbar('tx', ICON.up, 'Upload', tx, pT)}</div>`;
-      return;
-    }
+    const { rx, tx } = trafficSum(rows, bucket, range);
+    const tr = (l, a, b) => `<tr><th>${l}</th><td>${a}</td><td>${b}</td></tr>`;
+    const at = (s) => (s ? `${fmtBps(s.peak)}<small>${s.at}</small>` : '–');
     el.innerHTML = `
-      <div class="card-head"><h3>Statistik Trafik</h3></div>
-      ${noCur ? '' : `<div class="tdirs">${dir('rx', ICON.down, 'Download', curRx)}${dir('tx', ICON.up, 'Upload', curTx)}</div>`}
+      <div class="card-head"><h2>Statistik trafik</h2><span class="muted small mono" data-notr>${esc(name)}</span></div>
       <table class="ttab">
-        <thead><tr><th></th><td>Download</td><td>Upload</td></tr></thead>
+        <thead><tr><td></td><td class="rx">↓ ${dir[0]}</td><td class="tx">↑ ${dir[1]}</td></tr></thead>
         <tbody>
-          ${tr('Rata-rata', fmtBps(avg(rx)), fmtBps(avg(tx)))}
-          ${noCur
-            ? tr('Puncak', vt(pR?.v, when(pR?.t)), vt(pT?.v, when(pT?.t))) + tr('Terendah', fmtBps(minOf(rx)), fmtBps(minOf(tx)))
-            : tr('Puncak', fmtBps(has ? peakRx : null), fmtBps(tx.length ? peakTx : null))}
-          ${tr('Total data', has ? fmtBytes(totRx) : '–', tx.length ? fmtBytes(totTx) : '–')}
+          <tr class="now"><th>Saat ini</th><td data-cur="rx">${fmtBps(cur?.rx)}</td><td data-cur="tx">${fmtBps(cur?.tx)}</td></tr>
+          ${tr('Rata-rata', fmtBps(rx?.avg), fmtBps(tx?.avg))}
+          ${tr('Puncak', at(rx), at(tx))}
+          ${tr('Terendah', fmtBps(rx?.min), fmtBps(tx?.min))}
+          ${tr('Total data', fmtBytes(rx?.total), fmtBytes(tx?.total))}
         </tbody>
       </table>
-      <div class="tshare">
-        <div class="tshare-h"><span>Komposisi data</span><span class="mono">${has ? `${Math.round(share)}% / ${Math.round(100 - share)}%` : '–'}</span></div>
-        <div class="tshare-bar"><i class="rx" style="width:${share}%"></i><i class="tx" style="width:${100 - share}%"></i></div>
-        <div class="tshare-l"><span><i class="rx"></i>Download</span><span><i class="tx"></i>Upload</span></div>
-      </div>`;
+      <p class="muted small tt-note">${RANGE_TXT[range]}</p>`;
   }
 
   function ds(label, data, colorVar) {
@@ -1864,6 +2020,17 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   }
 
 
+  /** grafik gagal dimuat: tulis di kotaknya, jangan dibiarkan kosong */
+  function chartFail(ids) {
+    for (const id of ids) {
+      const c = document.getElementById(id);
+      if (!c) continue;
+      $('.empty', c.parentElement)?.remove();
+      c.style.display = 'none';
+      c.parentElement.insertAdjacentHTML('beforeend', '<div class="empty">Grafik gagal dimuat. Dicoba lagi otomatis.</div>');
+    }
+  }
+
   function setChart(key, canvasId, labels, datasets, yFmt, opts) {
     const canvas = document.getElementById(canvasId);
     if (!canvas) return;
@@ -1872,16 +2039,19 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     canvas.style.display = '';
     const hasData = datasets.some((d) => d.data.some(isNum));
     if (!hasData) {
+      const rt = (S.view === 'fleet' ? S.fleet : S.view === 'olt' ? S.olt : S.detail).range === 'rt';
       S.charts[key]?.destroy();
       delete S.charts[key];
       canvas.style.display = 'none';
-      box.insertAdjacentHTML('beforeend', `<div class="empty">${opts?.emptyText || 'Belum ada data pada rentang ini (data tersimpan tiap 1 menit)'}</div>`);
+      box.insertAdjacentHTML('beforeend', `<div class="empty">${opts?.emptyText || (rt ? 'Menunggu data realtime…' : 'Belum ada data pada rentang ini (data tersimpan tiap 1 menit)')}</div>`);
       return;
     }
     const ch = S.charts[key];
     if (ch) {
       ch.data.labels = labels;
       ch.data.datasets.forEach((d, i) => (d.data = datasets[i].data));
+      // batas sumbu ikut data terbaru: tanpa ini lonjakan setelah grafik dibuka terpotong di tepi atas
+      if (opts?.y || opts?.yt) ch.options.scales = chartOpts(yFmt, opts).scales;
       ch.update();
     } else {
       S.charts[key] = new Chart(canvas, { type: 'line', data: { labels, datasets }, options: chartOpts(yFmt, opts) });
@@ -1961,7 +2131,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
           : null;
       }
     } catch (e) {
-      toast(e.message, true);
+      if (!live) { toast(e.message, true); chartFail(loadIds); }
       return;
     } finally {
       if (!live) setChartLoading(loadIds, false);
@@ -1974,14 +2144,15 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const trRows = fillTimeline(histCache.traffic);
 
     const tl = trRows.map((x) => labelFn(x.t));
-    setChart('traffic', 'c-traffic', tl, trafficSets(trRows), fmtBps, { wide: true, legendBottom: true });
     const curIf = S.routers.get(id)?.interfaces.find((f) => f.id === S.detail.ifaceId);
-    trafficStats('#d-tstats', trRows, histCache.traffic?.bucket || S.pollInterval, range, curIf ? { rx: curIf.rx, tx: curIf.tx } : null, curIf?.name || '–', true);
+    const dir = !curIf || curIf.is_uplink ? DIR_WAN : DIR_LAN;
+    setChart('traffic', 'c-traffic', tl, trafficSets(trRows, dir), fmtBps, { wide: true });
+    trafficTable('#d-tstats', trRows, histCache.traffic?.bucket || S.pollInterval, range, curIf, curIf?.name || '', dir);
     if (only === 'traffic') return;
     const rl = resRows.map((x) => labelFn(x.t));
     resTempChart('res', 'c-res', rl, resRows);
     setChart('users', 'c-users', rl, [ds('PPPoE', resRows.map((x) => x.pppoe), '--rx'), ds('Hotspot', resRows.map((x) => x.hotspot), '--c4')], (v) => (isNum(v) ? fmtNum(Math.round(v)) : '–'), { y: { ticks: { precision: 0 } } });
-    usersStat('c-users-stat', resRows);
+    usersStat('c-users-stat', resRows, S.routers.get(id)?.status === 'up');
     pingChart('ping', 'c-ping', rl, resRows);
     dailyChart(id, range);
   }
@@ -2005,7 +2176,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       fields: [
         ['snmpTimeout', 'Waktu tunggu jawaban router per permintaan.'],
         ['snmpRetries', 'Jumlah percobaan ulang bila tidak ada jawaban.'],
-        ['concurrency', 'Jumlah router yang dipolling bersamaan.'],
+        ['concurrency', 'Jumlah minimal. Bila router lebih dari sekitar 30, otomatis dinaikkan supaya satu putaran selesai tepat waktu.'],
       ],
     },
     {
@@ -2023,11 +2194,10 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       tab: 'olt',
       desc: 'Polling OLT terpisah dari router. Batas warna redaman & suhu ONU di halaman OLT.',
       fields: [
-        ['oltPollInterval', 'Trafik port & trafik per ONU. Tidak perlu lebih cepat dari OLT memperbarui counternya (lihat keterangan di grafik Trafik Uplink).'],
+        ['oltPollInterval', 'Trafik port & trafik per ONU. Tidak perlu lebih cepat dari OLT memperbarui counternya (lihat keterangan di grafik Trafik uplink).'],
         ['oltStatusInterval', 'Status online/offline, redaman, suhu ONU. Makin kecil makin cepat ONU putus terdeteksi.'],
-        ['onuRxWarn', 'Rx ONU di bawah nilai ini ditandai kuning (waspada).'],
-        ['onuRxBad', 'Rx ONU di bawah nilai ini ditandai merah (buruk) dan dihitung di "Redaman buruk".'],
-        ['oltRxBad', 'Rx yang diterima OLT dari ONU di bawah nilai ini ditandai merah.'],
+        ['onuRxWarn', 'RX Power ONU di bawah nilai ini ditandai kuning (waspada).'],
+        ['onuRxBad', 'RX Power ONU di bawah nilai ini ditandai merah (buruk) dan dihitung di "Redaman buruk".'],
         ['onuTempHot', 'Suhu ONU di atas nilai ini ditandai merah.'],
       ],
     },
@@ -2035,7 +2205,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       title: 'Penyimpanan data',
       tab: 'data',
       desc: 'Riwayat lebih lama dari batas ini dihapus otomatis tiap jam.',
-      fields: [['retentionDays', 'Untuk grafik 1 jam – 30 hari (minimal 30 hari). Grafik 1 tahun memakai ringkasan harian yang disimpan 2 tahun.']],
+      fields: [['retentionDays', 'Isi 30 atau lebih agar grafik 30 hari penuh. Grafik 1 tahun memakai ringkasan harian yang disimpan 2 tahun.']],
       stats: true,
     },
     {
@@ -2080,7 +2250,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     try {
       data = await api('GET', '/api/settings');
     } catch (e) {
-      $('#set-body').textContent = e.message;
+      if (S.view === 'settings' && $('#set-body')) $('#set-body').replaceChildren(errBox(e.message, renderSettings));
       return;
     }
     if (S.view !== 'settings') return;
@@ -2096,7 +2266,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
                 .map(([v, l]) => `<option value="${v}" ${Number(values[key]) === Number(v) ? 'selected' : ''}>${esc(l)}</option>`)
                 .join('')}</select>
                <div class="hint">Bawaan: ${esc(f.options[defaults[key]] || '')}</div>`
-            : `<div class="unit-input"><input id="s-${key}" name="${key}" type="number" min="${f.min}" max="${f.max}" step="1" value="${values[key]}"><span>${esc(f.unit)}</span></div>
+            : `<div class="unit-input"><input id="s-${key}" name="${key}" type="number" min="${Math.min(f.min, values[key])}" max="${f.max}" step="1" value="${values[key]}"><span>${esc(f.unit)}</span></div>
                <div class="hint">Bawaan ${defaults[key]} · ${f.min}–${f.max}</div>`
         }</div>
       </div>`;
@@ -2108,12 +2278,12 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       <div><span class="l">Sampel trafik</span><b>${fmtNum(stats.trafficSamples)}</b></div>
       <div><span class="l">Sampel resource</span><b>${fmtNum(stats.resourceSamples)}</b></div>
       <div><span class="l">Data tertua</span><b>${stats.oldest ? fmtTime(stats.oldest, true) : '–'}</b></div>
-    </div><div class="hint mono" style="margin-top:8px">${esc(stats.dbPath)}</div>
+    </div><div class="hint mono db-path" data-notr>${esc(stats.dbPath)}</div>
     <div class="backup-row"><div><b>Backup database</b><div class="hint">Unduh salinan lengkap database (router, OLT, riwayat, pengaturan). Simpan di tempat aman: berisi community SNMP.</div></div>
       <a class="btn" href="/api/backup" download>${ICON.disk}<span>Unduh backup</span></a></div>
     <div class="backup-row"><div><b>Pulihkan dari backup</b><div class="hint">Ganti seluruh isi database dengan berkas backup (.db). Database sekarang disimpan dulu sebagai <span class="mono">monitor.db.sebelum-pulih</span>.</div></div>
       <label class="btn" id="rs-pick">${ICON.disk}<span>Pilih berkas…</span><input type="file" id="rs-file" accept=".db,application/octet-stream" hidden></label></div>`;
-    const brandHtml = `<div class="set-head"><h3>Identitas panel</h3><div class="muted small">Nama dan subjudul yang tampil di sidebar, halaman login, dan tab browser.</div></div>
+    const brandHtml = `<div class="set-head"><h2>Identitas panel</h2><div class="muted small">Nama dan subjudul yang tampil di sidebar, halaman login, dan tab browser.</div></div>
     <form id="brand-form" class="pw-form" autocomplete="off">
       <div class="form-grid">
         <label class="field">Nama panel<input type="text" name="name" required maxlength="48" value="${esc(S.brand.name)}" placeholder="NOC Monitoring"></label>
@@ -2121,7 +2291,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       </div>
       <div class="pw-act"><button class="btn primary" type="submit">Simpan nama panel</button></div>
     </form>`;
-    const pwHtml = `<div class="set-head"><h3>Ganti password dashboard</h3><div class="muted small">Password untuk masuk ke dashboard ini.</div></div>
+    const pwHtml = `<div class="set-head"><h2>Ganti password dashboard</h2><div class="muted small">Password untuk masuk ke dashboard ini.</div></div>
     <form id="pw-form" class="pw-form" autocomplete="off">
       <div class="form-grid">
         <label class="field">Password saat ini<input type="password" name="current" required autocomplete="current-password"></label>
@@ -2133,7 +2303,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     $('#set-body').innerHTML = `<form id="set-form" class="set-form">
       ${SET_GROUPS.map(
         (g) => `<section class="card set-card" data-tab="${g.tab}">
-          <div class="set-head"><h3>${g.title}</h3>${g.desc ? `<div class="muted small">${g.desc}</div>` : ''}</div>
+          <div class="set-head"><h2>${g.title}</h2>${g.desc ? `<div class="muted small">${g.desc}</div>` : ''}</div>
           ${g.fields.map(field).join('')}
           ${g.stats ? statsHtml : ''}
           ${g.selfSave ? '<div class="set-card-foot"><button type="button" class="btn primary" id="set-session-save">Simpan lama sesi</button></div>' : ''}
@@ -2143,7 +2313,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     <section class="card set-card" data-tab="panel" id="brand-card">${brandHtml}</section>
     <section class="card set-card" data-tab="panel" id="pw-card">${pwHtml}</section>
     <section class="card set-card" data-tab="notif" id="notif-card"><div class="muted">Memuat…</div></section>
-    <section class="card set-card" data-tab="notif" id="notif-help-card">${NOTIF_HELP}</section>
+    <section class="card set-card" data-tab="notif" id="notif-help-card" data-notr>${NOTIF_HELP[CUR_LANG]}</section>
     <section class="card set-card" data-tab="panel" id="dom-card"><div class="muted">Memuat…</div></section>`;
     $('#set-body').className = 'set-grid';
     $('#set-act').hidden = false;
@@ -2154,16 +2324,38 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     if (ht === 'akun' || ht === 'domain') ht = 'panel';
     setSetTab(SET_TABS.some((t) => t[0] === ht) ? ht : S.setTab || 'poll', true);
 
+    /** riwayat yang hilang bila lama simpan menjadi `days` hari; null bila tidak ada yang terhapus */
+    const lost = (days) => {
+      const cut = nowS() - days * 86400;
+      const span = cut - stats.oldest;
+      if (!isNum(stats.oldest) || days >= values.retentionDays || span < 3600) return null;
+      return { from: fmtTime(stats.oldest, true), to: fmtTime(cut, true), len: span < 86400 ? `${Math.round(span / 3600)} jam` : `${Math.round(span / 86400)} hari` };
+    };
+    const lostHtml = (x) => `Riwayat <b>${x.from}</b> sampai <b>${x.to}</b> (${x.len}) akan dihapus permanen.`;
     $('#set-form').onsubmit = async (e) => {
       e.preventDefault();
       const body = Object.fromEntries([...new FormData(e.target).entries()].map(([k, v]) => [k, Number(v)]));
-      try {
+      const save = async () => {
         const r = await api('PUT', '/api/settings', body);
         S.pollInterval = r.values.pollInterval;
         S.pingWarn = r.values.pingWarn;
         S.pingBad = r.values.pingBad;
+        Object.assign(values, r.values);
         toast(r.changed.length ? 'Pengaturan disimpan & langsung berlaku' : 'Tidak ada perubahan');
-      } catch (err) { toast(err.message, true); }
+      };
+      const f = fields.retentionDays;
+      const gone = body.retentionDays >= f.min ? lost(body.retentionDays) : null;
+      if (gone) {
+        return confirmModal({
+          title: 'Hapus riwayat lama?',
+          body: lostHtml(gone),
+          note: 'Data yang dihapus tidak bisa dikembalikan. Unduh backup dulu bila masih diperlukan.',
+          okText: 'Hapus & simpan',
+          danger: true,
+          onConfirm: save,
+        });
+      }
+      try { await save(); } catch (err) { toast(err.message, true); }
     };
     const ssBtn = $('#set-session-save');
     if (ssBtn) ssBtn.onclick = async () => {
@@ -2176,27 +2368,19 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       } catch (err) { toast(err.message, true); } finally { ssBtn.disabled = false; }
     };
     $('#set-reset').onclick = () => {
-      $('#modal-root').innerHTML = `
-        <div class="modal-bg"><div class="modal" style="max-width:440px">
-          <h2 style="font-size:17px">Kembalikan pengaturan bawaan?</h2>
-          <p style="margin:0">Semua pengaturan polling, batas warna ping, batas redaman/suhu OLT, lama retensi, dan lama sesi akan dikembalikan ke nilai bawaan file <span class="mono">.env</span>.</p>
-          <p class="small muted" style="margin:0">Password dashboard, notifikasi Telegram, router, dan OLT tidak dihapus.</p>
-          <div class="foot"><button type="button" class="btn" id="sr-no">Batal</button><button type="button" class="btn danger solid" id="sr-yes">Kembalikan bawaan</button></div>
-        </div></div>`;
-      $('#sr-no').onclick = closeModal;
-      $('.modal-bg').addEventListener('mousedown', (e) => { if (e.target.classList.contains('modal-bg')) closeModal(); });
-      $('#sr-yes').onclick = async () => {
-        $('#sr-yes').disabled = true;
-        try {
+      const gone = lost(defaults.retentionDays);
+      confirmModal({
+        title: 'Kembalikan pengaturan bawaan?',
+        body: `<p>Semua pengaturan polling, batas warna ping, batas redaman/suhu OLT, lama simpan riwayat, dan lama sesi akan dikembalikan ke nilai bawaan.</p>${gone ? `<p class="t-bad">${lostHtml(gone)}</p>` : ''}`,
+        note: 'Password dashboard, notifikasi Telegram, router, dan OLT tidak dihapus.',
+        okText: 'Kembalikan bawaan',
+        danger: true,
+        onConfirm: async () => {
           await api('PUT', '/api/settings', { reset: true });
-          closeModal();
           toast('Pengaturan dikembalikan ke bawaan (.env)');
-          renderSettings();
-        } catch (err) {
-          toast(err.message, true);
-          $('#sr-yes').disabled = false;
-        }
-      };
+          setTimeout(renderSettings, 0);
+        },
+      });
     };
     const rsf = $('#rs-file');
     if (rsf) rsf.onchange = () => { const f = rsf.files[0]; rsf.value = ''; if (f) restoreUpload(f); };
@@ -2227,15 +2411,26 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   }
 
   /* ---------- Pengaturan: notifikasi Telegram ---------- */
-  const NOTIF_HELP = `<div class="set-head"><h3>Cara menyiapkan</h3></div>
+  const NOTIF_HELP = {
+    id: `<div class="set-head"><h2>Cara menyiapkan</h2></div>
     <ol class="howto">
       <li><b>Buat bot:</b> chat <span class="mono">@BotFather</span> di Telegram → <span class="mono">/newbot</span>, lalu salin <b>token</b> ke kolom Token bot.</li>
       <li><b>Kirim 1 pesan ke bot:</b> kirim <span class="mono">/start</span> di chat pribadi, atau masukkan bot ke grup/topik lalu kirim pesan apa saja di sana.</li>
-      <li><b>Deteksi otomatis:</b> klik tombol <b>Deteksi chat &amp; topik</b> lalu pilih tujuan dari daftar — <b>Chat ID</b> (dan <b>ID topik</b> bila grup forum) langsung terisi otomatis.</li>
-      <li><b>Atau isi manual:</b> jika hanya ingin ke chat pribadi/grup biasa, cukup isi <b>Chat ID</b> dan kosongkan <b>ID topik</b>. Anda juga bisa tempel link pesan <span class="mono">t.me/c/…</span> ke kolom ID topik.</li>
+      <li><b>Deteksi otomatis:</b> klik tombol <b>Deteksi chat &amp; topik</b> lalu pilih tujuan dari daftar. <b>Chat ID</b> (dan <b>ID topik</b> bila grup forum) langsung terisi.</li>
+      <li><b>Atau isi manual:</b> untuk chat pribadi atau grup biasa, cukup isi <b>Chat ID</b> dan kosongkan <b>ID topik</b>. Tautan pesan <span class="mono">t.me/c/…</span> juga bisa ditempel ke kolom ID topik.</li>
       <li>Klik <b>Kirim tes</b>, centang jenis notifikasi, aktifkan, lalu <b>Simpan</b>.</li>
     </ol>
-    <div class="hint">Notifikasi dikirim dari server ini, jadi server perlu bisa mengakses <span class="mono">api.telegram.org</span>.</div>`;
+    <div class="hint">Notifikasi dikirim dari server ini, jadi server perlu bisa mengakses <span class="mono">api.telegram.org</span>. Bila internet server putus, pesan disimpan dan dikirim setelah tersambung lagi.</div>`,
+    en: `<div class="set-head"><h2>How to set up</h2></div>
+    <ol class="howto">
+      <li><b>Create a bot:</b> chat with <span class="mono">@BotFather</span> on Telegram → <span class="mono">/newbot</span>, then copy the <b>token</b> into the Bot token field.</li>
+      <li><b>Send the bot 1 message:</b> send <span class="mono">/start</span> in a private chat, or add the bot to a group/topic and send any message there.</li>
+      <li><b>Auto-detect:</b> click <b>Auto-detect chat &amp; topic</b> and choose the destination from the list. The <b>Chat ID</b> (and <b>Topic ID</b> for forum groups) is filled in for you.</li>
+      <li><b>Or fill it in yourself:</b> for a private chat or a normal group, enter the <b>Chat ID</b> and leave the <b>Topic ID</b> empty. You can also paste a <span class="mono">t.me/c/…</span> message link into the Topic ID field.</li>
+      <li>Click <b>Send test</b>, tick the alert types, enable notifications, then <b>Save</b>.</li>
+    </ol>
+    <div class="hint">Notifications are sent from this server, so it must be able to reach <span class="mono">api.telegram.org</span>. If the server loses its internet connection, messages are kept and sent once it is back.</div>`,
+  };
 
   /* ---------- Pengaturan: domain & HTTPS ---------- */
   const DOM_STATE = { queued: ['Menunggu', 'warn'], running: ['Sedang memasang…', 'warn'], ok: ['Aktif', 'ok'], partial: ['Sebagian', 'warn'], error: ['Gagal', 'bad'] };
@@ -2270,7 +2465,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const keep = form ? { domain: form.domain.value } : null;
     const showLog = st?.log && (busy || st.state === 'error' || st.state === 'partial');
     box.innerHTML = `<form id="dom-form" autocomplete="off">
-      <div class="set-head"><h3>Domain</h3><div class="muted small">Arahkan record A domain ke <b data-notr>${/^[\d.]+$/.test(location.hostname) ? location.hostname : 'IP VPS ini'}</b>, lalu isi di bawah. HTTPS dipasang otomatis oleh Caddy.</div></div>
+      <div class="set-head"><h2>Domain</h2><div class="muted small">Arahkan record A domain ke <b data-notr>${/^[\d.]+$/.test(location.hostname) ? location.hostname : 'IP VPS ini'}</b>, lalu isi di bawah. HTTPS dipasang otomatis oleh Caddy.</div></div>
       ${!d.helper ? `<div class="dom-warn">Fitur ini butuh pemasang terbaru di server. Jalankan sekali di VPS: <span class="mono">cd /opt/noc-monitoring && sudo git pull && sudo bash install.sh</span></div>` : ''}
       <div class="dom-row">
         <input name="domain" placeholder="noc.domainanda.com" value="${esc(keep?.domain ?? st?.domain ?? '')}" ${busy ? 'disabled' : ''}>
@@ -2314,15 +2509,18 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const box = $('#notif-card');
     if (!box) return;
     let c;
-    try { c = await api('GET', '/api/notify'); } catch (e) { box.textContent = e.message; return; }
+    try { c = await api('GET', '/api/notify'); } catch (e) { box.replaceChildren(errBox(e.message, loadNotify)); return; }
     const groups = {};
     for (const [k, v] of Object.entries(c.eventList)) (groups[v.group] ||= []).push([k, v]);
     const st = c.status || {};
-    const stTxt = st.lastError && (!st.lastOk || st.lastErrorAt > st.lastOk)
-      ? `<span class="t-bad">Pengiriman terakhir gagal: ${esc(st.lastError)}</span>`
-      : st.lastOk ? `<span class="t-ok">Terakhir terkirim ${fmtTime(Math.floor(st.lastOk / 1000), true)}</span> · ${fmtNum(st.sent)} pesan sejak server menyala` : '';
+    const stTxt = [
+      st.pending ? `<span class="t-warn">${fmtNum(st.pending)} pesan menunggu dikirim</span>` : '',
+      st.lastError && (!st.lastOk || st.lastErrorAt > st.lastOk)
+        ? `<span class="t-bad">Pengiriman terakhir gagal: ${esc(T(st.lastError))}</span>`
+        : st.lastOk ? `<span class="t-ok">Terakhir terkirim ${fmtTime(Math.floor(st.lastOk / 1000), true)}</span> · <span>${fmtNum(st.sent)} pesan sejak server menyala</span>` : '',
+    ].filter(Boolean).join(' · ');
     box.innerHTML = `<form id="notif-form" autocomplete="off">
-      <div class="set-head"><h3>Telegram</h3><div class="muted small">Pemberitahuan otomatis saat ada kejadian penting.</div></div>
+      <div class="set-head"><h2>Telegram</h2><div class="muted small">Pemberitahuan otomatis saat ada kejadian penting.</div></div>
       <label class="switch-row"><input type="checkbox" name="enabled" ${c.enabled ? 'checked' : ''}><span><b>Aktifkan notifikasi</b><small>Matikan sementara tanpa menghapus pengaturan.</small></span></label>
       <div class="form-grid">
         <label class="field">Token bot<input name="token" type="password" placeholder="${c.tokenSet ? `tersimpan (${esc(c.tokenHint)}) · kosongkan = tetap` : '123456789:AAE…'}" autocomplete="off"></label>
@@ -2415,15 +2613,13 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   }
 
   /* ================= OLT ================= */
-  const OLT_RANGES = [['rt', 'Realtime'], ['1h', '1 jam'], ['6h', '6 jam'], ['24h', '24 jam'], ['7d', '7 hari'], ['30d', '30 hari']];
-  const fmtDbm = (v) => (isNum(v) ? `${v.toFixed(2)} dBm` : '–');
+  const fmtDbm = (v) => (isNum(v) ? `${nf(v, 2)} dBm` : '–');
   const rxCls = (v, thr) => (!isNum(v) ? '' : v <= thr.onuRxBad ? 'bad' : v <= thr.onuRxWarn ? 'warn' : 'ok');
-  const oltRxCls = (v, thr) => (!isNum(v) ? '' : v <= thr.oltRxBad ? 'bad' : 'ok');
   const tmpCls = (v, thr) => (!isNum(v) ? '' : v >= thr.onuTempHot ? 'bad' : v >= thr.onuTempHot - 10 ? 'warn' : '');
   const onuLabel = (o) => o.name || `ONU ${o.no ?? o.idx}`;
   const CAUSE_TXT = { 'dying-gasp': 'Dying gasp (listrik padam)', los: 'LOS (sinyal hilang)', reboot: 'Reboot' };
   const causeTxt = (c) => (c ? CAUSE_TXT[String(c).toLowerCase()] || c : '–');
-  const THR0 = { onuRxWarn: -25, onuRxBad: -27, oltRxBad: -30, onuTempHot: 70 };
+  const THR0 = { onuRxWarn: -25, onuRxBad: -27, onuTempHot: 70 };
 
   /* ---------- daftar OLT ---------- */
   function renderOlts() {
@@ -2433,65 +2629,35 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     $('#view').innerHTML = `
       <div class="page">
         <div class="card list-card">
-          <div class="card-head list-head">
-            <div class="lh-top">
-              <div class="lh-title"><span class="lh-ic">${ICON.olt}</span><h3>Daftar OLT</h3></div>
-              <button class="btn primary lh-add" id="ol-add">${ICON.plus}<span>Tambah OLT</span></button>
-            </div>
-            <div class="toolbar">
-              <div class="seg" id="ol-status">
-                ${[['all', 'Semua'], ['up', 'Online'], ['down', 'Offline']].map(([k, l]) => `<button data-s="${k}" class="${F.status === k ? 'on' : ''}">${l}</button>`).join('')}
-              </div>
-            </div>
-          </div>
-          <div class="rlist v3 olist">
-            <div class="rrow rhead" id="ol-head"></div>
-            <div id="ol-list"></div>
+          ${listHead({ icon: ICON.olt, title: 'Daftar OLT', add: 'Tambah OLT', id: 'ol', list: F, cols: OLT_COLS, sort: S.oltSort, ph: 'Cari OLT…' })}
+          <div class="rlist olts">
+            <div class="rrow rhead" id="ol-rhead"></div>
+            <div class="rbody" id="ol-list"></div>
           </div>
         </div>
       </div>`;
     $('#ol-add').onclick = () => openRouterForm(null, 'olt');
-    $$('#ol-status button').forEach((b) => {
-      b.onclick = () => {
-        F.status = b.dataset.s;
-        PG.reset('olts');
-        $$('#ol-status button').forEach((x) => x.classList.toggle('on', x === b));
-        drawOltList();
-      };
-    });
-    $('#ol-head').onclick = (e) => {
-      const h = e.target.closest('[data-s]');
-      if (!h) return;
-      const k = h.dataset.s;
-      const asc = k === 'name' || k === 'worst';
-      S.oltSort = S.oltSort?.k === k ? (S.oltSort.dir === (asc ? 1 : -1) ? { k, dir: asc ? -1 : 1 } : null) : { k, dir: asc ? 1 : -1 };
-      PG.reset('olts');
-      drawOltList();
-    };
+    bindList('ol', F, OLT_COLS, 'olts', drawOltList, () => S.oltSort, (s) => (S.oltSort = s));
     drawOltList();
   }
 
   const OLT_COLS = [
-    ['name', 'OLT'],
-    ['online', 'ONU online'],
-    ['offline', 'Offline'],
-    ['weak', 'Redaman buruk'],
-    ['worst', 'Terburuk'],
-    ['cpu', 'CPU'],
-    ['mem', 'Memori'],
-    ['rx', 'Download'],
-    ['tx', 'Upload'],
-    ['uptime', 'Uptime'],
+    ['name', 'OLT', '', 1],
+    ['online', 'ONU online', 'num'],
+    ['offline', 'Offline', 'num'],
+    ['weak', 'Redaman buruk', 'num'],
+    ['worst', 'Terburuk', 'num opt', 1],
+    ['cpu', 'CPU', 'bcell'],
+    ['mem', 'Memori', 'bcell'],
+    ['rx', 'Download', 'num'],
+    ['tx', 'Upload', 'num'],
+    ['uptime', 'Uptime', 'num'],
   ];
 
   function drawOltList() {
     const box = $('#ol-list');
     if (!box) return;
-    const hd = $('#ol-head');
-    if (hd) {
-      const html = OLT_COLS.map(([k, l]) => `<div data-s="${k}" class="${S.oltSort?.k === k ? ' sorted' : ''}">${l}${S.oltSort?.k === k ? (S.oltSort.dir === 1 ? ' ↑' : ' ↓') : ''}</div>`).join('');
-      if (hd.dataset.h !== html) { hd.innerHTML = html; hd.dataset.h = html; }
-    }
+    setHtmlIfChanged($('#ol-rhead'), headHtml(OLT_COLS, S.oltSort));
     const all = [...S.olts.values()];
     const F = S.oltList || { status: 'all', filter: '' };
     const q = F.filter.trim().toLowerCase();
@@ -2524,50 +2690,52 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       list.sort((a, b) => (a.status === 'down' ? -1 : 0) - (b.status === 'down' ? -1 : 0) || a.name.localeCompare(b.name));
     }
     if (!all.length) {
-      box.innerHTML = `<div class="empty-list"><h3>Belum ada OLT</h3><p class="muted">Tambahkan OLT C-Data Anda: cukup IP, port SNMP & community (read-only).</p>
+      box.innerHTML = `<div class="empty-list"><h2>Belum ada OLT</h2><p class="muted">Tambahkan OLT C-Data Anda: cukup IP, port SNMP & community (read-only).</p>
         <button class="btn primary" onclick="document.getElementById('ol-add').click()">${ICON.plus}<span>Tambah OLT</span></button></div>`;
+      lastHtml.delete(box);
       PG.put(box, null);
       return;
     }
-    const dash = '<span class="muted">–</span>';
-    const bar = (v) => (isNum(v) ? `<span class="cbar"><b>${fmtPct(v)}</b><i class="bar"><i class="${level(v)}" style="width:${Math.min(100, v)}%"></i></i></span>` : dash);
     const pg = PG.slice('olts', list, 20);
     PG.on('olts', drawOltList);
     PG.put(box, pg);
-    box.innerHTML = pg.rows
+    setRows(box, pg.rows
       .map((o) => {
         const sm = o.summary || {};
         const thr = o.thr || THR0;
         const on = o.status === 'up';
-        return `<a class="rrow ${o.status}" href="#/olt/${o.id}" data-id="${o.id}">
-          <div class="r-name onu-cell" title="${esc([[o.info?.vendor, o.info?.model].filter(Boolean).join(' '), o.host, o.info?.firmware].filter(Boolean).join(' · '))}"><span class="dot ${o.status}"></span><span class="onu-id"><b>${esc(o.name)}</b><span class="sub mono">${o.status === 'down' && o.last_error ? `<span class="err" title="${esc(o.last_error)}">${esc(shortErr(o.last_error))}</span>` : esc(o.host)}</span></span>
-            <span class="badge ${o.status} r-badge">${STATUS_TXT[o.status] || o.status}</span></div>
-          <div class="num" data-l="ONU online">${on ? `<b class="t-ok">${fmtNum(sm.online)}</b> / ${fmtNum(sm.total)}` : dash}</div>
+        const info = [[o.info?.vendor, o.info?.model].filter(Boolean).join(' '), o.host, o.info?.firmware].filter(Boolean).join(' · ');
+        // OLT mati: jumlah ONU terakhir tidak ditampilkan seolah masih terpantau
+        const online = on ? `<b>${fmtNum(sm.online)}</b> / ${fmtNum(sm.total)}` : o.status === 'down' && sm.total ? `<span class="t-bad" title="ONU tidak terpantau selama OLT offline">– / ${fmtNum(sm.total)}</span>` : dash;
+        return `<a class="rrow ${o.status}" href="#/olt/${o.id}" data-id="${o.id}">${nameCell(o, info)}
+          <div class="num" data-l="ONU online">${online}</div>
           <div class="num" data-l="Offline">${on ? `<span class="${sm.offline ? 't-bad' : 'muted'}">${fmtNum(sm.offline)}</span>` : dash}</div>
-          <div class="num" data-l="Redaman buruk">${on ? `<span class="${sm.weak ? 't-bad' : sm.warn ? 't-warn' : 'muted'}">${fmtNum(sm.weak)}${sm.warn ? ` <small>+${sm.warn} waspada</small>` : ''}</span>` : dash}</div>
-          <div class="num" data-l="Terburuk">${on && sm.worst ? `<span class="t-${rxCls(sm.worst.rx, thr)}" title="${esc(sm.worst.name)}">${fmtDbm(sm.worst.rx)}</span>` : dash}</div>
-          <div data-l="CPU">${on && o.res ? bar(o.res.cpu) : dash}</div>
-          <div data-l="Memori">${on && o.res ? bar(o.res.memPct) : dash}</div>
-          <div class="num rx" data-l="Download">${on && o.uplink ? `↓ ${fmtBps(o.uplink.rx)}` : dash}</div>
-          <div class="num tx" data-l="Upload">${on && o.uplink ? `↑ ${fmtBps(o.uplink.tx)}` : dash}</div>
-          <div class="num" data-l="Uptime">${on ? fmtClock(o.info?.uptime) : offFor(o.last_seen)}</div>
+          <div class="num" data-l="Redaman buruk">${on ? `<span class="${sm.weak ? 't-bad' : 'muted'}">${fmtNum(sm.weak)}</span>${sm.warn ? ` <small class="t-warn">+${sm.warn} waspada</small>` : ''}` : dash}</div>
+          <div class="num opt" data-l="Terburuk">${on && sm.worst ? `<span class="t-${rxCls(sm.worst.rx, thr)}" title="${esc(sm.worst.name)}">${fmtDbm(sm.worst.rx)}</span>` : dash}</div>
+          <div class="bcell" data-l="CPU">${cbar(on ? o.res?.cpu : null)}</div>
+          <div class="bcell" data-l="Memori">${cbar(on ? o.res?.memPct : null)}</div>
+          <div class="num rx" data-l="Download">${on && o.uplink ? fmtBps(o.uplink.rx) : dash}</div>
+          <div class="num tx" data-l="Upload">${on && o.uplink ? fmtBps(o.uplink.tx) : dash}</div>
+          ${o.status === 'down' ? `<div class="num" data-l="Lama offline">${offFor(o.last_seen)}</div>` : `<div class="num" data-l="Uptime">${on ? fmtUptime(o.info?.uptime) : dash}</div>`}
         </a>`;
       })
-      .join('') || '<div class="empty-list muted">Tidak ada OLT yang cocok.</div>';
+      .join('') || '<div class="empty-list muted">Tidak ada OLT yang cocok.</div>');
   }
 
   /* ---------- detail OLT ---------- */
   async function renderOltDetail(id) {
     S.view = 'olt';
-    if (S.olt.id !== id) { S.olt = { id, range: S.olt.range || 'rt', filter: 'all', search: '', sort: null, tab: 'overview' }; PG.reset('onus'); PG.reset('oev'); }
+    if (S.olt.id !== id) { S.olt = { id, range: S.olt.range, filter: 'all', search: '', sort: null, tab: 'overview' }; PG.reset('onus'); PG.reset('oev'); }
     const ht = location.hash.split('/')[3];
     if (OLT_TABS.some((t) => t[0] === ht)) S.olt.tab = ht;
-    $('#view').innerHTML = `<div class="page"><div class="card muted" style="padding:18px">Memuat OLT…</div></div>`;
+    $('#view').innerHTML = `<div class="page"><div class="card muted">Memuat OLT…</div></div>`;
     let d;
     try {
       d = await api('GET', `/api/olts/${id}`);
     } catch (e) {
-      $('#view').innerHTML = `<div class="page"><a href="#/olts">← Kembali</a><div class="card" style="padding:18px">${esc(e.message)}</div></div>`;
+      if (e.auth || S.view !== 'olt' || S.olt.id !== id) return;
+      $('#view').innerHTML = '<div class="page"></div>';
+      $('#view .page').append(errBox(e.message, () => renderOltDetail(id)));
       return;
     }
     if (S.view !== 'olt' || S.olt.id !== id) return;
@@ -2575,7 +2743,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     S.oltCfg = d.config;
     const O = S.olt;
     $('#view').innerHTML = `
-      <div class="page">
+      <div class="page" id="o-page">
         <div class="card rbar with-tabs">
           <div class="rbar-ic" id="o-ic">${ICON.olt}</div>
           <div class="rbar-t">
@@ -2592,24 +2760,19 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
           </div>
           <div class="tabs" id="o-tabs">${OLT_TABS.map(([k, l, ic]) => `<button data-t="${k}" class="${O.tab === k ? 'on' : ''}">${ICON[ic]}<span>${l}</span></button>`).join('')}</div>
         </div>
-        <div class="err-bar" id="o-err"></div>
+        <div class="note-bar" id="o-note"></div>
         <div id="o-p-overview" class="tpanel">
         <div class="dgrid">
-          <div class="minis" id="o-kpis"></div>
+          <div class="kpis two" id="o-kpis"></div>
           <div class="card sys">
-            <div class="card-head"><div><h3>OLT</h3><div class="sub" id="o-model"></div></div></div>
-            <div class="inset">
-              <div class="inset-row"><span class="l">${ICON.tag}Merek</span><b id="o-sys">–</b></div>
-              <div class="inset-row"><span class="l">${ICON.pulse}Uptime</span><b class="mono" id="o-uptime">–</b></div>
-            </div>
-            <div class="oports" id="o-ports"></div>
+            <div class="card-head"><h2>Perangkat</h2><span class="muted small" id="o-model"></span></div>
+            <div class="oports old-able" id="o-ports"></div>
             <div class="srows" id="o-rows"></div>
           </div>
         </div>
         <div class="traffic-row">
           <div class="card chart-card tchart">
-            <div class="card-head"><h3>Trafik Uplink</h3>
-              <label class="range-pick" title="Rentang waktu untuk semua grafik di halaman ini">${ICON.clock}<select id="o-range">${OLT_RANGES.map(([k, l]) => `<option value="${k}" ${O.range === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+            <div class="card-head"><h2>Trafik uplink</h2><span class="muted small hide-sm" id="o-up-sub"></span>${rangeSelect('o-range', OLT_RANGES, O.range)}</div>
             <div class="chart-box"><canvas id="oc-up"></canvas></div>
           </div>
           <div class="card tstats" id="o-tstats"></div>
@@ -2617,41 +2780,42 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         <div class="chart-grid">
           <div class="card chart-card onu-chart">
             <div class="card-head">
-              <h3 id="oc-onu-h">ONU</h3>
-              <div class="seg sm" id="oc-onu-seg"><button data-v="onl">Online</button><button data-v="dist">Redaman</button></div>
+              <h2 id="oc-onu-h">ONU</h2>
+              <div class="seg" id="oc-onu-seg"><button type="button" data-v="onl">Online</button><button type="button" data-v="dist">Redaman</button></div>
             </div>
             <div class="chart-box" id="oc-onl-box"><canvas id="oc-onl"></canvas></div>
             <div class="chart-box" id="oc-dist-box" hidden><canvas id="oc-dist"></canvas></div>
             <div class="chart-foot"><div class="pstat" id="oc-onl-stat"></div><div class="pstat" id="oc-dist-stat" hidden></div></div>
           </div>
           <div class="card chart-card" id="oc-res-card" hidden>
-            <div class="card-head"><h3>CPU & Memori OLT</h3></div>
+            <div class="card-head"><h2>CPU & memori OLT</h2></div>
             <div class="chart-box"><canvas id="oc-res"></canvas></div>
             <div class="chart-foot"><div class="pstat" id="oc-res-stat"></div></div>
           </div>
         </div>
         <div class="card list-card">
-          <div class="card-head"><h3>Riwayat Kejadian</h3></div>
+          <div class="card-head"><h2>Riwayat kejadian</h2></div>
           <div id="o-events" class="evlist"><div class="empty-list muted">Memuat…</div></div>
         </div>
         </div>
         <div id="o-p-onu" class="tpanel">
         <div class="card list-card" id="o-onu-card">
-          <div class="card-head onu-list-head">
-            <div class="onu-head-top">
-              <h3><span id="o-onu-title">ONU</span> <span class="muted" id="o-onu-count"></span></h3>
-              <button type="button" class="btn sm" id="o-export" title="Unduh daftar ONU sesuai filter sebagai CSV">${ICON.download}<span>Ekspor CSV</span></button>
-            </div>
+          <div class="card-head list-head">
+            <h2>${ICON.onu}<span id="o-onu-title">ONU</span> <span class="muted" id="o-onu-count"></span></h2>
+            <button type="button" class="btn" id="o-export" title="Unduh daftar ONU sesuai filter sebagai CSV">${ICON.download}<span>Ekspor CSV</span></button>
             <div class="toolbar">
               <div class="seg" id="o-filter">
-                ${[['all', 'Semua'], ['online', 'Online'], ['offline', 'Offline'], ['weak', 'Redaman buruk']].map(([k, l]) => `<button data-f="${k}" class="${O.filter === k ? 'on' : ''}">${l}<span class="cnt" data-c="${k}"></span></button>`).join('')}
+                ${[['all', 'Semua'], ['online', 'Online'], ['offline', 'Offline'], ['weak', 'Redaman buruk']].map(([k, l]) => `<button type="button" data-f="${k}" class="${O.filter === k ? 'on' : ''}">${l}<span class="cnt" data-c="${k}"></span></button>`).join('')}
               </div>
-              <input id="o-search" class="search" placeholder="Cari nama / SN / model…" value="${esc(O.search)}">
+              <div class="find">
+                <input type="search" id="o-search" class="search" placeholder="Cari nama / SN / model…" aria-label="Cari nama / SN / model…" value="${esc(O.search)}">
+                ${sortSelect('o-sort', onuCols(O.tab), O.sort)}
+              </div>
             </div>
           </div>
-          <div class="rlist v3 onulist" id="o-onulist">
+          <div class="rlist onus" id="o-onulist">
             <div class="rrow rhead" id="o-onuhead"></div>
-            <div id="o-onus"></div>
+            <div class="rbody old-able" id="o-onus"></div>
           </div>
         </div>
         </div>
@@ -2680,7 +2844,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     document.addEventListener('click', outside);
     initPickers($('#view'));
     $('#o-range').onchange = (e) => {
-      O.range = e.target.value;
+      O.range = keepRange('olt', e.target.value);
       renderOltCharts();
     };
     $$('#o-filter button').forEach((b) => {
@@ -2697,10 +2861,12 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       const h = e.target.closest('[data-s]');
       if (!h) return;
       const k = h.dataset.s;
-      const asc = ['no', 'name', 'model', 'rx', 'oltRx', 'tx', 'lastCause'].includes(k);
-      O.sort = O.sort?.k === k ? (O.sort.dir === (asc ? 1 : -1) ? { k, dir: asc ? -1 : 1 } : null) : { k, dir: asc ? 1 : -1 };
+      O.sort = nextSort(O.sort, k, onuCols(O.tab));
+      PG.reset('onus');
       drawOnus();
+      $(`#o-onuhead [data-s="${k}"]`)?.focus({ preventScroll: true });
     };
+    $('#o-sort').onchange = (e) => { O.sort = parseSort(e.target.value); PG.reset('onus'); drawOnus(); };
     $$('#o-tabs button').forEach((b) => (b.onclick = () => setOltTab(b.dataset.t)));
     setOltTab(O.tab, true);
     $('#o-onus').onclick = (e) => {
@@ -2719,51 +2885,53 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const thr = o.thr || THR0;
     const sm = o.summary || {};
     const i = o.info || {};
+    const live = o.status === 'up';
+    const old = live ? '' : 'old';
+    $('#o-page').classList.toggle('dev-off', !live);
     $('#o-name').textContent = o.name;
     if ($('#top-olt')) $('#top-olt').textContent = o.name;
     $('#o-ic').className = `rbar-ic ${o.status}`;
     const oSt = STATUS_TXT[o.status] || o.status;
     $('#o-badge').innerHTML = `<span class="st-pill ${o.status}" title="${oSt}" aria-label="${oSt}"><i class="st-dot"></i><span class="st-txt">${oSt}</span></span>`;
     $('#o-host').textContent = `${o.host}:${o.port}`;
-    $('#o-err').textContent = o.status === 'down' && o.last_error ? o.last_error : '';
-    $('#o-model').textContent = [i.model, i.firmware].filter(Boolean).join(' · ') || 'Menunggu data OLT…';
-    $('#o-sys').textContent = i.vendor || '–';
-    $('#o-uptime').textContent = fmtClock(i.uptime);
+    setHtmlIfChanged($('#o-note'), offNote(o, 'OLT'));
+    $('#o-model').textContent = [i.vendor, i.model].filter(Boolean).join(' ') || 'Menunggu data OLT…';
     // kartu ringkasan
-    const m = (cls, icon, l, v, sub) =>
-      `<div class="mini v2 ${cls}"><div class="mi-top"><span class="l">${l}</span><span class="mi">${icon}</span></div><b>${v}</b><small>${sub || '&nbsp;'}</small></div>`;
-    const wcls = !sm.worst ? '' : { bad: 'hot', warn: 'warnc', ok: 'ok' }[rxCls(sm.worst.rx, thr)];
-    const hcls = !sm.hottest ? '' : { bad: 'hot', warn: 'warnc' }[tmpCls(sm.hottest.temp, thr)] || '';
-    const capTxt = o.uplink?.speed ? `kapasitas ${o.uplink.speed >= 1000 ? o.uplink.speed / 1000 + ' Gbps' : o.uplink.speed + ' Mbps'}` : '';
+    const st = (lvl) => (live ? { bad: 'hot', warn: 'warnc' }[lvl] || '' : 'old');
+    const lim = (v, w, b) => (!isNum(v) ? '' : v >= b ? 'bad' : v >= w ? 'warn' : '');
     const rs = o.res;
-    const offSub = sm.offline ? `<span class="t-bad">${sm.offline} offline</span> · <span title="Dying gasp (listrik padam)">DG</span> ${sm.dyingGasp || 0} · LOS ${sm.los || 0}` : sm.total ? 'semua online' : 'belum ada ONU';
-    const pcls = (v, w, b) => (!isNum(v) ? '' : v >= b ? 'hot' : v >= w ? 'warnc' : 'ok');
     const rxOn = (o.onus || []).filter((x) => x.status === 'online' && isNum(x.rx));
     const rxAvg = rxOn.length ? rxOn.reduce((t, x) => t + x.rx, 0) / rxOn.length : null;
     const u = o.uplink;
     const util = u?.speed && isNum(u.rx) ? (Math.max(u.rx, u.tx || 0) / (u.speed * 1e6)) * 100 : null;
-    const upSubTxt = u ? [esc(u.name), isNum(util) ? `terpakai ${util < 1 ? util.toFixed(1) : Math.round(util)}%` : capTxt].filter(Boolean).join(' · ') : 'uplink belum terdeteksi';
-    $('#o-kpis').innerHTML = [
-      m(sm.total ? (sm.offline ? '' : 'ok') : '', ICON.onu, 'ONU online', `${fmtNum(sm.online)} / ${fmtNum(sm.total)}`, offSub),
-      m('', ICON.updown, 'Trafik uplink', duo(u?.rx, u?.tx), upSubTxt),
-      m(isNum(rxAvg) ? { bad: 'hot', warn: 'warnc', ok: 'ok' }[rxCls(rxAvg, thr)] || '' : '', ICON.signal, 'Rata-rata redaman', isNum(rxAvg) ? fmtDbm(rxAvg) : '–', rxOn.length ? `dari ${fmtNum(rxOn.length)} ONU yang terbaca` : '&nbsp;'),
-      m(sm.weak ? 'hot' : sm.warn ? 'warnc' : 'ok', ICON.signal, 'Redaman buruk', fmtNum(sm.weak), sm.worst ? `terburuk ${esc(sm.worst.name)} <span class="t-${wcls === 'hot' ? 'bad' : wcls === 'warnc' ? 'warn' : 'ok'}">${fmtDbm(sm.worst.rx)}</span>` : `≤ ${thr.onuRxBad} dBm`),
-      ...(rs ? [m(pcls(rs.temp, 60, 70), ICON.temp, 'Suhu OLT', fmtTemp(rs.temp), 'suhu perangkat OLT')] : []),
-      m(hcls, ICON.temp, 'Suhu ONU tertinggi', sm.hottest ? fmtTemp(sm.hottest.temp) : '–', sm.hottest ? esc(sm.hottest.name) : '&nbsp;'),
+    const speed = u?.speed ? (u.speed >= 1000 ? `${nf(u.speed / 1000, dec1(u.speed / 1000))} Gbps` : `${u.speed} Mbps`) : '';
+    const causes = [sm.los && `LOS ${sm.los}`, sm.dyingGasp && `dying gasp ${sm.dyingGasp}`].filter(Boolean).join(' · ');
+    const worst = sm.worst ? `terburuk ${esc(sm.worst.name)} <span class="${rxCls(sm.worst.rx, thr) === 'ok' ? '' : `t-${rxCls(sm.worst.rx, thr)}`}">${fmtDbm(sm.worst.rx)}</span>` : `≤ ${thr.onuRxBad} dBm`;
+    setHtmlIfChanged($('#o-kpis'), [
+      o.status === 'down' && sm.total
+        ? kpi('hot', ICON.onu, 'ONU online', `–<i class="of">/${fmtNum(sm.total)}</i>`, `${fmtNum(sm.total)} ONU tidak terpantau`)
+        : kpi(old, ICON.onu, 'ONU online', `${fmtNum(sm.online)}<i class="of">/${fmtNum(sm.total)}</i>`,
+          sm.offline ? `<span class="${sm.los ? 't-bad' : 't-warn'}">${sm.offline} offline</span>${causes ? ` · ${causes}` : ''}` : sm.total ? 'semua online' : 'belum ada ONU'),
+      kpi(old, ICON.updown, 'Trafik uplink', duo(u?.rx, u?.tx), u ? [esc(u.name), isNum(util) ? `terpakai ${nf(util, util < 1 ? 1 : 0)}%` : speed ? `kapasitas ${speed}` : ''].filter(Boolean).join(' · ') : live ? 'uplink belum terdeteksi' : 'tidak ada data'),
+      kpi(st(rxCls(rxAvg, thr)), ICON.signal, 'Rata-rata redaman', big(fmtDbm(rxAvg)), rxOn.length ? `dari ${fmtNum(rxOn.length)} ONU yang terbaca` : ''),
+      kpi(st(sm.weak ? 'bad' : ''), ICON.signal, 'Redaman buruk', fmtNum(sm.weak), worst),
+      ...(rs ? [kpi(st(lim(rs.temp, 60, 70)), ICON.temp, 'Suhu OLT', fmtTemp(rs.temp), 'suhu perangkat OLT')] : []),
+      kpi(st(tmpCls(sm.hottest?.temp, thr)), ICON.temp, 'Suhu ONU tertinggi', fmtTemp(sm.hottest?.temp), sm.hottest ? esc(sm.hottest.name) : ''),
       ...(rs ? [
-        m(pcls(rs.memPct, 80, 90), ICON.olt, 'Memori OLT', fmtPct(rs.memPct), isNum(rs.memUsed) && isNum(rs.memTotal) ? `${fmtNum(rs.memUsed)} MB / ${fmtNum(rs.memTotal)} MB` : '&nbsp;'),
-        m(pcls(rs.cpu, 60, 80), ICON.cpu, 'CPU OLT', fmtPct(rs.cpu), 'prosesor OLT'),
+        kpi(st(lim(rs.memPct, 80, 90)), ICON.mem, 'Memori OLT', fmtPct(rs.memPct), isNum(rs.memUsed) && isNum(rs.memTotal) ? `${fmtNum(rs.memUsed)} MB / ${fmtNum(rs.memTotal)} MB` : ''),
+        kpi(st(lim(rs.cpu, 60, 80)), ICON.cpu, 'CPU OLT', fmtPct(rs.cpu), 'prosesor OLT'),
       ] : []),
-    ].join('');
-    // port
-    $('#o-ports').innerHTML = (o.ports || [])
-      .map((p) => `<div class="oport ${p.oper}"><span class="dot ${p.oper === 'up' ? 'up' : 'down'}"></span><b><span class="pn">${esc(p.name)}</span>${p.uplink ? '<span class="badge wan">UPLINK</span>' : p.pon ? '<span class="badge pon">PON</span>' : ''}</b>
-        <span class="muted">${p.oper === 'up' ? (p.speed >= 1000 ? p.speed / 1000 + 'G' : (p.speed || '?') + 'M') : 'down'}</span>
-        <span class="mono ptr">${p.oper === 'up' ? `<i class="rx">↓ ${fmtBps(p.pon ? p.tx : p.rx)}</i><i class="tx">↑ ${fmtBps(p.pon ? p.rx : p.tx)}</i>` : ''}</span></div>`)
-      .join('') || '<div class="muted small">Port belum terbaca</div>';
-    const row = (l, v) => `<div class="srow"><span>${l}</span><b class="mono">${v}</b></div>`;
+    ].join(''));
+    // port: di port PON arah turun ke pelanggan = Tx
+    setHtmlIfChanged($('#o-ports'), (o.ports || [])
+      .map((p) => `<div class="oport ${p.oper}"><span class="dot ${p.oper === 'up' ? 'up' : 'off'}"></span><b><span class="pn">${esc(p.name)}</span>${p.uplink ? '<span class="badge wan">UPLINK</span>' : p.pon ? '<span class="badge">PON</span>' : ''}</b>
+        <span class="muted">${p.oper === 'up' ? (p.speed >= 1000 ? nf(p.speed / 1000, dec1(p.speed / 1000)) + 'G' : (p.speed || '?') + 'M') : 'down'}</span>
+        <span class="ptr">${p.oper === 'up' ? `<i class="rx">↓ ${fmtBps(p.pon ? p.tx : p.rx)}</i><i class="tx">↑ ${fmtBps(p.pon ? p.rx : p.tx)}</i>` : ''}</span></div>`)
+      .join('') || '<div class="muted small">Port belum terbaca</div>');
+    const row = (l, v, o2) => `<div class="srow${o2 ? ' old-able' : ''}"><span>${l}</span><b>${v}</b></div>`;
     const sfp = (o.sfp || [])[0];
-    $('#o-rows').innerHTML = row('Serial', esc(i.serial || '–')) + row('Modul PON', sfp ? esc([sfp.cls, sfp.sn].filter(Boolean).join(' · ')) : '–');
+    setHtmlIfChanged($('#o-rows'), (o.status === 'down' ? row('Lama offline', offFor(o.last_seen)) : row('Uptime', fmtUptime(i.uptime), true))
+      + row('Firmware', esc(i.firmware || '–')) + row('Serial', esc(i.serial || '–')) + row('Modul PON', sfp ? esc([sfp.cls, sfp.sn].filter(Boolean).join(' · ')) : '–'));
     upSub(o);
     S.oltState = o;
     if (Date.now() - (S.olt.evAt || 0) > 30000) {
@@ -2776,11 +2944,6 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   }
 
   const OLT_TABS = [['overview', 'Ringkasan', 'dash'], ['info', 'Info ONU', 'onu'], ['running', 'Status ONU', 'clock'], ['optical', 'Optik', 'signal']];
-  const ONU_TAB_TXT = {
-    info: ['Info ONU', 'Klik ONU untuk detail redaman, trafik & riwayat'],
-    running: ['Status ONU', 'Status, sebab & waktu offline terakhir, lama online'],
-    optical: ['Optik', 'Jarak & nilai optik tiap ONU (dibaca tiap interval status)'],
-  };
 
   function setOltTab(t, first) {
     const O = S.olt;
@@ -2789,10 +2952,10 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     $('#o-p-overview').hidden = t !== 'overview';
     $('#o-p-onu').hidden = t === 'overview';
     if (t !== 'overview') {
-      $('#o-onu-title').textContent = ONU_TAB_TXT[t][0];
-      if ($('#o-onu-sub')) $('#o-onu-sub').textContent = ONU_TAB_TXT[t][1];
-      $('#o-onulist').className = `rlist v3 onulist m-${t}`;
+      $('#o-onu-title').textContent = OLT_TABS.find((x) => x[0] === t)[1];
+      $('#o-onulist').className = `rlist onus m-${t}`;
       if (O.sort && !onuCols(t).some((c) => c[0] === O.sort.k)) O.sort = null;
+      $('#o-sort').innerHTML = sortOptions(onuCols(t), O.sort);
       drawOnus();
     } else if (!first) setTimeout(() => Object.values(S.charts).forEach((c) => c?.resize()), 0);
     if (!first) history.replaceState(null, '', `#/olt/${O.id}${t === 'overview' ? '' : '/' + t}`);
@@ -2805,8 +2968,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const p = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   };
-  const num2 = (v, d = 2) => (isNum(v) ? v.toFixed(d) : '–');
-  // "2026-12-14 00:47:31" -> tanggal & jam bisa turun baris bila kolom sempit
+  const num2 = (v, d = 2) => (isNum(v) ? nf(v, d) : '–');
   let BLN = (window.I18N && window.I18N.months) || ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
   const dtHtml = (t) => {
     const m = String(t).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2}(:\d{2})?)/);
@@ -2816,53 +2978,56 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   };
 
   function onuCols(tab) {
-    const base = [['no', 'No'], ['name', 'ONU'], ['model', 'Model'], ['status', 'Status']];
-    if (tab === 'running') return [...base, ['lastCause', 'Sebab terakhir'], ['lastDown', 'Waktu offline'], ['lastUp', 'Waktu online'], ['uptime', 'Lama online']];
-    if (tab === 'optical') return [...base, ['distance', 'Jarak (m)'], ['rx', 'Rx (dBm)'], ['tx', 'Tx (dBm)'], ['oltRx', 'Rx OLT (dBm)'], ['volt', 'Volt (V)'], ['bias', 'Bias (mA)'], ['temp', 'Suhu (°C)']];
-    return [...base, ['rx', 'Rx ONU (dBm)'], ['temp', 'Suhu (°C)'], ['down', 'Download'], ['up', 'Upload'], ['uptime', 'Uptime']];
+    const base = [['no', 'No', 'num', 1], ['name', 'ONU', '', 1], ['model', 'Model', '', 1], ['status', 'Status', '']];
+    if (tab === 'running') return [...base, ['lastCause', 'Sebab terakhir', '', 1], ['lastDown', 'Waktu offline', 'num'], ['lastUp', 'Waktu online', 'num'], ['uptime', 'Lama online', 'num']];
+    if (tab === 'optical') {
+      return [...base, ['rx', 'Rx ONU (dBm)', 'num', 1], ['tx', 'Tx ONU (dBm)', 'num', 1], ['oltRx', 'Rx OLT (dBm)', 'num', 1], ['distance', 'Jarak (m)', 'num'],
+        ['volt', 'Volt (V)', 'num'], ['bias', 'Bias (mA)', 'num'], ['temp', 'Suhu (°C)', 'num']];
+    }
+    return [...base, ['rx', 'Rx ONU (dBm)', 'num', 1], ['temp', 'Suhu (°C)', 'num'], ['down', 'Download', 'num'], ['up', 'Upload', 'num'], ['uptime', 'Uptime', 'num']];
   }
 
   function onuCell(k, x, o, tab) {
     const thr = o.thr || THR0;
     const on = x.status === 'online';
-    const dash = '<span class="muted">–</span>';
     const lastUp = on ? x.lastUp : null;
+    const num = (label, html, cls = '') => `<div class="num ${cls}" data-l="${label}">${html}</div>`;
     switch (k) {
       case 'no':
-        return `<div class="num onu-no">${x.no ?? ''}</div>`;
+        return `<div class="num onu-no">${x.no ?? dash}</div>`;
       case 'name':
-        return `<div class="r-name onu-cell"><span class="onu-id"><b title="${esc(onuLabel(x))}">${esc(onuLabel(x))}</b><span class="sub mono">${esc(x.sn || '')}</span></span></div>`;
+        return `<div class="r-name"><span class="r-id"><b title="${esc(onuLabel(x))}">${esc(onuLabel(x))}</b><span class="sub mono">${esc(x.sn || '')}</span></span></div>`;
       case 'model':
-        return `<div data-l="Model">${esc(x.model || '–')}</div>`;
+        return `<div data-l="Model" title="${esc(x.model || '')}">${esc(x.model || '–')}</div>`;
       case 'status':
-        return `<div data-l="Status">${on ? '<span class="badge up">Online</span>' : `<span class="badge down" title="${esc(causeTxt(x.lastCause))}">${esc(x.lastCause ? (x.lastCause === 'dying-gasp' ? 'Dying gasp' : x.lastCause) : 'Offline')}</span>`}</div>`;
+        return `<div class="c-status" data-l="Status">${on ? '<span class="badge up">Online</span>' : `<span class="badge down" title="${esc(causeTxt(x.lastCause))}">${esc(x.lastCause ? (x.lastCause === 'dying-gasp' ? 'Dying gasp' : x.lastCause) : 'Offline')}</span>`}</div>`;
       case 'rx':
-        return `<div class="num" data-l="${tab === 'optical' ? 'Rx (dBm)' : 'Rx ONU'}">${on ? `<span class="t-${rxCls(x.rx, thr)}">${num2(x.rx)}</span>` : dash}</div>`;
-      case 'oltRx':
-        return `<div class="num" data-l="${tab === 'optical' ? 'Rx OLT (dBm)' : 'Rx OLT'}">${on ? `<span class="t-${oltRxCls(x.oltRx, thr)}">${num2(x.oltRx)}</span>` : dash}</div>`;
+        return num('Rx ONU (dBm)', on ? `<span class="t-${rxCls(x.rx, thr)}">${num2(x.rx)}</span>` : dash);
+      case 'oltRx': // hanya informasi: sinyal lemah dinilai dari RX Power di ONU
+        return num('Rx OLT (dBm)', on ? num2(x.oltRx) : dash);
       case 'temp':
-        return `<div class="num" data-l="${tab === 'optical' ? 'Suhu (°C)' : 'Suhu'}">${on ? `<span class="t-${tmpCls(x.temp, thr)}">${num2(x.temp, 1)}</span>` : dash}</div>`;
+        return num('Suhu (°C)', on ? `<span class="t-${tmpCls(x.temp, thr)}">${num2(x.temp, 1)}</span>` : dash);
       case 'tx':
-        return `<div class="num" data-l="Tx (dBm)">${on ? num2(x.tx) : dash}</div>`;
+        return num('Tx ONU (dBm)', on ? num2(x.tx) : dash);
       case 'volt':
-        return `<div class="num" data-l="Volt (V)">${on ? num2(x.volt) : dash}</div>`;
+        return num('Volt (V)', on ? num2(x.volt) : dash);
       case 'bias':
-        return `<div class="num" data-l="Bias (mA)">${on ? num2(x.bias) : dash}</div>`;
+        return num('Bias (mA)', on ? num2(x.bias) : dash);
       case 'distance':
-        return `<div class="num" data-l="Jarak (m)">${on && isNum(x.distance) ? fmtNum(x.distance) : dash}</div>`;
+        return num('Jarak (m)', on && isNum(x.distance) ? fmtNum(x.distance) : dash);
       case 'down':
-        return `<div class="num rx" data-l="Download">${on ? `↓ ${fmtBps(x.down)}` : dash}</div>`;
+        return num('Download', on ? fmtBps(x.down) : dash, 'rx');
       case 'up':
-        return `<div class="num tx" data-l="Upload">${on ? `↑ ${fmtBps(x.up)}` : dash}</div>`;
+        return num('Upload', on ? fmtBps(x.up) : dash, 'tx');
       case 'lastCause':
-        return `<div data-l="Sebab offline">${x.lastCause ? `<span class="${/dying/i.test(x.lastCause) ? 't-warn' : /los/i.test(x.lastCause) ? 't-bad' : ''}">${esc(x.lastCause)}</span>` : dash}</div>`;
+        return `<div data-l="Sebab terakhir">${x.lastCause ? `<span class="${/dying/i.test(x.lastCause) ? 't-warn' : /los/i.test(x.lastCause) ? 't-bad' : ''}">${esc(x.lastCause)}</span>` : dash}</div>`;
       case 'lastDown':
-        return `<div class="num dt" data-l="Waktu offline">${x.lastDown ? dtHtml(x.lastDown) : dash}</div>`;
+        return num('Waktu offline', x.lastDown ? dtHtml(x.lastDown) : dash);
       case 'lastUp':
-        return `<div class="num dt" data-l="Waktu online">${lastUp ? dtHtml(fmtDT(lastUp)) : dash}</div>`;
+        return num('Waktu online', lastUp ? dtHtml(fmtDT(lastUp)) : dash);
       case 'uptime':
-        if (tab === 'running') return `<div class="num" data-l="Lama online">${on ? fmtClock(x.uptime) : dash}</div>`;
-        return `<div class="num" data-l="Uptime">${on ? fmtUptime(x.uptime) : x.lastDown ? `<span class="t-bad" title="Offline sejak ${esc(x.lastDown)}">${fmtUptime(sinceText(x.lastDown))}</span>` : dash}</div>`;
+        if (tab === 'running') return num('Lama online', on ? fmtUptime(x.uptime) : dash);
+        return num(on ? 'Uptime' : 'Lama offline', on ? fmtUptime(x.uptime) : x.lastDown ? `<span class="t-bad" title="Offline sejak ${esc(x.lastDown)}">${fmtUptime(sinceText(x.lastDown))}</span>` : dash);
       default:
         return '<div></div>';
     }
@@ -2872,7 +3037,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const O = S.olt;
     const thr = o.thr || THR0;
     const all = o.onus || [];
-    const isWeak = (x) => x.status === 'online' && isNum(x.rx) && x.rx <= thr.onuRxWarn;
+    const isWeak = (x) => x.status === 'online' && isNum(x.rx) && x.rx <= thr.onuRxBad; // sama dengan angka di kartu
     const f = O.search.trim().toLowerCase();
     let list = all.filter((x) => O.filter === 'all' || (O.filter === 'online' ? x.status === 'online' : O.filter === 'offline' ? x.status !== 'online' : isWeak(x)));
     if (f) list = list.filter((x) => `${x.name} ${x.sn} ${x.model} ${x.vendor} onu ${x.no} ${x.lastCause || ''}`.toLowerCase().includes(f));
@@ -2938,17 +3103,14 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const { all, list, isWeak } = filteredOnus(o);
     const counts = { all: all.length, online: all.filter((x) => x.status === 'online').length, offline: all.filter((x) => x.status !== 'online').length, weak: all.filter(isWeak).length };
     $$('#o-filter .cnt').forEach((c) => (c.textContent = counts[c.dataset.c] ? ` ${counts[c.dataset.c]}` : ''));
-    const head = cols.map(([k, l]) => `<div data-s="${k}" class="${O.sort?.k === k ? 'sorted' : ''}">${l.replace(/\s*\((.+)\)/, '<span class="u">$1</span>')}${O.sort?.k === k ? (O.sort.dir === 1 ? ' ↑' : ' ↓') : ''}</div>`).join('');
-    const hd = $('#o-onuhead');
-    if (hd.dataset.h !== head) { hd.innerHTML = head; hd.dataset.h = head; }
+    setHtmlIfChanged($('#o-onuhead'), headHtml(cols, O.sort));
     $('#o-onu-count').textContent = `(${all.length})`;
     const pg = PG.slice('onus', list, 50);
     PG.on('onus', drawOnus);
     PG.put(box, pg);
-    box.innerHTML =
-      pg.rows
-        .map((x) => `<div class="rrow ${x.status === 'online' ? 'up' : 'down'}" data-idx="${x.idx}" role="button" tabindex="0">${cols.map(([k]) => onuCell(k, x, o, tab)).join('')}</div>`)
-        .join('') || `<div class="empty-list muted">${all.length ? 'Tidak ada ONU yang cocok.' : 'Belum ada data ONU.'}</div>`;
+    setRows(box, pg.rows
+      .map((x) => `<div class="rrow ${x.status === 'online' ? 'up' : 'down'}" data-idx="${x.idx}" role="button" tabindex="0">${cols.map(([k]) => onuCell(k, x, o, tab)).join('')}</div>`)
+      .join('') || `<div class="empty-list muted">${all.length ? 'Tidak ada ONU yang cocok.' : 'Belum ada data ONU.'}</div>`);
   }
 
   function drawDist(o) {
@@ -2966,7 +3128,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     if (!canvas) return;
     const colors = bins.map((b) => cssVar(b[2]));
     const avg = on.length ? on.reduce((a, x) => a + x.rx, 0) / on.length : null;
-    statBox('oc-dist-stat', on.length ? [['Rata-rata', fmtDbm(avg).replace(' dBm', '')], ['Baik', fmtNum(data[0] + data[1] + data[2]), 'ok'], ['Perlu cek', fmtNum(data[3] + data[4]), data[4] ? 'bad' : data[3] ? 'warn' : '']] : []);
+    statBox('oc-dist-stat', on.length ? [['Rata-rata', fmtDbm(avg)], ['Baik', fmtNum(data[0] + data[1] + data[2]), 'ok'], ['Waspada', fmtNum(data[3]), data[3] ? 'warn' : ''], ['Buruk', fmtNum(data[4]), data[4] ? 'bad' : '']] : []);
     const ch = S.charts.odist;
     if (ch) {
       ch.data.datasets[0].data = data;
@@ -2977,13 +3139,13 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const muted = cssVar('--muted');
     S.charts.odist = new Chart(canvas, {
       type: 'bar',
-      data: { labels: bins.map((b) => b[0]), datasets: [{ label: 'ONU', data, backgroundColor: colors.map((c) => c + 'cc'), borderRadius: 6, maxBarThickness: 46 }] },
+      data: { labels: bins.map((b) => b[0]), datasets: [{ label: 'ONU', data, backgroundColor: colors.map((c) => c + 'cc'), borderRadius: 4, maxBarThickness: 46 }] },
       options: {
         responsive: true, maintainAspectRatio: false, animation: false,
         plugins: { legend: { display: false }, tooltip: { callbacks: { title: (c) => `Rx ${c[0].label} dBm`, label: (c) => `${c.parsed.y} ONU` } } },
         scales: {
-          x: { ticks: { color: muted, font: { size: 10.5 } }, grid: { display: false }, title: { display: true, text: 'Rx ONU (dBm)', color: muted, font: { size: 10.5 } } },
-          y: { beginAtZero: true, ticks: { color: muted, precision: 0, font: { size: 10.5 } }, grid: { color: cssVar('--line') } },
+          x: { ticks: { color: muted, font: { size: 11 } }, grid: { display: false }, title: { display: true, text: 'Rx ONU (dBm)', color: muted, font: { size: 11 } } },
+          y: { beginAtZero: true, ticks: { color: muted, precision: 0, font: { size: 11 } }, grid: { color: cssVar('--line') } },
         },
       },
     });
@@ -2994,7 +3156,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const range = O.range;
     const id = O.id;
     if (!live) {
-      for (const k of ['oup', 'oonl', 'ores']) { S.charts[k]?.destroy(); delete S.charts[k]; }
+      for (const k of ['oup', 'oonl', 'ores', 'odist']) { S.charts[k]?.destroy(); delete S.charts[k]; }
+      if (S.oltState?.id === id) drawDist(S.oltState); // warnanya ikut tema
       scheduleCharts(range, () => {
         if (S.view === 'olt' && S.olt.id === id && S.olt.range === range) renderOltCharts(true);
         else clearInterval(chartTimer);
@@ -3008,6 +3171,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         h = { bucket: rt.bucket, since: null, rows: rt.rows };
       } else h = await api('GET', `/api/olts/${id}/history?range=${range}`);
     } catch (e) {
+      if (!live) chartFail(['oc-up', 'oc-onl']);
       return;
     } finally {
       if (!live) setChartLoading(['oc-up', 'oc-onl', 'oc-res'], false);
@@ -3017,8 +3181,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const labels = rows.map((x) => axisLabel(x.t, range));
     const o = S.olts.get(id);
     upSub(o);
-    setChart('oup', 'oc-up', labels, trafficSets(rows), fmtBps, { wide: true, legendBottom: true });
-    trafficStats('#o-tstats', rows, h.bucket, range, o?.uplink ? { rx: o.uplink.rx, tx: o.uplink.tx } : null, o?.uplink?.name || 'Uplink', true);
+    setChart('oup', 'oc-up', labels, trafficSets(rows), fmtBps, { wide: true });
+    trafficTable('#o-tstats', rows, h.bucket, range, o?.uplink, o?.uplink?.name || '');
     const hasRes = !!o?.res;
     $('#oc-res-card').hidden = !hasRes;
     $('.onu-chart')?.classList.toggle('solo', !hasRes);
@@ -3033,28 +3197,30 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     } else onlChart(rows, labels);
   }
 
+  /** OLT memperbarui counter trafiknya tiap belasan-puluhan detik; ditulis supaya grafik yang "bertangga" bisa dipahami */
   function upSub(o) {
     const el = $('#o-up-sub');
-    if (!el) return;
-    el.textContent = [o?.uplink ? `Port ${o.uplink.name}` : 'Port uplink OLT', o?.counterRefresh ? `counter OLT diperbarui ±${o.counterRefresh} detik` : ''].filter(Boolean).join(' · ');
+    if (el) el.textContent = o?.counterRefresh ? `counter OLT diperbarui ±${o.counterRefresh} detik` : '';
   }
 
-  const ONU_VIEW_TXT = { onl: ['ONU Online', 'Jumlah ONU online dari waktu ke waktu'], dist: ['Sebaran Redaman', 'Jumlah ONU per rentang Rx ONU (saat ini)'] };
+  const ONU_VIEW_TXT = { onl: 'ONU online', dist: 'Sebaran redaman' };
   function setOnuView(v) {
     S.olt.onuView = v;
     $$('#oc-onu-seg button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-    $('#oc-onu-h').textContent = ONU_VIEW_TXT[v][0];
-    if ($('#oc-onu-sub')) $('#oc-onu-sub').textContent = ONU_VIEW_TXT[v][1];
+    $('#oc-onu-h').textContent = ONU_VIEW_TXT[v];
     $('#oc-onl-box').hidden = $('#oc-onl-stat').hidden = v !== 'onl';
-    $('.onu-chart')?.classList.toggle('v-dist', v === 'dist');
     $('#oc-dist-box').hidden = $('#oc-dist-stat').hidden = v !== 'dist';
     setTimeout(() => { S.charts.oonl?.resize(); S.charts.odist?.resize(); }, 0);
   }
 
   function onlChart(rows, labels) {
-    setChart('oonl', 'oc-onl', labels, [ds('Online', rows.map((x) => x.online), '--ok-dot'), ds('Total', rows.map((x) => x.total), '--muted')], (v) => (isNum(v) ? fmtNum(Math.round(v)) : '–'), { y: { ticks: { precision: 0 } }, legendBottom: true });
+    setChart('oonl', 'oc-onl', labels, [ds('Online', rows.map((x) => x.online), '--ok-dot'), ds('Total', rows.map((x) => x.total), '--muted')], (v) => (isNum(v) ? fmtNum(Math.round(v)) : '–'), { y: { ticks: { precision: 0 } } });
+    onlStat('oc-onl-stat', rows, S.olts.get(S.olt.id)?.status === 'up');
+  }
+  function onlStat(id, rows, live) {
     const on = rows.map((x) => x.online).filter(isNum);
-    statBox('oc-onl-stat', on.length ? [['Sekarang', fmtNum(on[on.length - 1])], ['Terendah', fmtNum(Math.min(...on)), Math.min(...on) < Math.max(...on) ? 'warn' : ''], ['Tertinggi', fmtNum(Math.max(...on))]] : []);
+    const lo = Math.min(...on), hi = Math.max(...on);
+    statBox(id, on.length ? [['Sekarang', live ? fmtNum(on[on.length - 1]) : '–'], ['Terendah', fmtNum(lo), lo < hi ? 'warn' : ''], ['Tertinggi', fmtNum(hi)]] : []);
   }
 
   async function loadOltEvents() {
@@ -3070,55 +3236,72 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       if (pg.p !== p) return loadOltEvents();
       const rows = res.rows;
       PG.put(box, pg);
-      box.innerHTML = rows.length ? rows.map(evRow).join('') : '<div class="empty-list muted">Belum ada kejadian tercatat. Kejadian dicatat saat ONU putus atau tersambung kembali.</div>';
+      setHtmlIfChanged(box, rows.map(evRow).join('') || '<div class="empty-list muted">Belum ada kejadian tercatat. Kejadian dicatat saat OLT atau ONU putus dan tersambung kembali.</div>');
     } catch (_) {}
   }
-  const evRow = (e) => `<div class="ev ${e.type}"><span class="dot ${e.type === 'online' ? 'up' : 'down'}"></span>
-    <span class="ev-t mono">${fmtTime(e.ts, true)}</span><b>${esc(e.name || `ONU ${e.idx}`)}</b>
-    <span class="ev-m">${e.type === 'online' ? 'Tersambung kembali' : `Putus · ${esc(causeTxt(e.cause))}`}</span></div>`;
+  /** kejadian OLT & ONU: baris tanpa nomor ONU = kejadian OLT itu sendiri */
+  const evRow = (e, i, rows) => {
+    if (e.type === 'olt_down') return evLine('down', e.ts, 'OLT offline', esc(T(e.cause || '')));
+    if (e.type === 'olt_up') return evLine('up', e.ts, 'OLT online kembali', downFor(rows, i, 'olt_down'));
+    const name = esc(e.name || `ONU ${e.idx}`);
+    if (e.type === 'online') return evLine('up', e.ts, name, `<span>Tersambung kembali</span> ${downFor(rows, i, 'offline')}`);
+    return evLine(/dying/i.test(e.cause || '') ? 'warn' : 'down', e.ts, name, `Putus · ${esc(causeTxt(e.cause))}`);
+  };
 
   /* ---------- detail ONU (modal) ---------- */
-  function openOnu(oltId, idx, range = '24h') {
-    if (S.onuOpen !== `${oltId}:${idx}`) { S.onuOpen = `${oltId}:${idx}`; PG.reset('onuev'); }
-    const o = S.olts.get(oltId);
-    const x = o?.onus?.find((u) => u.idx === idx);
-    if (!x) return;
+  /** bagian atas modal ONU; digambar ulang setiap ada data baru dari OLT */
+  function drawOnuModal() {
+    const M = S.onuModal;
+    const o = M && S.olts.get(M.oltId);
+    const x = o?.onus?.find((u) => u.idx === M.idx);
+    if (!x || !$('#onu-title')) return;
     const thr = o.thr || THR0;
     const on = x.status === 'online';
+    const blind = o.status !== 'up'; // OLT mati: angka di bawah adalah data terakhir
     const kv = (l, v, cls = '') => `<div class="kv"><span>${l}</span><b class="${cls}">${v}</b></div>`;
+    const model = kv('Model', esc([x.vendor, x.model].filter(Boolean).join(' ') || '–')) + kv('Versi HW / SW', esc([x.hw, x.sw].filter(Boolean).join(' / ') || '–'));
+    setHtmlIfChanged($('#onu-title'), `<div class="rbar-ic ${blind ? '' : on ? 'up' : 'down'}">${ICON.onu}</div>
+          <div><h2>${esc(onuLabel(x))} <span class="badge ${blind ? '' : on ? 'up' : 'down'}">${blind ? 'Tidak terpantau' : on ? 'Online' : 'Offline'}</span></h2>
+            <div class="muted small">${[x.port && esc(x.port), isNum(x.no) && `ONU ${x.no}`, x.sn && `<span class="mono">${esc(x.sn)}</span>`].filter(Boolean).join(' · ')}</div></div>`);
+    setHtmlIfChanged($('#onu-now'), `${blind ? `<div class="note-bar">${ICON.alert}<span><b>OLT offline.</b> <span>Angka di bawah adalah data terakhir sebelum offline.</span></span></div>` : ''}
+<div class="kvs${blind ? ' old' : ''}">
+          ${on
+            ? `${kv('Rx ONU', fmtDbm(x.rx), 't-' + rxCls(x.rx, thr))}${kv('Rx di OLT', fmtDbm(x.oltRx))}${kv('Tx ONU', fmtDbm(x.tx))}
+          ${kv('Suhu', fmtTemp(x.temp), 't-' + tmpCls(x.temp, thr))}${kv('Tegangan', isNum(x.volt) ? `${nf(x.volt, 2)} V` : '–')}${kv('Bias', isNum(x.bias) ? `${nf(x.bias, 2)} mA` : '–')}
+          ${kv('Download saat ini', fmtBps(x.down), 'rx')}${kv('Upload saat ini', fmtBps(x.up), 'tx')}${kv('Online selama', fmtUptime(x.uptime))}
+          ${model}${kv('Sebab offline terakhir', esc(causeTxt(x.lastCause)))}`
+            : `${kv('Offline selama', x.lastDown ? fmtUptime(sinceText(x.lastDown)) : '–', 't-bad')}${kv('Sejak', x.lastDown ? dtHtml(x.lastDown) : '–')}${kv('Sebab offline', esc(causeTxt(x.lastCause)), x.lastCause ? 't-bad' : '')}
+          ${model}${kv('Jarak terakhir', isNum(x.distance) ? fmtNum(x.distance) + ' m' : '–')}`}
+        </div>`);
+  }
+
+  function openOnu(oltId, idx, range = rangeOf('onu', ONU_RANGES, '24h')) {
+    if (S.onuOpen !== `${oltId}:${idx}`) { S.onuOpen = `${oltId}:${idx}`; PG.reset('onuev'); }
+    if (!S.olts.get(oltId)?.onus?.some((u) => u.idx === idx)) return;
     $('#modal-root').innerHTML = `
       <div class="modal-bg"><div class="modal onu-modal">
-        <div class="onu-head">
-          <div class="rbar-ic ${on ? 'up' : 'down'}">${ICON.onu}</div>
-          <div><h2>${esc(onuLabel(x))} <span class="badge ${on ? 'up' : 'down'}">${on ? 'Online' : 'Offline'}</span></h2>
-            <div class="muted small">${esc(x.port || '')} · ONU ${x.no ?? ''} · <span class="mono">${esc(x.sn || '')}</span></div></div>
-          <button class="btn icon" id="onu-x" title="Tutup" aria-label="Tutup">✕</button>
-        </div>
-        <div class="kvs">
-          ${on
-            ? `${kv('Rx ONU', fmtDbm(x.rx), 't-' + rxCls(x.rx, thr))}${kv('Rx di OLT', fmtDbm(x.oltRx), 't-' + oltRxCls(x.oltRx, thr))}${kv('Tx ONU', fmtDbm(x.tx))}
-          ${kv('Suhu', fmtTemp(x.temp), 't-' + tmpCls(x.temp, thr))}${kv('Tegangan', isNum(x.volt) ? x.volt.toFixed(2) + ' V' : '–')}${kv('Bias', isNum(x.bias) ? x.bias.toFixed(2) + ' mA' : '–')}
-          ${kv('Download saat ini', fmtBps(x.down), 'rx')}${kv('Upload saat ini', fmtBps(x.up), 'tx')}${kv('Online selama', fmtUptime(x.uptime))}
-          ${kv('Model', esc([x.vendor, x.model].filter(Boolean).join(' ') || '–'))}${kv('Versi HW / SW', esc([x.hw, x.sw].filter(Boolean).join(' / ') || '–'))}${kv('Sebab offline terakhir', esc(causeTxt(x.lastCause)))}`
-            : `${kv('Offline selama', x.lastDown ? fmtUptime(sinceText(x.lastDown)) : '–', 't-bad')}${kv('Sejak', x.lastDown ? dtHtml(x.lastDown) : '–')}${kv('Sebab offline', esc(causeTxt(x.lastCause)), x.lastCause ? 't-bad' : '')}
-          ${kv('Model', esc([x.vendor, x.model].filter(Boolean).join(' ') || '–'))}${kv('Versi HW / SW', esc([x.hw, x.sw].filter(Boolean).join(' / ') || '–'))}${kv('Jarak terakhir', isNum(x.distance) ? fmtNum(x.distance) + ' m' : '–')}`}
-        </div>
-        <div class="onu-range"><span class="muted small">Riwayat & pemakaian</span><div class="seg" id="onu-range">${[['24h', '24 jam'], ['7d', '7 hari'], ['30d', '30 hari']].map(([k, l]) => `<button data-r="${k}" class="${k === range ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+        <div class="onu-head"><div id="onu-title"></div><button type="button" class="btn icon" id="onu-x" title="Tutup" aria-label="Tutup">✕</button></div>
+        <div id="onu-now"></div>
+        <div class="onu-range"><span class="muted small">Riwayat & pemakaian</span><div class="seg" id="onu-range">${ONU_RANGES.map(([k, l]) => `<button type="button" data-r="${k}" class="${k === range ? 'on' : ''}">${l}</button>`).join('')}</div></div>
         <div class="kvs" id="onu-usage"></div>
         <div class="onu-charts">
           <div><h3>Redaman <small class="muted">(tiap 5 menit)</small></h3><div class="chart-box sm"><canvas id="onu-c-opt"></canvas></div></div>
           <div><h3>Trafik</h3><div class="chart-box sm"><canvas id="onu-c-tr"></canvas></div></div>
         </div>
-        <h3 style="margin-top:4px">Kejadian</h3>
+        <h3>Kejadian</h3>
         <div class="evlist sm" id="onu-ev"><div class="empty-list muted">Memuat…</div></div>
       </div></div>`;
-    const close = () => {
-      for (const k of ['onuopt', 'onutr']) { S.charts[k]?.destroy(); delete S.charts[k]; }
-      $('#modal-root').innerHTML = '';
-    };
-    $('#onu-x').onclick = close;
-    $('.modal-bg').addEventListener('mousedown', (e) => { if (e.target.classList.contains('modal-bg')) close(); });
-    $$('#onu-range button').forEach((b) => (b.onclick = () => { close(); openOnu(oltId, idx, b.dataset.r); }));
+    S.onuModal = { oltId, idx };
+    drawOnuModal();
+    $('#onu-x').onclick = closeModal;
+    $$('#onu-range button').forEach((b) => (b.onclick = () => {
+      const back = S.lastFocus;
+      S.lastFocus = null;
+      closeModal();
+      openOnu(oltId, idx, keepRange('onu', b.dataset.r));
+      S.lastFocus = back;
+      $(`#onu-range [data-r="${b.dataset.r}"]`)?.focus();
+    }));
     (async () => {
       try {
         const [h, ev] = await Promise.all([api('GET', `/api/olts/${oltId}/onus/${idx}/history?range=${range}`), api('GET', `/api/olts/${oltId}/events?idx=${idx}&limit=200`)]);
@@ -3126,20 +3309,20 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         const opt = fillTimeline({ bucket: h.opticBucket, since: h.since, rows: h.optics });
         setChart('onuopt', 'onu-c-opt', opt.map((r) => axisLabel(r.t, range)),
           [ds('Rx ONU', opt.map((r) => r.rx), '--accent'), ds('Rx di OLT', opt.map((r) => r.olt_rx), '--c4')],
-          (v) => (isNum(v) ? `${v.toFixed(1)}` : '–'), { y: { beginAtZero: false }, legendBottom: true, emptyText: 'Belum ada data redaman pada rentang ini (tersimpan tiap 5 menit, hanya saat ONU online)' });
+          (v) => (isNum(v) ? nf(v, dec1(v)) : '–'), { y: { beginAtZero: false }, emptyText: 'Belum ada data redaman pada rentang ini (tersimpan tiap 5 menit, hanya saat ONU online)' });
         const tr = fillTimeline({ bucket: h.bucket, since: h.since, rows: h.traffic });
-        setChart('onutr', 'onu-c-tr', tr.map((r) => axisLabel(r.t, range)), trafficSets(tr), fmtBps, { legendBottom: true, emptyText: 'Belum ada data trafik pada rentang ini (tersimpan tiap 1 menit, hanya saat ONU online)' });
+        setChart('onutr', 'onu-c-tr', tr.map((r) => axisLabel(r.t, range)), trafficSets(tr), fmtBps, { emptyText: 'Belum ada data trafik pada rentang ini (tersimpan tiap 1 menit, hanya saat ONU online)' });
         // total pemakaian pada rentang = jumlah (rata-rata bps × lama bucket) / 8
         const tot = (k) => h.traffic.reduce((a, r) => a + (isNum(r[k]) ? (r[k] * h.bucket) / 8 : 0), 0);
         const RT = { '24h': '24 jam', '7d': '7 hari', '30d': '30 hari' };
         $('#onu-usage').innerHTML = h.traffic.length
-          ? `<div class="kv"><span>Total download ${RT[range]}</span><b class="rx">${fmtBytes(tot('rx'))}</b></div><div class="kv"><span>Total upload ${RT[range]}</span><b class="tx">${fmtBytes(tot('tx'))}</b></div>`
+          ? `<div class="kv"><span>Total download ${RT[range]}</span><b class="rx">${fmtBytes(tot('rx'))}</b></div><div class="kv"><span>Total upload ${RT[range]}</span><b class="tx">${fmtBytes(tot('tx'))}</b></div><div class="kv"><span>Total ${RT[range]}</span><b>${fmtBytes(tot('rx') + tot('tx'))}</b></div>`
           : '';
         const drawEv = () => {
           const el = $('#onu-ev');
           if (!el) return;
           const pg = PG.slice('onuev', ev, 8);
-          el.innerHTML = ev.length ? pg.rows.map(evRow).join('') : '<div class="empty-list muted">Belum ada kejadian untuk ONU ini.</div>';
+          el.innerHTML = ev.length ? pg.rows.map((e) => evRow(e, ev.indexOf(e), ev)).join('') : '<div class="empty-list muted">Belum ada kejadian untuk ONU ini.</div>';
           PG.put(el, pg);
         };
         PG.on('onuev', drawEv);
@@ -3159,7 +3342,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const userMon = (f) => f.monitored && !f.auto_mon; // dicentang pengguna
     $('#modal-root').innerHTML = `
       <div class="modal-bg"><form class="modal" id="ifs-form" style="max-width:620px">
-        <div><h2 style="font-size:17px">Atur interface · ${esc(r.name)}</h2>
+        <div><h2>Atur interface · ${esc(r.name)}</h2>
           <div class="muted small">Pilih interface yang ingin dipantau trafiknya. WAN selalu ikut dipantau.</div></div>
         <label class="field">Interface WAN
           <select name="wan" id="ifs-wan">
@@ -3208,9 +3391,9 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     };
     $('#ifs-all').onclick = (e) => { e.preventDefault(); $$('input[name=mon]', f).forEach((c) => { if (c.closest('.ifs-item').style.display !== 'none') c.checked = true; }); };
     $('#ifs-none').onclick = (e) => { e.preventDefault(); $$('input[name=mon]:not(:disabled)', f).forEach((c) => (c.checked = false)); };
-    const close = () => ($('#modal-root').innerHTML = '');
+    const close = closeModal;
     $('#ifs-cancel').onclick = close;
-    $('.modal-bg').addEventListener('mousedown', (e) => { if (e.target.classList.contains('modal-bg')) close(); });
+    guardForm(f);
     f.onsubmit = async (e) => {
       e.preventDefault();
       const monitored = $$('input[name=mon]', f).filter((c) => c.checked && !c.dataset.forced).map((c) => Number(c.value));
@@ -3233,7 +3416,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const opt = (v, cur, l) => `<option value="${v}" ${String(cur) === v ? 'selected' : ''}>${l}</option>`;
     $('#modal-root').innerHTML = `
       <div class="modal-bg"><form class="modal" id="rf" autocomplete="off">
-        <h2 style="font-size:17px">${edit ? 'Edit' : 'Tambah'} ${K.t}</h2>
+        <h2>${edit ? 'Edit' : 'Tambah'} ${K.t}</h2>
         <div class="form-grid">
           <label class="field">${K.ip}<input name="host" required value="${esc(cfg.host || '')}" placeholder="203.0.113.10 atau 10.10.0.2" autofocus></label>
           <label class="field">Port SNMP<input name="port" type="number" min="1" max="65535" value="${esc(cfg.port)}"></label>
@@ -3278,9 +3461,9 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     f.snmp_version.onchange = sync;
     f.v3_level.onchange = sync;
     sync();
-    const close = () => ($('#modal-root').innerHTML = '');
+    const close = closeModal;
     $('#rf-cancel').onclick = close;
-    $('.modal-bg').addEventListener('mousedown', (e) => { if (e.target.classList.contains('modal-bg')) close(); });
+    guardForm(f);
     const body = () => {
       const o = Object.fromEntries(new FormData(f).entries());
       o.enabled = f.enabled.checked;
@@ -3338,15 +3521,15 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const olt = kind === 'olt';
     $('#modal-root').innerHTML = `
       <div class="modal-bg"><div class="modal" style="max-width:420px">
-        <h2 style="font-size:17px">Hapus ${olt ? 'OLT' : 'router'}?</h2>
-        <p style="margin:0">${olt ? 'OLT' : 'Router'} <b>${esc(r.name)}</b> beserta <b>semua data riwayat</b> (${olt ? 'ONU, redaman, trafik, kejadian' : 'trafik, resource, user'}) akan dihapus permanen.</p>
+        <h2>Hapus ${olt ? 'OLT' : 'router'}?</h2>
+        <p>${olt ? 'OLT' : 'Router'} <b>${esc(r.name)}</b> beserta <b>semua data riwayat</b> (${olt ? 'ONU, redaman, trafik, kejadian' : 'trafik, resource, user'}) akan dihapus permanen.</p>
         <div class="foot"><button class="btn" id="cd-no">Batal</button><button class="btn danger solid" id="cd-yes">Hapus</button></div>
       </div></div>`;
-    $('#cd-no').onclick = () => ($('#modal-root').innerHTML = '');
+    $('#cd-no').onclick = closeModal;
     $('#cd-yes').onclick = async () => {
       try {
         await api('DELETE', `${olt ? '/api/olts' : '/api/routers'}/${r.id}`);
-        $('#modal-root').innerHTML = '';
+        closeModal();
         toast(`${olt ? 'OLT' : 'Router'} dihapus`);
         (olt ? S.olts : S.routers).delete(r.id);
         location.hash = olt ? '#/olts' : '#/routers';
@@ -3355,9 +3538,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   }
 
   /* ================= pencarian cepat (Ctrl+K) ================= */
-  function openQuickJump() {
-    if (!S.started) return;
-    closeModal();
+  /** semua yang bisa dicari: router, OLT, dan ONU */
+  function quickItems() {
     const items = [];
     for (const r of S.routers.values()) {
       items.push({
@@ -3389,9 +3571,16 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         });
       }
     }
+    return items;
+  }
+
+  function openQuickJump() {
+    if (!S.started) return;
+    closeModal();
+    let items = quickItems();
     const navs = [
       { kind: 'Menu', status: '', name: 'Dashboard', sub: 'Ringkasan jaringan', hay: 'dashboard beranda home ringkasan', go: () => (location.hash = '#/') },
-      { kind: 'Menu', status: '', name: 'Router', sub: 'Daftar router MikroTik', hay: 'router mikrotik daftar', go: () => (location.hash = '#/routers') },
+      { kind: 'Menu', status: '', name: 'Router', sub: 'Daftar router MikroTik', hay: 'router mikrotik daftar', go: () => { S.fleet.status = 'all'; S.fleet.filter = ''; location.hash = '#/routers'; } },
       { kind: 'Menu', status: '', name: 'OLT', sub: 'Daftar OLT & ONU', hay: 'olt onu gpon daftar', go: () => (location.hash = '#/olts') },
       { kind: 'Menu', status: '', name: 'Pengaturan', sub: 'Polling, notifikasi, backup, domain', hay: 'pengaturan settings backup domain telegram password', go: () => (location.hash = '#/settings') },
     ];
@@ -3401,21 +3590,29 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         <div class="qj-list" id="qj-list"></div>
         <div class="qj-foot"><span>↑↓ pilih · Enter buka · Esc tutup</span><span id="qj-cnt"></span></div>
       </div></div>`;
-    $('.modal-bg').addEventListener('mousedown', (e) => { if (e.target.classList.contains('modal-bg')) closeModal(); });
     const inp = $('#qj-in');
     const box = $('#qj-list');
     let cur = [], sel = 0;
+    // daftar ONU baru ada setelah data OLT pertama masuk; ambil langsung bila belum ada
+    let waiting = [...S.olts.values()].filter((o) => !o.onus).length;
+    for (const o of S.olts.values()) {
+      if (o.onus) continue;
+      api('GET', `/api/olts/${o.id}`)
+        .then((d) => { if (S.olts.has(o.id)) S.olts.set(o.id, d.state); })
+        .catch(() => {})
+        .finally(() => { waiting--; if (box.isConnected) { items = quickItems(); draw(); } });
+    }
     const draw = () => {
       const q = inp.value.trim().toLowerCase();
       cur = (q ? [...items, ...navs].filter((x) => x.hay.includes(q)) : [...items.filter((x) => x.kind !== 'ONU'), ...navs]).slice(0, 25);
       sel = Math.min(sel, Math.max(0, cur.length - 1));
-      $('#qj-cnt').textContent = cur.length ? `${cur.length} hasil` : '';
+      $('#qj-cnt').textContent = waiting ? 'Memuat daftar ONU…' : cur.length ? `${cur.length} hasil` : '';
       box.innerHTML = cur.length
         ? cur.map((x, i) => `<button type="button" class="qj-item${i === sel ? ' sel' : ''}" data-qi="${i}">
             ${x.status ? `<span class="dot ${x.status}"></span>` : ''}
             <span class="qj-t"><b>${esc(x.name)}</b><small>${esc(x.sub)}</small></span>
             <span class="qj-k">${esc(x.kind)}</span></button>`).join('')
-        : '<div class="empty-list muted" style="padding:18px;border:0">Tidak ditemukan hasil yang cocok.</div>';
+        : `<div class="empty-list muted">${waiting ? 'Memuat daftar ONU…' : 'Tidak ditemukan hasil yang cocok.'}</div>`;
     };
     const pick = (idx) => {
       const it = cur[idx];
@@ -3454,7 +3651,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      closeModal();
+      dismissModal();
       $('#shell')?.classList.remove('side-open');
       return;
     }
@@ -3490,12 +3687,25 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   if (window.Chart) {
     Chart.defaults.font.family = '"Plus Jakarta Sans", system-ui, sans-serif';
     Chart.defaults.font.size = 11;
+    // jendela komputer yang dikecilkan memakai zoom (index.html): titik kursor dihitung ulang supaya tooltip tidak meleset
+    Chart.register({
+      id: 'kursorZoom',
+      beforeEvent(chart, args) {
+        const n = args.event.native;
+        if (args.replay || !document.documentElement.style.zoom || n?.clientX === undefined) return;
+        const r = chart.canvas.getBoundingClientRect();
+        args.event.x = ((n.clientX - r.left) / r.width) * chart.width;
+        args.event.y = ((n.clientY - r.top) / r.height) * chart.height;
+        args.inChartArea = chart.isPointInArea(args.event);
+      },
+    });
   }
-  api('GET', '/api/me')
-    .then((me) => {
-      S.pollInterval = me.pollInterval;
-      if (me.brand) applyBrand(me.brand);
-      startApp();
-    })
-    .catch(() => {});
+  (async function boot() {
+    let me;
+    try { me = await api('GET', '/api/me'); } catch (e) {
+      if (!e.auth) bootError(e, boot);
+      return;
+    }
+    startApp(me);
+  })();
 })();

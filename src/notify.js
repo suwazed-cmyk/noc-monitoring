@@ -30,8 +30,22 @@ const DEFAULT = {
 
 let cfg = load();
 const status = { lastOk: null, lastError: null, lastErrorAt: null, sent: 0 };
-const queue = [];
+
+// Antrean pesan disimpan di database: tidak hilang saat internet server putus atau aplikasi dimulai ulang.
+const QUEUE_KEY = 'notify_queue';
+const QUEUE_MAX = 100; // pesan tertua dibuang bila lebih
+const QUEUE_AGE = 24 * 3600 * 1000; // pesan lebih tua dari sehari tidak berguna lagi
+let queue = loadQueue();
 let sending = false;
+let wake = null; // memutus jeda tunggu (mis. setelah pengaturan diperbaiki)
+
+function loadQueue() {
+  const rows = settings.getJson(QUEUE_KEY, []);
+  return Array.isArray(rows) ? rows.filter((m) => m && typeof m.text === 'string' && Date.now() - m.at < QUEUE_AGE) : [];
+}
+function saveQueue() {
+  try { settings.setJson(QUEUE_KEY, queue); } catch (e) { console.error('[telegram] antrean:', e.message); }
+}
 
 function load() {
   const c = { ...DEFAULT, ...settings.getJson('notify', {}) };
@@ -50,7 +64,7 @@ function publicConfig() {
     tokenSet: !!t,
     tokenHint: t ? `${t.slice(0, 6)}…${t.slice(-4)}` : '',
     eventList: EVENTS,
-    status,
+    status: { ...status, pending: queue.length },
   };
 }
 
@@ -72,8 +86,13 @@ function update(body) {
   if (next.enabled && (!next.token || !next.chatId)) return { error: 'Isi token bot dan chat ID sebelum mengaktifkan notifikasi' };
   cfg = next;
   settings.setJson('notify', { ...cfg, token: cfg.token ? secret.encrypt(cfg.token) : '' });
+  if (!ready() && queue.length) { queue = []; saveQueue(); } // dimatikan: jangan kirim pesan basi nanti
+  wake?.();
+  pump();
   return { ok: true };
 }
+
+const ready = () => !!(cfg.enabled && cfg.token && cfg.chatId);
 
 // teks pesan Telegram (bahasa dipilih di Pengaturan > Notifikasi)
 const MSG = {
@@ -89,14 +108,18 @@ const MSG = {
 };
 const L = (s) => (cfg.lang === 'en' && MSG.en[s]) || s;
 
+const p2 = (n) => String(n).padStart(2, '0');
 const esc = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 function dur(sec) {
   if (sec === null || sec === undefined || !isFinite(sec)) return '';
   const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60), s = Math.floor(sec % 60);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d}d ${p(h)}:${p(m)}:${p(s)}`;
+  return `${d ? `${d}d ` : ''}${p2(h)}:${p2(m)}:${p2(s)}`;
 }
-const time = () => new Date().toLocaleString(cfg.lang === 'en' ? 'en-GB' : 'id-ID', { hour12: false });
+// sama dengan tampilan dashboard: "26/12/2026 17:07:56"
+const time = () => {
+  const d = new Date();
+  return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+};
 const list = (onus, fn, max = 15) => {
   const rows = onus.slice(0, max).map(fn);
   if (onus.length > max) rows.push(cfg.lang === 'en' ? `… and ${onus.length - max} more` : `… dan ${onus.length - max} lainnya`);
@@ -154,6 +177,8 @@ async function sendRaw(text, c = cfg) {
     if (!res.ok || !data.ok) {
       const err = new Error(data.description || `HTTP ${res.status}`);
       err.retryAfter = data.parameters?.retry_after;
+      // 4xx selain 429: token/chat/isi pesan salah, mengulang tidak ada gunanya
+      err.permanent = res.status >= 400 && res.status < 500 && res.status !== 429;
       throw err;
     }
     return data;
@@ -162,34 +187,58 @@ async function sendRaw(text, c = cfg) {
   }
 }
 
+const sleep = (ms) => new Promise((r) => {
+  const t = setTimeout(done, ms);
+  function done() { clearTimeout(t); wake = null; r(); }
+  wake = done;
+});
+
+/** Kirim antrean satu per satu. Gangguan jaringan / server Telegram: coba lagi (5, 10, 20, 40, lalu tiap 60 detik). */
 async function pump() {
   if (sending) return;
   sending = true;
-  while (queue.length) {
-    const text = queue[0];
-    try {
-      await sendRaw(text);
-      queue.shift();
-      status.lastOk = Date.now();
-      status.sent++;
-    } catch (e) {
-      status.lastError = e.message;
-      status.lastErrorAt = Date.now();
-      console.error('[telegram]', e.message);
-      if (e.retryAfter) await new Promise((r) => setTimeout(r, e.retryAfter * 1000));
-      else queue.shift(); // kesalahan lain (token/chat salah): buang supaya antrean tidak macet
+  let fails = 0;
+  try {
+    while (queue.length && ready()) {
+      const item = queue[0];
+      const drop = () => {
+        const i = queue.indexOf(item); // antrean bisa berubah selama pengiriman
+        if (i >= 0) queue.splice(i, 1);
+        saveQueue();
+      };
+      if (Date.now() - item.at >= QUEUE_AGE) { drop(); continue; }
+      try {
+        await sendRaw(item.text);
+        drop();
+        fails = 0;
+        status.lastOk = Date.now();
+        status.sent++;
+        await sleep(1100); // batas Telegram ±1 pesan/detik per chat
+      } catch (e) {
+        status.lastError = e.name === 'AbortError' ? 'Telegram tidak terjangkau (timeout)' : e.permanent || e.retryAfter ? e.message : `Telegram tidak terjangkau (${e.message})`;
+        status.lastErrorAt = Date.now();
+        console.error('[telegram]', e.message);
+        if (e.permanent) {
+          drop(); // buang supaya antrean tidak macet
+          await sleep(1100);
+        } else {
+          fails++;
+          await sleep(1000 * (e.retryAfter || Math.min(60, 5 * 2 ** (fails - 1))));
+        }
+      }
     }
-    await new Promise((r) => setTimeout(r, 1100)); // batas Telegram ±1 pesan/detik per chat
+  } finally {
+    sending = false;
   }
-  sending = false;
 }
 
 function handle(e) {
-  if (!cfg.enabled || !cfg.token || !cfg.chatId) return;
+  if (!ready()) return;
   const text = format(e);
   if (!text) return;
-  if (queue.length > 50) queue.splice(0, queue.length - 50); // jangan menumpuk saat Telegram tak terjangkau
-  queue.push(text);
+  queue.push({ at: Date.now(), text });
+  if (queue.length > QUEUE_MAX) queue.splice(0, queue.length - QUEUE_MAX);
+  saveQueue();
   pump();
 }
 
@@ -205,7 +254,7 @@ async function test(body) {
   const msg = en
     ? `✅ <b>${esc(brand)} test notification</b>\nNotifications will be sent to this chat${c.threadId ? ' / topic' : ''}.`
     : `✅ <b>Tes notifikasi ${esc(brand)}</b>\nNotifikasi akan dikirim ke chat${c.threadId ? ' / topik' : ''} ini.`;
-  await sendRaw(`${msg}\n🕒 ${new Date().toLocaleString(en ? 'en-GB' : 'id-ID', { hour12: false })}`, c);
+  await sendRaw(`${msg}\n🕒 ${time()}`, c);
 }
 
 /** deteksi otomatis chat pribadi, grup, dan topik dari pesan terbaru yang diterima bot (getUpdates) */
@@ -260,11 +309,17 @@ async function discover(body) {
 }
 
 /** sambungkan ke poller router & OLT */
+/** Berhenti mengirim tanpa menyentuh antrean yang tersimpan (dipakai saat database diganti) */
+function stop() {
+  queue = [];
+  wake?.();
+}
+
 function attach(...emitters) {
   for (const em of emitters) em.on('event', (e) => {
     try { handle(e); } catch (err) { console.error('[notify]', err.message); }
   });
+  if (queue.length) setTimeout(pump, 3000).unref(); // sisa pesan sebelum aplikasi berhenti
 }
 
-
-module.exports = { attach, publicConfig, update, test, discover, format, EVENTS, _cfg: () => cfg };
+module.exports = { attach, stop, publicConfig, update, test, discover, format, EVENTS, QUEUE_KEY, _cfg: () => cfg };

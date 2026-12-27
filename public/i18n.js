@@ -130,7 +130,7 @@
     'Koneksi SNMP': 'SNMP connection', 'Naikkan timeout bila router lewat VPN/Starlink sering dianggap offline.': 'Raise the timeout if routers behind VPN/Starlink are often marked offline.',
     'Timeout SNMP': 'SNMP timeout', 'Waktu tunggu jawaban router per permintaan.': 'How long to wait for a router reply per request.',
     'Percobaan ulang SNMP': 'SNMP retries', 'Jumlah percobaan ulang bila tidak ada jawaban.': 'Number of retries when there is no reply.',
-    'Router dipolling bersamaan': 'Routers polled at once', 'Jumlah router yang dipolling bersamaan.': 'Number of routers polled at the same time.',
+    'Router dipolling bersamaan': 'Routers polled at once', 'Jumlah minimal. Bila router lebih dari sekitar 30, otomatis dinaikkan supaya satu putaran selesai tepat waktu.': 'Minimum number. With more than about 30 routers it is raised automatically so each cycle finishes on time.',
     'Latensi & packet loss dari server ke tiap router.': 'Latency & packet loss from the server to each router.',
     'Ping kuning mulai': 'Ping warning from', 'Ping merah mulai': 'Ping critical from',
     'Latensi mulai nilai ini ditandai kuning (lambat).': 'Latency from this value is shown yellow (slow).',
@@ -140,12 +140,11 @@
       'SNMP: measures the SNMP reply time (UDP 161), no need to allow ICMP on the router firewall; slightly higher (+1–2 ms) because it includes SNMP processing. ICMP: regular ping, requires ICMP to be allowed from the server IP. Applies to routers with "Ping method: Automatic"; routers behind port forwarding (SNMP port other than 161) keep using SNMP.',
     'Polling OLT terpisah dari router. Batas warna redaman & suhu ONU di halaman OLT.': 'OLT polling is separate from routers. Color limits for ONU signal & temperature on the OLT page.',
     'Interval polling trafik OLT': 'OLT traffic polling interval',
-    'Trafik port & trafik per ONU. Tidak perlu lebih cepat dari OLT memperbarui counternya (lihat keterangan di grafik Trafik Uplink).': 'Port traffic & per-ONU traffic. No need to be faster than the OLT refreshes its counters (see the note on the Uplink Traffic chart).',
+    'Trafik port & trafik per ONU. Tidak perlu lebih cepat dari OLT memperbarui counternya (lihat keterangan di grafik Trafik uplink).': 'Port traffic & per-ONU traffic. No need to be faster than the OLT refreshes its counters (see the note on the Uplink traffic chart).',
     'Interval status & redaman ONU': 'ONU status & signal interval',
     'Status online/offline, redaman, suhu ONU. Makin kecil makin cepat ONU putus terdeteksi.': 'ONU online/offline status, signal, temperature. Smaller detects disconnected ONUs faster.',
     'Redaman ONU waspada': 'ONU signal warning', 'Rx ONU di bawah nilai ini ditandai kuning (waspada).': 'ONU Rx below this value is shown yellow (warning).',
     'Redaman ONU buruk': 'ONU signal poor', 'Rx ONU di bawah nilai ini ditandai merah (buruk) dan dihitung di "Redaman buruk".': 'ONU Rx below this value is shown red (poor) and counted in "Poor signal".',
-    'Rx di OLT buruk': 'Rx at OLT poor', 'Rx yang diterima OLT dari ONU di bawah nilai ini ditandai merah.': 'Rx received by the OLT from an ONU below this value is shown red.',
     'Suhu ONU panas': 'ONU hot temperature', 'Suhu ONU di atas nilai ini ditandai merah.': 'ONU temperature above this value is shown red.',
     'Penyimpanan data': 'Data storage', 'Riwayat lebih lama dari batas ini dihapus otomatis tiap jam.': 'History older than this is deleted automatically every hour.',
     'Lama simpan riwayat': 'History retention',
@@ -312,6 +311,49 @@
     'Nama panel wajib diisi': 'Panel name is required', 'Nama panel maksimal 48 karakter': 'Panel name must be at most 48 characters', 'Subjudul maksimal 64 karakter': 'Subtitle must be at most 64 characters',
     'Aplikasi baru dipasang dan belum punya password. Buat password untuk mengamankan dashboard Anda.': 'The app was just installed and has no password yet. Create one to secure your dashboard.',
     'Minimal 8 karakter': 'At least 8 characters', 'Ketik ulang password': 'Re-enter password', 'Konfirmasi password cocok': 'Passwords match',
+
+    // ---- Dashboard: perlu perhatian & kejadian terbaru ----
+    'Trafik jaringan': 'Network traffic', 'Trafik interface': 'Interface traffic', 'Total user aktif': 'Total active users', 'Statistik trafik': 'Traffic statistics',
+    'Pemakaian harian': 'Daily usage', 'Riwayat kejadian': 'Event history', 'CPU & memori OLT': 'OLT CPU & memory', 'Sebaran redaman': 'Signal distribution',
+    'Menunggu data realtime…': 'Waiting for realtime data…', 'belum pernah online': 'never online', 'Perlu perhatian': 'Needs attention', 'Kejadian terbaru': 'Latest events',
+    'Semua perangkat normal': 'All devices are fine', 'Tidak ada router, OLT, atau ONU yang bermasalah.': 'No router, OLT, or ONU has a problem.',
+    'Belum ada perangkat': 'No devices yet', 'Tambahkan router atau OLT untuk mulai memantau.': 'Add a router or OLT to start monitoring.',
+    'Belum ada kejadian tercatat.': 'No events recorded yet.', 'belum ada router': 'no routers yet', 'sebab tidak diketahui': 'cause unknown',
+    'Belum ada kejadian tercatat. Kejadian dicatat saat OLT atau ONU putus dan tersambung kembali.': 'No events recorded yet. Recorded when an OLT or ONU disconnects and reconnects.',
+    // ---- koneksi putus & gagal muat ----
+    'Koneksi ke server terputus.': 'Connection to the server is lost.', 'Coba sekarang': 'Try now', 'Terputus': 'Disconnected',
+    'Data tidak bisa dimuat': 'Data could not be loaded', 'Coba lagi': 'Try again', 'Dashboard belum bisa dibuka': 'The dashboard cannot be opened yet',
+    'Dicoba lagi otomatis tiap 5 detik.': 'Retrying automatically every 5 seconds.',
+    'Server tidak menjawab. Periksa koneksi atau apakah aplikasi sedang berjalan.': 'The server is not responding. Check the connection or whether the app is running.',
+    'Grafik gagal dimuat. Dicoba lagi otomatis.': 'The chart could not be loaded. Retrying automatically.', 'Mungkin sudah dihapus.': 'It may have been deleted.',
+    'Isian belum disimpan. Klik Batal untuk membuangnya.': 'Your changes are not saved. Click Cancel to discard them.',
+    // ---- daftar: urutan & label nilai ----
+    'Urutkan': 'Sort by', 'Urutan bawaan': 'Default order', 'naik': 'ascending', 'turun': 'descending',
+    'Rx ONU (dBm)': 'ONU Rx (dBm)', 'Tx ONU (dBm)': 'ONU Tx (dBm)', 'Rx OLT (dBm)': 'OLT Rx (dBm)', 'Suhu (°C)': 'Temp. (°C)', 'Jarak (m)': 'Distance (m)',
+    'ONU tidak terpantau selama OLT offline': 'ONUs are not monitored while the OLT is offline', 'Tidak terpantau': 'Not monitored',
+    // ---- halaman perangkat ----
+    'Perangkat': 'Device', 'Nama perangkat': 'Device name', 'Lama offline': 'Offline for', 'Waspada': 'Warning', 'Buruk': 'Poor',
+    '↓ Masuk (Rx)': '↓ In (Rx)', '↑ Keluar (Tx)': '↑ Out (Tx)', 'Masuk (Rx)': 'In (Rx)', 'Keluar (Tx)': 'Out (Tx)',
+    'Hari ini': 'Today', 'Saat ini': 'Now', 'Rata-rata per hari': 'Average per day', 'Router offline.': 'Router offline.', 'OLT offline.': 'OLT offline.',
+    'Angka yang redup adalah data terakhir sebelum offline.': 'Greyed-out values are the last data before it went offline.',
+    'Angka di bawah adalah data terakhir sebelum offline.': 'The values below are the last data before it went offline.',
+    'Polling dimatikan, jadi angka di halaman ini adalah data terakhir.': 'Polling is turned off, so the values on this page are the last data.',
+    'Memuat daftar ONU…': 'Loading ONU list…',
+    // ---- pengaturan ----
+    'kosongkan = tetap': 'leave empty = unchanged',
+    'Isi 30 atau lebih agar grafik 30 hari penuh. Grafik 1 tahun memakai ringkasan harian yang disimpan 2 tahun.': 'Enter 30 or more to fill the 30 day chart. The 1 year chart uses daily summaries kept for 2 years.',
+    'RX Power ONU di bawah nilai ini ditandai kuning (waspada).': 'ONU RX Power below this value is shown yellow (warning).',
+    'RX Power ONU di bawah nilai ini ditandai merah (buruk) dan dihitung di "Redaman buruk".': 'ONU RX Power below this value is shown red (poor) and counted in "Poor signal".',
+    'Hapus riwayat lama?': 'Delete old history?', 'Riwayat': 'History from', 'sampai': 'to', 'Hapus & simpan': 'Delete & save',
+    'Data yang dihapus tidak bisa dikembalikan. Unduh backup dulu bila masih diperlukan.': 'Deleted data cannot be recovered. Download a backup first if you still need it.',
+    'Semua pengaturan polling, batas warna ping, batas redaman/suhu OLT, lama simpan riwayat, dan lama sesi akan dikembalikan ke nilai bawaan.':
+      'All polling settings, ping color limits, OLT signal/temperature limits, history retention, and session length will be restored to their default values.',
+    'Ganti seluruh isi database dengan berkas backup (.db). Database sekarang disimpan dulu sebagai': 'Replace the whole database with a backup file (.db). The current database is first saved as',
+    'Seluruh isi database sekarang (router, OLT, riwayat, pengaturan)': 'The whole current database (routers, OLTs, history, settings) is',
+    'diganti': 'replaced', 'dengan isi backup ini. Database sekarang disimpan sebagai': 'with the contents of this backup. The current database is saved as',
+    'Aplikasi dijalankan ulang (±10 detik), lalu Anda perlu login lagi.': 'The app restarts (±10 seconds), then you need to sign in again.',
+    'Aplikasi dijalankan ulang (±10 detik), lalu Anda perlu login lagi dengan': 'The app restarts (±10 seconds), then you need to sign in again with', 'password yang ada di backup': 'the password stored in the backup',
+    'Aplikasi belum menyala lagi. Jalankan lagi di server (npm start), atau di VPS cek: sudo systemctl status noc-monitoring': 'The app has not started again yet. Start it on the server (npm start), or on a VPS check: sudo systemctl status noc-monitoring',
   };
 
   const MON_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -320,7 +362,25 @@
   const u = (n, w) => `${n} ${Number(n) === 1 ? UNIT[w][0] : UNIT[w][1]}`;
 
   // pola untuk teks yang berisi angka / nama (urutan penting)
+  const many = (n, w) => `${n} ${w}${n === '1' ? '' : 's'}`;
   const RULES = [
+    [/^(\S+) ONU tidak terpantau$/, (m, n) => `${many(n, 'ONU')} not monitored`],
+    [/^(\S+) ONU offline$/, (m, n) => `${many(n, 'ONU')} offline`],
+    [/^(\S+) ONU redaman buruk$/, (m, n) => `${many(n, 'ONU')} with poor signal`],
+    [/^Angka di layar berhenti sejak (\S+)\. Menyambung ulang otomatis…$/, (m, t) => `Values on screen stopped updating at ${t}. Reconnecting automatically…`],
+    [/^Server menjawab dengan kesalahan \(HTTP (\d+)\)$/, (m, n) => `The server returned an error (HTTP ${n})`],
+    [/^Telegram tidak terjangkau \((.+)\)$/, (m, r) => `Telegram unreachable (${r})`],
+    [/^(Router|OLT) offline sejak (.+)$/, (m, a, b) => `${a} offline since ${b}`],
+    [/^(Router|OLT) ini tidak dipantau\.$/, (m, a) => `This ${a === 'OLT' ? 'OLT' : 'router'} is not monitored.`],
+    [/^dari (\d+) hari data$/, (m, n) => `from ${n} day${n === '1' ? '' : 's'} of data`],
+    [/^baru (\d+) jam data$/, (m, n) => `only ${n} h of data`],
+    [/^\((\d+) (jam|hari)\) akan dihapus permanen\.$/, (m, n, w) => `(${u(n, w)}) will be permanently deleted.`],
+    [/^Total (\d+) (jam|hari)$/, (m, n, w) => `Total ${u(n, w)}`],
+    [/^tersimpan \((.+)\)$/, (m, r) => `saved (${r})`],
+    [/^(\S+) pesan menunggu dikirim$/, (m, n) => `${many(n, 'message')} waiting to be sent`],
+    [/^(\S+) pesan sejak server menyala$/, (m, n) => `${many(n, 'message')} since the server started`],
+    [/^Terakhir terkirim (.+)$/, (m, r) => `Last sent ${r}`],
+    [/^Pengiriman terakhir gagal: (.+)$/, (m, r) => `Last delivery failed: ${T(r)}`],
     [/^(\d{1,2}) (Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agu|Sep|Okt|Nov|Des)\b(.*)$/, (m, d, mo, rest) => `${d} ${MON_EN[MON_ID.indexOf(mo)]}${rest}`],
     [/^(\d+) (detik|menit|jam|hari) terakhir$/, (m, n, w) => `last ${u(n, w)}`],
     [/^(\d+) (detik|menit|jam|hari) lalu$/, (m, n, w) => `${u(n, w)} ago`],
@@ -407,7 +467,7 @@
   }
 
   // ---- terjemahkan DOM ----
-  const ATTRS = ['placeholder', 'title', 'aria-label'];
+  const ATTRS = ['placeholder', 'title', 'aria-label', 'data-l']; // data-l: label nilai di tampilan kartu (HP)
   function fixText(n) {
     const v = n.nodeValue;
     if (!v || !/[a-z]/i.test(v)) return;

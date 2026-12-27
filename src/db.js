@@ -7,11 +7,37 @@ const config = require('./config');
 fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
 
 const db = new Database(config.dbPath);
+// auto_vacuum harus dipasang SEBELUM mode WAL: setelah berkas berisi, SQLite mengabaikannya
+db.pragma('auto_vacuum = INCREMENTAL');
 db.pragma('journal_mode = WAL');
 db.pragma('synchronous = NORMAL');
 db.pragma('foreign_keys = ON');
 db.pragma('busy_timeout = 5000');
-db.pragma('auto_vacuum = INCREMENTAL');
+ensureAutoVacuum();
+
+/**
+ * Database yang dibuat versi lama tidak punya auto_vacuum sehingga berkasnya tidak pernah mengecil.
+ * Ubah sekali saja lewat VACUUM; dilewati bila ruang disk tidak cukup (dicoba lagi saat start berikutnya).
+ */
+function ensureAutoVacuum() {
+  if (db.pragma('auto_vacuum', { simple: true }) === 2) return;
+  try {
+    const size = fs.statSync(config.dbPath).size;
+    const disk = fs.statfsSync ? fs.statfsSync(path.dirname(config.dbPath)) : null;
+    if (disk && disk.bavail * disk.bsize < size * 2.2) {
+      console.warn('[db] Ruang disk kurang untuk merapikan database, dilewati dulu.');
+      return;
+    }
+    const t = Date.now();
+    if (size > 50e6) console.log(`[db] Merapikan database ${Math.round(size / 1e6)} MB, sekali saja. Mohon tunggu…`);
+    db.pragma('auto_vacuum = INCREMENTAL');
+    db.exec('VACUUM');
+    db.pragma('wal_checkpoint(TRUNCATE)');
+    console.log(`[db] Database dirapikan (${Math.round(size / 1e6)} MB, ${Date.now() - t} ms). Mulai sekarang berkasnya bisa mengecil.`);
+  } catch (e) {
+    console.error('[db] Gagal merapikan database:', e.message);
+  }
+}
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS routers (
@@ -145,8 +171,89 @@ CREATE TABLE IF NOT EXISTS daily_wan (
 );
 `);
 
+// ringkasan per 30 menit (untuk grafik 7 & 30 hari di Dashboard), disimpan selama data per menitnya
+db.exec(`
+CREATE TABLE IF NOT EXISTS half_resource (
+  t INTEGER NOT NULL,
+  router_id INTEGER NOT NULL REFERENCES routers(id) ON DELETE CASCADE,
+  n INTEGER NOT NULL,
+  cpu REAL, mem REAL, temp REAL, pppoe INTEGER, hotspot INTEGER, ping_ms REAL, ping_loss REAL,
+  PRIMARY KEY (t, router_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS half_wan (
+  t INTEGER NOT NULL,
+  router_id INTEGER NOT NULL REFERENCES routers(id) ON DELETE CASCADE,
+  n INTEGER NOT NULL,
+  rx_bps REAL, tx_bps REAL,
+  PRIMARY KEY (t, router_id)
+) WITHOUT ROWID;
+`);
+
 const drCols = db.prepare('PRAGMA table_info(daily_resource)').all().map((c) => c.name);
 if (!drCols.includes('up_samples')) db.exec('ALTER TABLE daily_resource ADD COLUMN up_samples INTEGER');
 if (!drCols.includes('total_samples')) db.exec('ALTER TABLE daily_resource ADD COLUMN total_samples INTEGER');
 
+/* ---------- hapus data lama sedikit demi sedikit agar server tetap menjawab ---------- */
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Untuk pekerjaan panjang yang dipecah kecil-kecil: panggil `await rest()` di tiap langkah. Bila sudah menahan
+ * server `busy` milidetik, beri jeda dulu supaya polling dan halaman web tetap berjalan.
+ */
+function breather(busy = 12, idle = 1) {
+  let t = performance.now();
+  return async () => {
+    if (performance.now() - t < busy) return;
+    await pause(idle);
+    t = performance.now();
+  };
+}
+
+/**
+ * Hapus baris yang `ts`-nya lebih lama dari cutoff, per potongan. Mengembalikan jumlah baris yang dihapus.
+ * byRowid: untuk tabel besar tanpa indeks ts. Baris selalu ditulis urut waktu, jadi cukup cari baris
+ * pertama yang masih disimpan, tanpa memindai seluruh tabel.
+ */
+async function deleteOld(table, cutoff, { byRowid = false, column = 'ts', chunk = 5000 } = {}) {
+  if (!db.open) return 0;
+  let limit = cutoff;
+  if (byRowid) {
+    const keep = db.prepare(`SELECT rowid AS id FROM ${table} WHERE ${column} >= ? ORDER BY rowid LIMIT 1`).get(cutoff);
+    limit = keep ? keep.id : Number.MAX_SAFE_INTEGER;
+  }
+  const del = db.prepare(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${byRowid ? 'rowid' : column} < ? LIMIT ${chunk})`);
+  let total = 0;
+  while (db.open) {
+    const n = del.run(limit).changes;
+    total += n;
+    if (n < chunk) break;
+    await pause(4);
+  }
+  return total;
+}
+
+let reclaiming = null;
+/** Kembalikan halaman kosong ke sistem berkas (±4 MB per langkah) sampai hampir habis. */
+function reclaimSpace() {
+  reclaiming ||= (async () => {
+    try {
+      while (db.open && db.pragma('freelist_count', { simple: true }) > 256) {
+        const before = db.pragma('freelist_count', { simple: true });
+        db.pragma('incremental_vacuum(1000)');
+        if (db.pragma('freelist_count', { simple: true }) >= before) break; // auto_vacuum belum aktif
+        await pause(8);
+      }
+      if (db.open) db.pragma('wal_checkpoint(PASSIVE)');
+    } catch (e) {
+      console.error('[db] reclaim:', e.message);
+    } finally {
+      reclaiming = null;
+    }
+  })();
+  return reclaiming;
+}
+
 module.exports = db;
+module.exports.deleteOld = deleteOld;
+module.exports.reclaimSpace = reclaimSpace;
+module.exports.breather = breather;

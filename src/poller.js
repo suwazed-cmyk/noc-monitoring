@@ -5,12 +5,15 @@ const config = require('./config');
 const { SnmpClient, isTimeout } = require('./snmp');
 const C = require('./collector');
 const { ping, snmpPing } = require('./ping');
-const { fastProbeOptions, SnapshotBatcher } = require('./realtime-batcher');
+const { fastProbeOptions, pollLimit, limiter, SnapshotBatcher } = require('./realtime-batcher');
+const summary = require('./summary');
 
 const now = () => Math.floor(Date.now() / 1000);
 const INFO_EVERY = 600; // detik, refresh info perangkat
 const FAIL_LIMIT = 2; // gagal berturut-turut sebelum dianggap down
 const RT_WINDOW = 1800; // detik data realtime yang disimpan di memori (30 menit)
+const PING_WAIT = 2500; // ms menunggu hasil ping sebelum data router tetap dikirim (ping bawaan Windows butuh ±2,1 detik)
+const PING_PER_SEC = 5; // perintah ping baru per detik; bila router banyak, tiap router di-ping bergantian antar-putaran
 
 db.exec(`CREATE TABLE IF NOT EXISTS router_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -55,7 +58,8 @@ const q = {
     firmware=@firmware, serial=@serial WHERE id=@id`),
   updStatus: db.prepare('UPDATE routers SET status = ?, last_error = ? WHERE id = ?'),
   insEvent: db.prepare('INSERT INTO router_events (router_id, ts, type, detail) VALUES (?, ?, ?, ?)'),
-  lastDown: db.prepare("SELECT ts FROM router_events WHERE router_id = ? AND type = 'down' ORDER BY ts DESC LIMIT 1"),
+  // kejadian hidup/mati terakhir: penentu apakah gangguan ini sudah tercatat
+  lastState: db.prepare("SELECT type, ts FROM router_events WHERE router_id = ? AND type IN ('up', 'down') ORDER BY ts DESC, id DESC LIMIT 1"),
   updSeen: db.prepare('UPDATE routers SET last_seen = ? WHERE id = ?'),
   insRes: db.prepare(`INSERT INTO resource_samples (router_id, ts, cpu, mem_used, mem_total, disk_used, disk_total,
     temperature, cpu_temperature, voltage, uptime, pppoe, hotspot, ping_ms, ping_loss)
@@ -63,6 +67,13 @@ const q = {
     @voltage, @uptime, @pppoe, @hotspot, @ping_ms, @ping_loss)`),
   insWan: db.prepare('INSERT INTO wan_samples (router_id, ts, rx_bps, tx_bps, step) VALUES (?, ?, ?, ?, ?)'),
   insTraffic: db.prepare('INSERT INTO traffic_samples (interface_id, ts, rx_bps, tx_bps, rx_max, tx_max) VALUES (?, ?, ?, ?, ?, ?)'),
+  // ketersediaan 24 jam terakhir (up1/n1) dan sejak tengah malam (up0/n0)
+  alive: db.prepare(`SELECT SUM(a) up1, COUNT(*) n1, SUM(CASE WHEN ts >= @mid THEN a END) up0, SUM(ts >= @mid) n0
+    FROM (SELECT ts, ${summary.ALIVE} AS a FROM resource_samples WHERE router_id = @id AND ts >= @from)`),
+  aliveDays: db.prepare(`SELECT SUM(up_samples) up, SUM(total_samples) n FROM daily_resource
+    WHERE router_id = ? AND day >= ? AND day < ? AND total_samples IS NOT NULL`),
+  wanSince: db.prepare(`SELECT SUM(rx_bps * COALESCE(step, @step)) / 8 rx, SUM(tx_bps * COALESCE(step, @step)) / 8 tx
+    FROM wan_samples WHERE router_id = @id AND ts >= @mid`),
 };
 
 const AVG_FIELDS = ['cpu', 'memUsed', 'memTotal', 'diskUsed', 'diskTotal', 'temperature', 'cpuTemperature', 'voltage'];
@@ -75,8 +86,11 @@ function addAvg(agg, field, value) {
 }
 
 function newAgg() {
-  return { res: {}, last: {}, traffic: new Map() };
+  return { res: {}, last: {}, traffic: new Map(), ok: 0, fail: 0 };
 }
+
+const icmpSlot = limiter(24); // perintah ping bawaan sistem yang berjalan bersamaan
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function runLimited(items, limit, fn) {
   let i = 0;
@@ -96,19 +110,24 @@ class Poller extends EventEmitter {
     super();
     this.states = new Map();
     this.timers = [];
+    this.startedAt = now();
+    this.cycle = { n: 0, t: null, any: false }; // putaran polling yang sedang berjalan
+    this.fleetRt = []; // jumlah semua router per putaran (memori, 30 menit terakhir)
+    this.pingEvery = 1;
     this.batcher = new SnapshotBatcher({
       windowMs: 400,
-      getSnapshot: () => this.list(),
-      onEmit: (snap) => this.emit('batch', snap),
+      getSnapshot: (ids) => ids.map((id) => this.publicState(id)).filter(Boolean),
+      onEmit: (changed) => this.emit('changed', changed),
     });
   }
 
   start() {
+    this.startedAt = now();
     for (const r of q.routers.all()) this.states.set(r.id, this._newState(r));
     this._startTimers();
     this.tick();
     setTimeout(() => this.cleanup(), 60 * 1000);
-    setTimeout(() => this.rollup(true), 15 * 1000); // isi ringkasan harian dari data yang sudah ada
+    setTimeout(() => this.rollup(true), 15 * 1000); // lanjutkan ringkasan dari data yang sudah ada
     this.computeStats();
   }
 
@@ -118,7 +137,7 @@ class Poller extends EventEmitter {
       setInterval(() => this.tick(), config.pollInterval * 1000),
       setInterval(() => this.flush(), config.storeInterval * 1000),
       setInterval(() => this.cleanup(), 3600 * 1000),
-      setInterval(() => this.rollup(), 600 * 1000), // ringkasan harian tiap 10 menit
+      setInterval(() => this.rollup(), 600 * 1000), // ringkasan diperbarui tiap 10 menit
     ];
   }
 
@@ -156,7 +175,7 @@ class Poller extends EventEmitter {
         traffic: new Map(), // iface id -> { rx, tx, oper }
         wan: { source: null, detected: false },
         ping: null, // { ms, loss, at }
-        sla: null, // { d1, d30 } persen ketersediaan
+        sla: null, // { d1, d30, cover } persen ketersediaan & detik yang terpantau
         today: null, // { rx, tx } byte WAN hari ini
       },
       agg: newAgg(),
@@ -165,6 +184,9 @@ class Poller extends EventEmitter {
       lastDiscovery: 0,
       failures: 0,
       busy: false,
+      queued: false, // sudah masuk antrean putaran ini, belum mulai dibaca
+      pinging: false,
+      pollMs: 0, // lama pembacaan SNMP terakhir, penentu urutan antrean
       updatedAt: null,
     };
   }
@@ -204,6 +226,7 @@ class Poller extends EventEmitter {
     st?.client?.close();
     st?.pingClient?.close();
     this.states.delete(id);
+    summary.invalidate();
     this.batcher.drop(id);
     this.emit('removed', id);
   }
@@ -216,9 +239,30 @@ class Poller extends EventEmitter {
   }
 
   /* ---------- ping server -> router (dijalankan serempak bersama SNMP di pollRouter) ---------- */
+  _pingPlan(r) {
+    return pingPlan(r, Number(config.pingMethod) === 1 ? 'icmp' : 'snmp');
+  }
+
+  /** Router di-ping tiap berapa putaran: 1 (setiap putaran), lebih jarang hanya bila perintah ping terlalu banyak */
+  _pingEvery() {
+    let n = 0;
+    for (const st of this.states.values()) if (st.router.enabled && this._pingPlan(st.router).method === 'icmp') n++;
+    return Math.max(1, Math.ceil(n / (PING_PER_SEC * config.pollInterval)));
+  }
+
   async pingOne(st) {
-    const global = Number(config.pingMethod) === 1 ? 'icmp' : 'snmp';
-    const { method, target } = pingPlan(st.router, global);
+    if (st.pinging) return; // ping sebelumnya belum selesai
+    st.pinging = true;
+    try {
+      const { method, target } = this._pingPlan(st.router);
+      if (method === 'icmp') await icmpSlot(() => this._ping(st, method, target));
+      else await this._ping(st, method, target);
+    } finally {
+      st.pinging = false;
+    }
+  }
+
+  async _ping(st, method, target) {
     if (method === 'off') { st.latest.ping = null; return; }
     const { pingCount } = fastProbeOptions(st.router.status, config.snmpTimeout, config.snmpRetries);
     let r;
@@ -239,39 +283,47 @@ class Poller extends EventEmitter {
     addAvg(st.agg, 'pingLoss', r.loss);
   }
 
-  async pingTick() {
-    if (this.pinging) return;
-    this.pinging = true;
-    try {
-      const list = [...this.states.values()].filter((s) => s.router.enabled);
-      await runLimited(list, 20, (st) => this.pingOne(st).catch(() => {}));
-    } finally {
-      this.pinging = false;
-    }
-  }
-
   /* ---------- polling mandiri per router (paralel, tidak saling menunggu) ---------- */
   tick() {
     const tickTs = now();
-    const ready = [...this.states.values()].filter((s) => s.router.enabled && !s.busy);
+    this._closeCycle(tickTs);
+    // router yang masih dibaca atau masih menunggu giliran dari putaran sebelumnya tidak diantrekan dua kali
+    const ready = [...this.states.values()].filter((s) => s.router.enabled && !s.busy && !s.queued);
     if (!ready.length) return;
-    // Tandai seluruh router yang mulai di siklus ini sebagai in-flight agar jendela kumpul (400 ms)
-    // langsung flush lebih awal bila semua router sehat selesai, tanpa tertahan oleh router lambat/mati.
-    for (const st of ready) this.batcher.markStart(st.router.id);
-    runLimited(ready, config.concurrency, (st) =>
-      this.pollRouter(st, { batch: true, tickTs }).catch((e) => console.error('[poll]', st.router.name, e))
-    );
+    // yang biasanya cepat didahulukan, yang lambat dan yang mati belakangan
+    ready.sort((a, b) => (a.router.status === 'down') - (b.router.status === 'down') || a.pollMs - b.pollMs);
+    this.pingEvery = this._pingEvery();
+    ready.forEach((st) => {
+      st.queued = true;
+      st.pingTurn = (st.router.id + this.cycle.n) % this.pingEvery === 0;
+      // Tandai seluruh router yang mulai di siklus ini sebagai in-flight agar jendela kumpul (400 ms)
+      // langsung flush lebih awal bila semua router sehat selesai, tanpa tertahan oleh router lambat/mati.
+      this.batcher.markStart(st.router.id);
+    });
+    // giliran dilepas begitu pembacaan SNMP selesai (`release`); menunggu hasil ping tidak menahan router lain
+    runLimited(ready, pollLimit(this.states.size, config.concurrency), (st) => new Promise((release) => {
+      st.queued = false;
+      this.pollRouter(st, { batch: true, tickTs, ping: st.pingTurn, release })
+        .catch((e) => console.error('[poll]', st.router.name, e))
+        .finally(release);
+    }));
   }
 
-  async pollRouter(st, { batch = false, tickTs = null } = {}) {
-    if (st.busy) {
+  async pollRouter(st, { batch = false, tickTs = null, ping: withPing = true, release = () => {} } = {}) {
+    if (st.busy || this.states.get(st.router.id) !== st) {
       if (batch) this.batcher.markDone(st.router.id);
       return;
     }
     st.busy = true;
     const r = st.router;
+    const started = Date.now();
     // jalankan ping paralel dengan SNMP agar seluruh metrik router terbarui serempak 1x per siklus
-    const pingJob = this.pingOne(st).catch(() => {});
+    const pingJob = withPing ? Promise.race([this.pingOne(st).catch(() => {}), sleep(PING_WAIT)]) : null;
+    const snmpDone = () => {
+      st.pollMs = Date.now() - started;
+      release();
+      return pingJob;
+    };
     try {
       const probeOpts = fastProbeOptions(r.status, config.snmpTimeout, config.snmpRetries);
       if (probeOpts.isFastProbe) {
@@ -322,23 +374,26 @@ class Poller extends EventEmitter {
 
       const mon = st.ifaces.filter((f) => f.monitored && f.if_index !== null);
       if (mon.length) {
-        const ts = Date.now() / 1000;
         const traffic = await C.collectTraffic(c, mon);
+        const ts = Date.now() / 1000; // saat balasan tiba: percobaan ulang di jalur yang lambat tidak ikut terhitung
         const seen = new Set();
         for (const x of traffic) {
           const key = `${x.id}:${x.if_index}`;
           seen.add(key);
           const prev = st.counters.get(key);
+          const last = st.latest.traffic.get(x.id);
+          const dt = prev ? ts - prev.t : 0;
+          if (prev && last && dt <= 0.5) { // dibaca lagi terlalu cepat: laju terakhir dipertahankan
+            last.oper = x.oper;
+            continue;
+          }
           let rxBps = null;
           let txBps = null;
           if (prev && x.rx !== null && x.tx !== null && prev.rx !== null && prev.tx !== null) {
-            const dt = ts - prev.t;
-            if (dt > 0.5) {
-              const dRx = x.rx - prev.rx;
-              const dTx = x.tx - prev.tx;
-              rxBps = dRx >= 0n ? (Number(dRx) * 8) / dt : null; // counter reset -> lewati
-              txBps = dTx >= 0n ? (Number(dTx) * 8) / dt : null;
-            }
+            const dRx = x.rx - prev.rx;
+            const dTx = x.tx - prev.tx;
+            rxBps = dRx >= 0n ? (Number(dRx) * 8) / dt : null; // counter reset -> lewati
+            txBps = dTx >= 0n ? (Number(dTx) * 8) / dt : null;
           }
           st.counters.set(key, { rx: x.rx, tx: x.tx, t: ts });
           st.latest.traffic.set(x.id, { rx: rxBps, tx: txBps, oper: x.oper });
@@ -355,9 +410,10 @@ class Poller extends EventEmitter {
         for (const k of st.counters.keys()) if (!seen.has(k)) st.counters.delete(k);
       }
 
-      await pingJob;
+      await snmpDone();
       if (this.states.get(r.id) !== st) return;
       st.failures = 0;
+      st.agg.ok++;
       this._pushRt(st, resource, health, tickTs);
       r.last_seen = now();
       r.last_error = null;
@@ -366,17 +422,18 @@ class Poller extends EventEmitter {
         r.status = 'up';
         q.updStatus.run('up', null, r.id);
         q.updSeen.run(r.last_seen, r.id);
-        if (was === 'down') {
-          const d = q.lastDown.get(r.id);
-          const downFor = d ? now() - d.ts : null;
+        const last = q.lastState.get(r.id);
+        const open = last?.type === 'down' ? last : null; // gangguan yang belum ditutup
+        if (was === 'down' || open) {
           q.insEvent.run(r.id, now(), 'up', null);
-          this.emit('event', { kind: 'router_up', id: r.id, name: r.name, host: r.host, downFor });
+          this.emit('event', { kind: 'router_up', id: r.id, name: r.name, host: r.host, downFor: open ? now() - open.ts : null });
         }
       }
     } catch (err) {
-      await pingJob;
+      await snmpDone();
       if (this.states.get(r.id) !== st) return;
       st.failures++;
+      st.agg.fail++;
       const msg = isTimeout(err) ? 'Timeout: router tidak merespon SNMP' : err.message || String(err);
       r.last_error = msg;
       // reset sesi (misal kredensial v3/engine berubah)
@@ -387,8 +444,11 @@ class Poller extends EventEmitter {
         // Pertahankan st.latest (nilai terakhir tetap tampil dengan status down), hanya kosongkan counter delta agar tidak lonjak saat online kembali
         st.counters.clear();
         q.updStatus.run('down', msg, r.id);
-        q.insEvent.run(r.id, now(), 'down', msg);
-        this.emit('event', { kind: 'router_down', id: r.id, name: r.name, host: r.host, error: msg });
+        // gangguan yang sama tidak dicatat dua kali (mis. router diedit saat masih offline)
+        if (q.lastState.get(r.id)?.type !== 'down') {
+          q.insEvent.run(r.id, now(), 'down', msg);
+          this.emit('event', { kind: 'router_down', id: r.id, name: r.name, host: r.host, error: msg });
+        }
       }
     } finally {
       st.busy = false;
@@ -396,7 +456,7 @@ class Poller extends EventEmitter {
       if (batch) {
         this.batcher.markDone(r.id);
       } else if (this.states.get(r.id) === st) {
-        this.emit('batch', this.list());
+        this.emit('changed', [this.publicState(r.id)]);
       }
     }
   }
@@ -431,6 +491,7 @@ class Poller extends EventEmitter {
       }
     }
     const p = st.latest.ping;
+    const fresh = p && Date.now() - p.at < config.pollInterval * 1000 * (2 + this.pingEvery);
     st.rt.push({
       t,
       cpu: resource.cpu,
@@ -440,14 +501,15 @@ class Poller extends EventEmitter {
       cpu_temperature: health.cpuTemperature,
       pppoe: st.latest.counts.pppoe,
       hotspot: st.latest.counts.hotspot,
-      ping_ms: p && Date.now() - p.at < config.pollInterval * 3000 ? p.ms : null,
-      ping_loss: p && Date.now() - p.at < config.pollInterval * 3000 ? p.loss : null,
+      ping_ms: fresh ? p.ms : null,
+      ping_loss: fresh ? p.loss : null,
       wan_rx: wrx,
       wan_tx: wtx,
       ifs,
     });
     const cutoff = t - RT_WINDOW;
     while (st.rt.length && st.rt[0].t < cutoff) st.rt.shift();
+    this.cycle.any = true;
   }
 
   /** Data realtime per router, dibulatkan ke interval polling */
@@ -459,55 +521,69 @@ class Poller extends EventEmitter {
     return { bucket: iv, rows: [...map.values()] };
   }
 
-  /** Data realtime gabungan semua router */
-  fleetRealtime() {
+  /** Awal putaran baru: catat total putaran yang baru selesai */
+  _closeCycle(tickTs) {
     const iv = config.pollInterval;
-    const buckets = new Map(); // t -> router_id -> point
+    const c = this.cycle;
+    if (c.t !== null) {
+      const row = this._fleetPoint(c.t);
+      if (row) this.fleetRt.push(row);
+      while (this.fleetRt.length && this.fleetRt[0].t < tickTs - RT_WINDOW) this.fleetRt.shift();
+    }
+    this.cycle = { n: c.n + 1, t: Math.floor(tickTs / iv) * iv, any: false };
+  }
+
+  /**
+   * Satu titik grafik gabungan = jumlah nilai terakhir semua router yang up, sama dengan angka di kartu Dashboard.
+   * Router yang lambat atau terlewat satu putaran memakai nilai terakhirnya, jadi totalnya tidak turun palsu.
+   * Router yang down tidak dihitung (konsisten dengan total aktif Dashboard).
+   */
+  _fleetPoint(t) {
+    const ps = [];
+    let waiting = false;
     for (const st of this.states.values()) {
-      for (const p of st.rt) {
-        const t = Math.floor(p.t / iv) * iv;
-        if (!buckets.has(t)) buckets.set(t, new Map());
-        buckets.get(t).set(st.router.id, p);
-      }
+      if (!st.router.enabled || st.router.status !== 'up') continue;
+      const p = st.rt[st.rt.length - 1];
+      if (!p || (p.wan_rx === null && st.ifaces.some((f) => f.is_uplink))) waiting = true; // laju baru ada setelah 2 kali baca
+      if (p) ps.push(p);
     }
-    // Untuk bucket terbaru yang masih menunggu router lambat, bawa nilai terakhir router 'up'
-    // yang masih segar (<= 2x interval) agar grafik gabungan realtime tidak turun-naik di tengah siklus.
-    // Router 'down' sengaja tidak dibawa (konsisten dengan total aktif Dashboard yang hanya menghitung router 'up').
-    if (buckets.size) {
-      let tMax = -Infinity;
-      for (const t of buckets.keys()) if (t > tMax) tMax = t;
-      const latestBucket = buckets.get(tMax);
-      for (const st of this.states.values()) {
-        if (!st.router.enabled || st.router.status !== 'up') continue;
-        if (latestBucket.has(st.router.id) || !st.rt.length) continue;
-        const last = st.rt[st.rt.length - 1];
-        if (tMax - Math.floor(last.t / iv) * iv <= iv * 2) {
-          latestBucket.set(st.router.id, last);
-        }
-      }
-    }
-    const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+    // aplikasi baru dinyalakan dan sebagian router belum terbaca: jangan gambar total yang belum lengkap
+    if (waiting && now() - this.startedAt < config.pollInterval * 4) return null;
     const isN = (v) => typeof v === 'number' && Number.isFinite(v);
-    const rows = [...buckets.entries()]
-      .sort((a, b) => a[0] - b[0])
-      .map(([t, m]) => {
-        const ps = [...m.values()];
-        const pick = (fn) => ps.map(fn).filter(isN);
-        const sum = (fn) => (pick(fn).length ? pick(fn).reduce((x, y) => x + y, 0) : null);
-        return {
-          t,
-          cpu: avg(pick((p) => p.cpu)),
-          mem: avg(pick((p) => (p.mem_total ? (p.mem_used / p.mem_total) * 100 : null))),
-          temp: avg(pick((p) => p.temperature ?? p.cpu_temperature)),
-          pppoe: sum((p) => p.pppoe),
-          hotspot: sum((p) => p.hotspot),
-          ping_ms: avg(pick((p) => p.ping_ms)),
-          ping_loss: avg(pick((p) => p.ping_loss)),
-          rx: sum((p) => p.wan_rx),
-          tx: sum((p) => p.wan_tx),
-        };
-      });
-    return { bucket: iv, rows };
+    const pick = (fn) => ps.map(fn).filter(isN);
+    const total = (a) => a.reduce((x, y) => x + y, 0);
+    const sum = (fn) => { const a = pick(fn); return a.length ? total(a) : null; };
+    const avg = (fn) => { const a = pick(fn); return a.length ? total(a) / a.length : null; };
+    return {
+      t,
+      cpu: avg((p) => p.cpu),
+      mem: avg((p) => (p.mem_total ? (p.mem_used / p.mem_total) * 100 : null)),
+      temp: avg((p) => p.temperature ?? p.cpu_temperature),
+      pppoe: sum((p) => p.pppoe),
+      hotspot: sum((p) => p.hotspot),
+      ping_ms: avg((p) => p.ping_ms),
+      ping_loss: avg((p) => p.ping_loss),
+      rx: sum((p) => p.wan_rx),
+      tx: sum((p) => p.wan_tx),
+    };
+  }
+
+  /** Data realtime gabungan semua router; `since` = hanya titik mulai waktu itu */
+  fleetRealtime(since = 0) {
+    const iv = config.pollInterval;
+    const src = [...this.fleetRt];
+    // putaran yang sedang berjalan ikut tampil begitu ada router yang melapor
+    if (this.cycle.any) { const live = this._fleetPoint(this.cycle.t); if (live) src.push(live); }
+    const rows = [];
+    for (const p of src) {
+      const t = Math.floor(p.t / iv) * iv;
+      const last = rows[rows.length - 1];
+      if (last?.t === t) { rows[rows.length - 1] = { ...p, t }; continue; }
+      // satu dua putaran tanpa catatan (jitter pewaktu, interval baru diubah): sambung dengan nilai terakhir
+      for (let g = (last?.t ?? t) + iv; g < t && t - last.t <= 60; g += iv) rows.push({ ...last, t: g });
+      rows.push({ ...p, t });
+    }
+    return { bucket: iv, rows: since ? rows.filter((r) => r.t >= since) : rows };
   }
 
   /** Tandai interface default route (0.0.0.0/0) sebagai WAN/uplink */
@@ -587,8 +663,8 @@ class Poller extends EventEmitter {
       for (const st of this.states.values()) {
         const a = st.agg;
         const avg = (f) => (a.res[f] && a.res[f].n ? a.res[f].sum / a.res[f].n : null);
-        const hasRes = Object.keys(a.res).length > 0;
-        if (hasRes) {
+        // router yang gagal dibaca tetap dicatat (nilai kosong) agar waktu matinya masuk hitungan SLA
+        if (Object.keys(a.res).length > 0 || a.ok || a.fail) {
           q.insRes.run({
             router_id: st.router.id,
             ts,
@@ -601,8 +677,9 @@ class Poller extends EventEmitter {
             cpu_temperature: avg('cpuTemperature'),
             voltage: avg('voltage'),
             uptime: a.last.uptime ?? null,
-            pppoe: a.last.pppoe ?? null,
-            hotspot: a.last.hotspot ?? null,
+            // tanpa balasan SNMP sama sekali: jumlah user tidak diketahui, jangan pakai angka lama
+            pppoe: a.ok ? a.last.pppoe ?? null : null,
+            hotspot: a.ok ? a.last.hotspot ?? null : null,
             ping_ms: avg('pingMs'),
             ping_loss: avg('pingLoss'),
           });
@@ -639,103 +716,64 @@ class Poller extends EventEmitter {
   /**
    * Ketersediaan (uptime SLA) & total data WAN hari ini, dari data yang tersimpan.
    * Sampel dihitung "up" bila SNMP menjawab atau ping berhasil; jam saat aplikasi mati tidak dihitung.
-   * Menggunakan daily_resource untuk 30 hari agar tidak memindai jutaan baris setiap menit.
+   * 30 hari dihitung dari ringkasan harian, dan router dikerjakan satu per satu agar server tidak tertahan.
    */
-  computeStats() {
+  async computeStats() {
+    if (this.counting || !db.open) return;
+    this.counting = true;
     const nowS = now();
-    const off = -new Date().getTimezoneOffset() * 60;
-    const midnight = Math.floor((nowS + off) / 86400) * 86400 - off;
-    const d30Day = midnight - 29 * 86400;
+    const mid = summary.dayStart(nowS);
+    const rest = db.breather();
     try {
-      const s24 = db.prepare(`SELECT router_id,
-          SUM(CASE WHEN cpu IS NOT NULL OR (ping_loss IS NOT NULL AND ping_loss < 100) THEN 1 ELSE 0 END) up1,
-          COUNT(*) n1
-        FROM resource_samples WHERE ts >= ? GROUP BY router_id`).all(nowS - 86400);
-      const sToday = db.prepare(`SELECT router_id,
-          SUM(CASE WHEN cpu IS NOT NULL OR (ping_loss IS NOT NULL AND ping_loss < 100) THEN 1 ELSE 0 END) up0,
-          COUNT(*) n0
-        FROM resource_samples WHERE ts >= ? GROUP BY router_id`).all(midnight);
-      const sDaily = db.prepare(`SELECT router_id,
-          SUM(up_samples) upD, SUM(total_samples) nD
-        FROM daily_resource WHERE day >= @d30 AND day < @mid AND total_samples IS NOT NULL GROUP BY router_id`)
-        .all({ d30: d30Day, mid: midnight });
-
-      const map24 = new Map(s24.map((x) => [x.router_id, x]));
-      const mapToday = new Map(sToday.map((x) => [x.router_id, x]));
-      const mapDaily = new Map(sDaily.map((x) => [x.router_id, x]));
-
-      const step = config.storeInterval;
-      const today = db.prepare(`SELECT router_id,
-          SUM(rx_bps * COALESCE(step, @step)) / 8 rx, SUM(tx_bps * COALESCE(step, @step)) / 8 tx
-        FROM wan_samples WHERE ts >= @mid GROUP BY router_id`).all({ mid: midnight, step });
-      const mapWan = new Map(today.map((x) => [x.router_id, x]));
-
-      for (const st of this.states.values()) {
-        const rid = st.router.id;
-        const a1 = map24.get(rid);
-        const a0 = mapToday.get(rid);
-        const aD = mapDaily.get(rid);
-        const up30 = (aD?.upD || 0) + (a0?.up0 || 0);
-        const n30 = (aD?.nD || 0) + (a0?.n0 || 0);
-        const n1 = a1?.n1 || 0;
-        st.latest.sla = n1 || n30
-          ? { d1: n1 ? (a1.up1 / n1) * 100 : null, d30: n30 ? (up30 / n30) * 100 : null, days: null }
+      for (const st of [...this.states.values()]) {
+        const id = st.router.id;
+        const a = q.alive.get({ id, mid, from: nowS - summary.DAY });
+        const d = q.aliveDays.get(id, mid - 29 * summary.DAY, mid);
+        const up30 = (d.up || 0) + (a.up0 || 0);
+        const n30 = (d.n || 0) + (a.n0 || 0);
+        // cover: detik yang benar-benar terpantau dalam 30 hari (saat aplikasi mati tidak dihitung)
+        st.latest.sla = a.n1 || n30
+          ? { d1: a.n1 ? (a.up1 / a.n1) * 100 : null, d30: n30 ? (up30 / n30) * 100 : null, cover: n30 * config.storeInterval }
           : null;
-        const t = mapWan.get(rid);
-        st.latest.today = t ? { rx: t.rx || 0, tx: t.tx || 0 } : null;
+        const t = q.wanSince.get({ id, mid, step: config.storeInterval });
+        st.latest.today = t.rx === null && t.tx === null ? null : { rx: t.rx || 0, tx: t.tx || 0 };
+        await rest();
+        if (!db.open) return;
       }
     } catch (e) {
       console.error('[stats]', e.message);
+    } finally {
+      this.counting = false;
     }
   }
 
-  /** Hitung ringkasan harian dari data per menit. full=true: semua hari yang datanya lengkap. */
-  rollup(full = false) {
-    const off = -new Date().getTimezoneOffset() * 60; // detik, zona waktu server
-    const dayStart = (t) => Math.floor((t + off) / 86400) * 86400 - off;
-    const nowS = now();
-    const since = full
-      ? dayStart(nowS - config.retentionDays * 86400) + 86400 // lewati hari tertua yang datanya sudah terpotong
-      : dayStart(nowS) - 86400; // kemarin & hari ini
-    const p = { off, since };
-    const dayExpr = 'CAST((ts + @off) / 86400 AS INTEGER) * 86400 - @off';
-    try {
-      db.transaction(() => {
-        db.prepare(`INSERT OR REPLACE INTO daily_resource (router_id, day, cpu, mem_used, mem_total, disk_used, disk_total,
-            temperature, cpu_temperature, voltage, pppoe, hotspot, ping_ms, ping_loss, up_samples, total_samples)
-          SELECT router_id, ${dayExpr} AS d, AVG(cpu), AVG(mem_used), MAX(mem_total), AVG(disk_used), MAX(disk_total),
-            AVG(temperature), AVG(cpu_temperature), AVG(voltage), MAX(pppoe), MAX(hotspot), AVG(ping_ms), AVG(ping_loss),
-            SUM(CASE WHEN cpu IS NOT NULL OR (ping_loss IS NOT NULL AND ping_loss < 100) THEN 1 ELSE 0 END), COUNT(*)
-          FROM resource_samples WHERE ts >= @since GROUP BY router_id, d`).run(p);
-        db.prepare(`INSERT OR REPLACE INTO daily_traffic (interface_id, day, rx_bps, tx_bps, rx_max, tx_max)
-          SELECT interface_id, ${dayExpr} AS d, AVG(rx_bps), AVG(tx_bps), MAX(rx_max), MAX(tx_max)
-          FROM traffic_samples WHERE ts >= @since GROUP BY interface_id, d`).run(p);
-        db.prepare(`INSERT OR REPLACE INTO daily_wan (router_id, day, rx_bps, tx_bps)
-          SELECT router_id, ${dayExpr} AS d, AVG(rx_bps), AVG(tx_bps)
-          FROM wan_samples WHERE ts >= @since GROUP BY router_id, d`).run(p);
-      })();
-      if (full) this.computeStats();
-    } catch (e) {
-      console.error('[rollup]', e.message);
-    }
+  /** Perbarui ringkasan harian & per 30 menit. full=true: saat aplikasi dinyalakan. */
+  async rollup(full = false) {
+    if ((await summary.update(full)) && full) this.computeStats();
   }
 
-  cleanup() {
-    const cutoff = now() - config.retentionDays * 86400;
+  async cleanup() {
+    if (this.cleaning) return (this.cleanAgain = true);
+    this.cleaning = true;
     try {
-      const a = db.prepare('DELETE FROM traffic_samples WHERE ts < ?').run(cutoff).changes;
-      const b = db.prepare('DELETE FROM resource_samples WHERE ts < ?').run(cutoff).changes;
-      const w = db.prepare('DELETE FROM wan_samples WHERE ts < ?').run(cutoff).changes;
-      db.prepare('DELETE FROM router_events WHERE ts < ?').run(now() - 365 * 86400);
+      const cutoff = now() - config.retentionDays * 86400;
+      const a = await db.deleteOld('traffic_samples', cutoff);
+      const b = await db.deleteOld('resource_samples', cutoff);
+      const w = await db.deleteOld('wan_samples', cutoff);
+      summary.dropBefore(cutoff);
+      await db.deleteOld('router_events', now() - 365 * 86400, { byRowid: true });
       const dcut = now() - config.dailyRetentionDays * 86400;
-      for (const t of ['daily_resource', 'daily_traffic', 'daily_wan']) db.prepare(`DELETE FROM ${t} WHERE day < ?`).run(dcut);
+      for (const t of ['daily_resource', 'daily_traffic', 'daily_wan']) await db.deleteOld(t, dcut, { column: 'day' });
       if (a + b + w > 0) {
         console.log(`[cleanup] hapus ${a} sampel trafik & ${b} sampel resource lama`);
-        db.pragma('incremental_vacuum(1000)');
-        db.pragma('wal_checkpoint(PASSIVE)');
+        db.reclaimSpace();
       }
     } catch (e) {
       console.error('[cleanup]', e.message);
+    } finally {
+      this.cleaning = false;
+      // batas simpan diubah lagi selagi pembersihan berjalan
+      if (this.cleanAgain) { this.cleanAgain = false; this.cleanup(); }
     }
   }
 

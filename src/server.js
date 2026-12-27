@@ -10,6 +10,7 @@ const poller = require('./poller');
 const olts = require('./olt');
 const auth = require('./auth');
 const settings = require('./settings');
+const summary = require('./summary');
 const C = require('./collector');
 const { SnmpClient } = require('./snmp');
 const notify = require('./notify');
@@ -18,7 +19,7 @@ const { isValidHost } = require('./ping');
 const fs = require('fs');
 const os = require('os');
 
-// SESSION_SECRET kosong -> rahasia acak yang disimpan di database
+// SESSION_SECRET kosong -> rahasia acak yang disimpan di data/session.key
 if (config.sessionSecretGenerated) config.sessionSecret = settings.sessionSecret();
 if (settings.needsSetup()) console.log('Belum ada password: buka dashboard di browser untuk membuat password (setup wizard).');
 
@@ -183,7 +184,7 @@ app.get('/api/backup', auth.requireAuth, wrap(async (req, res) => {
 /* ---------------- Pulihkan dari backup ----------------
    1) POST /api/restore/check  (badan = berkas .db mentah) -> berkas diperiksa & disimpan sementara
    2) POST /api/restore/apply  { id }  -> database sekarang disimpan sebagai monitor.db.sebelum-pulih,
-      diganti berkas backup, lalu aplikasi berhenti dan dijalankan ulang otomatis oleh systemd. */
+      diganti berkas backup, lalu aplikasi dijalankan ulang (oleh systemd, atau oleh dirinya sendiri). */
 const RESTORE_MAX = 4 * 1024 * 1024 * 1024; // 4 GB
 const restoreTmp = (id) => path.join(path.dirname(config.dbPath), `.restore-${id}.db`);
 function inspectBackup(file) {
@@ -245,8 +246,9 @@ app.post('/api/restore/apply', auth.requireAuth, (req, res) => {
   setTimeout(() => {
     try { poller.stop({ flush: false }); } catch (_) {}
     try { olts.stop({ flush: false }); } catch (_) {}
-    try { io.close(); } catch (_) {}
-    try { server.close(); } catch (_) {}
+    try { notify.stop(); } catch (_) {}
+    try { io.disconnectSockets(true); io.close(); } catch (_) {}
+    try { server.close(); server.closeAllConnections?.(); } catch (_) {}
     try { db.close(); } catch (_) {}
     const cur = config.dbPath;
     try {
@@ -258,9 +260,20 @@ app.post('/api/restore/apply', auth.requireAuth, (req, res) => {
       console.error('Gagal memulihkan:', e.message);
       if (!fs.existsSync(cur) && fs.existsSync(cur + '.sebelum-pulih')) fs.renameSync(cur + '.sebelum-pulih', cur);
     }
-    process.exit(0); // systemd (Restart=always) menjalankan ulang dengan database baru
+    setTimeout(relaunch, 500);
   }, 400);
 });
+
+/** Mulai ulang aplikasi: systemd (Restart=always) atau PM2 menyalakannya lagi; selain itu (mis. Laragon) nyalakan sendiri. */
+function relaunch() {
+  if (process.env.INVOCATION_ID || process.env.pm_id !== undefined) process.exit(0);
+  const child = require('child_process').spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], { stdio: 'inherit' });
+  child.on('error', (e) => { console.error('Gagal menjalankan ulang:', e.message); process.exit(1); });
+  child.on('exit', (code) => process.exit(code ?? 1));
+  // proses ini tinggal menunggu. Ctrl+C sampai juga ke proses baru (satu terminal), perintah berhenti diteruskan
+  process.removeAllListeners('SIGINT').on('SIGINT', () => {});
+  process.removeAllListeners('SIGTERM').on('SIGTERM', () => child.kill('SIGTERM'));
+}
 
 /* ---------------- Pengaturan ---------------- */
 app.get('/api/settings', auth.requireAuth, (req, res) =>
@@ -288,6 +301,7 @@ app.post('/api/settings/password', auth.requireAuth, (req, res) => {
   settings.setPassword(String(next));
   auth.setSessionCookie(req, res); // sesi ini tetap login, sesi lain keluar
   res.json({ ok: true });
+  setTimeout(dropInvalidSockets, 1500); // beri waktu browser ini menyimpan cookie barunya
 });
 
 /* ---------------- Router ---------------- */
@@ -494,7 +508,7 @@ const RANGES = {
   '30d': [2592000, 7200],
   '1y': [31536000, 86400],
 };
-const tzOff = () => -new Date().getTimezoneOffset() * 60;
+const { tzOff } = summary;
 function rangeParams(r) {
   const [span, step] = RANGES[r] || RANGES['24h'];
   const bucket = Math.max(config.storeInterval, step);
@@ -502,7 +516,7 @@ function rangeParams(r) {
 }
 
 app.get('/api/routers/:id/realtime', auth.requireAuth, (req, res) => res.json(poller.realtime(Number(req.params.id))));
-app.get('/api/fleet/realtime', auth.requireAuth, (req, res) => res.json(poller.fleetRealtime()));
+app.get('/api/fleet/realtime', auth.requireAuth, (req, res) => res.json(poller.fleetRealtime(Number(req.query.since) || 0)));
 
 app.get('/api/routers/:id/history', auth.requireAuth, (req, res) => {
   const { since, bucket } = rangeParams(req.query.range);
@@ -527,7 +541,7 @@ app.get('/api/routers/:id/history', auth.requireAuth, (req, res) => {
   res.json({ bucket, since, rows });
 });
 
-app.get('/api/fleet/history', auth.requireAuth, (req, res) => {
+app.get('/api/fleet/history', auth.requireAuth, wrap(async (req, res) => {
   const { since, bucket } = rangeParams(req.query.range);
   if (req.query.range === '1y') {
     const resource = db
@@ -544,29 +558,9 @@ app.get('/api/fleet/history', auth.requireAuth, (req, res) => {
       .all(since);
     return res.json({ bucket, since, offset: tzOff(), resource, wan });
   }
-  const p = { since, b: bucket };
-  const resource = db
-    .prepare(
-      `SELECT t, COUNT(*) routers, AVG(c) cpu, AVG(m) mem, AVG(temp) temp, SUM(p) pppoe, SUM(h) hotspot,
-         AVG(pm) ping_ms, AVG(pl) ping_loss FROM (
-         SELECT router_id, CAST(ts / @b AS INTEGER) * @b AS t, AVG(cpu) c,
-           AVG(CASE WHEN mem_total > 0 THEN mem_used * 100.0 / mem_total END) m,
-           AVG(COALESCE(temperature, cpu_temperature)) temp, MAX(pppoe) p, MAX(hotspot) h,
-           AVG(ping_ms) pm, AVG(ping_loss) pl
-         FROM resource_samples WHERE ts >= @since GROUP BY router_id, t)
-       GROUP BY t ORDER BY t`
-    )
-    .all(p);
-  const wan = db
-    .prepare(
-      `SELECT t, SUM(rx) rx, SUM(tx) tx FROM (
-         SELECT router_id, CAST(ts / @b AS INTEGER) * @b AS t, AVG(rx_bps) rx, AVG(tx_bps) tx
-         FROM wan_samples WHERE ts >= @since GROUP BY router_id, t)
-       GROUP BY t ORDER BY t`
-    )
-    .all(p);
-  res.json({ bucket, since, resource, wan });
-});
+  const span = (RANGES[req.query.range] || RANGES['24h'])[0];
+  res.json(await summary.fleetHistory(span, bucket));
+}));
 
 app.get(
   '/api/routers/:id/debug-wan',
@@ -625,6 +619,23 @@ app.get('/api/routers/:id/events', auth.requireAuth, (req, res) => {
   const rows = db.prepare('SELECT ts, type, detail FROM router_events WHERE router_id = ? ORDER BY ts DESC LIMIT ? OFFSET ?').all(id, limit, offset);
   if (!req.query.paged) return res.json(rows);
   res.json({ rows, total: db.prepare('SELECT COUNT(*) AS n FROM router_events WHERE router_id = ?').get(id).n });
+});
+
+// Kejadian terbaru dari semua router & OLT (Dashboard). ONU yang putus/tersambung dalam satu pembacaan
+// digabung menjadi satu baris. Dibatasi ke kejadian terakhir agar tetap ringan di database besar.
+app.get('/api/events', auth.requireAuth, (req, res) => {
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 8));
+  const routers = db.prepare(`SELECT e.ts, e.type, e.detail, r.id, r.name FROM router_events e
+    JOIN routers r ON r.id = e.router_id ORDER BY e.id DESC LIMIT ?`).all(limit);
+  const olt = db.prepare(`SELECT e.ts, e.type, MIN(e.cause) AS detail, COUNT(*) AS n, MIN(e.idx) AS idx, MIN(e.name) AS onu, o.id, o.name
+    FROM (SELECT * FROM olt_events ORDER BY id DESC LIMIT 2000) e JOIN olts o ON o.id = e.olt_id
+    GROUP BY e.olt_id, e.ts, e.type ORDER BY e.ts DESC LIMIT ?`).all(limit);
+  const rows = [
+    ...routers.map((e) => ({ kind: 'router', ...e })),
+    ...olt.map((e) => (e.idx === null ? { kind: 'olt', ts: e.ts, type: e.type === 'olt_up' ? 'up' : 'down', detail: e.detail, id: e.id, name: e.name } : { kind: 'onu', ...e })),
+  ];
+  rows.sort((a, b) => b.ts - a.ts);
+  res.json(rows.slice(0, limit));
 });
 
 /* ---------------- OLT ---------------- */
@@ -755,7 +766,8 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak ada'
 
 /* ---------------- Socket.IO realtime ---------------- */
 const server = http.createServer(app);
-const io = new Server(server, { serveClient: true });
+// data realtime berupa JSON yang berulang: dikompres menjadi sekitar seperdelapannya
+const io = new Server(server, { serveClient: true, perMessageDeflate: { threshold: 1024 } });
 io.use((socket, next) => {
   const token = auth.parseCookies(socket.handshake.headers.cookie)[auth.COOKIE];
   if (auth.verifyToken(token)) return next();
@@ -763,11 +775,23 @@ io.use((socket, next) => {
 });
 io.on('connection', (socket) => {
   socket.join('auth');
+  // halaman versi lama yang belum dimuat ulang tidak mengenal routers:changed
+  if (!socket.handshake.auth?.changed) socket.join('utuh');
 });
-// Setiap pembaruan router dikirim sebagai snapshot utuh semua router lewat jendela kumpul (routers:batch)
-poller.on('update', () => {
-  const list = poller.list();
-  if (list.length) io.to('auth').emit('routers:batch', list);
+/** Putuskan halaman yang sesinya tidak berlaku lagi (password diganti di perangkat lain, atau masa login habis). */
+function dropInvalidSockets() {
+  for (const socket of io.sockets.sockets.values()) {
+    const token = auth.parseCookies(socket.handshake.headers.cookie)[auth.COOKIE];
+    if (!auth.verifyToken(token)) socket.disconnect(true);
+  }
+}
+setInterval(dropInvalidSockets, 60 * 1000).unref();
+// Hasil polling: hanya router yang baru selesai dibaca (routers:changed), dikumpulkan lewat jendela kumpul.
+// Router ditambah, diubah, atau diatur ulang: daftar utuh (routers:batch).
+poller.on('changed', (states) => {
+  if (!states.length) return;
+  io.to('auth').except('utuh').emit('routers:changed', states);
+  if (io.sockets.adapter.rooms.get('utuh')?.size) io.to('utuh').emit('routers:batch', poller.list());
 });
 poller.on('batch', (states) => {
   if (Array.isArray(states) && states.length) io.to('auth').emit('routers:batch', states);

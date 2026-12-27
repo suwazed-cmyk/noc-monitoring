@@ -18,8 +18,35 @@
       var t = localStorage.getItem('msm-theme');
       if (t) document.documentElement.dataset.theme = t;
       var m = document.querySelector('meta[name="theme-color"]');
-      if (m) m.content = document.documentElement.dataset.theme === 'dark' ? '#0b1120' : '#f8fafc';
+      if (m) m.content = document.documentElement.dataset.theme === 'dark' ? '#0b1120' : '#f5f7fa';
     } catch (e) {}
+  </script>
+  <script>
+    /* Tablet = tampilan desktop yang dikecilkan: halaman selalu disusun selebar 1200px lalu diperkecil sampai pas layar.
+       HP (<= 640px, sama dengan @media di style.css) tetap memakai susunan sendiri. */
+    (function () {
+      var LEBAR = 1200, HP = 640;
+      var d = document.documentElement, vp = document.querySelector('meta[name="viewport"]');
+      var sentuh = navigator.maxTouchPoints > 0;
+      function pas() {
+        var vv = window.visualViewport;
+        // lebar layar sebenarnya, tidak terpengaruh cubit-zoom maupun viewport yang sudah dipatok
+        var asli = sentuh && vv ? Math.round(vv.width * vv.scale) : window.innerWidth;
+        var tablet = asli > HP && asli < LEBAR;
+        if (sentuh) {
+          var isi = tablet ? 'width=' + LEBAR : 'width=device-width, initial-scale=1';
+          if (vp.content !== isi) vp.content = isi;
+        }
+        // jendela komputer mengabaikan meta viewport, jadi dikecilkan dengan zoom
+        var z = tablet && !window.matchMedia('(min-width: ' + LEBAR + 'px)').matches ? asli / LEBAR : 1;
+        d.style.zoom = z === 1 ? '' : z;
+        d.style.setProperty('--z', z);
+        d.classList.toggle('laci', asli < LEBAR || window.matchMedia('(hover: none) and (pointer: coarse)').matches);
+      }
+      pas();
+      window.addEventListener('resize', pas);
+      window.addEventListener('load', pas);
+    })();
   </script>
   <link rel="stylesheet" href="/style.css">
 </head>

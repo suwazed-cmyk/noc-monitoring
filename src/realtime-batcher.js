@@ -30,12 +30,41 @@ function fastProbeOptions(status, snmpTimeout = 3000, snmpRetries = 1) {
 }
 
 /**
- * Jendela kumpul adaptif (bawaan 400 ms) untuk pengiriman snapshot utuh ke klien:
+ * Banyaknya router yang dibaca bersamaan: sesuai Pengaturan (`min`), dan otomatis naik menjadi 30% jumlah router
+ * bila routernya banyak, supaya satu putaran selesai tepat waktu walau sebagian lambat atau mati.
+ * Membaca router hampir seluruhnya menunggu balasan jaringan, jadi menambah jumlahnya murah.
+ */
+const pollLimit = (count, min = 10) => Math.max(min, Math.min(64, Math.ceil(count * 0.3)));
+
+/** Paling banyak `max` pekerjaan berjalan bersamaan; sisanya menunggu giliran. */
+function limiter(max) {
+  let running = 0;
+  const waiting = [];
+  const next = () => {
+    while (running < max && waiting.length) {
+      running++;
+      waiting.shift()();
+    }
+  };
+  return async (fn) => {
+    await new Promise((go) => { waiting.push(go); next(); });
+    try {
+      return await fn();
+    } finally {
+      running--;
+      next();
+    }
+  };
+}
+
+/**
+ * Jendela kumpul adaptif (bawaan 400 ms) untuk pengiriman data realtime ke klien:
  * - Balasan router yang tiba berdekatan dalam satu jendela digabung menjadi 1 kiriman.
  * - Early-flush: bila seluruh router yang sedang aktif di-poll (`inFlight`) sudah selesai
- *   sebelum jendela habis, snapshot langsung dikirim tanpa menunggu sisa waktu.
- * - Setiap kiriman SELALU memanggil `getSnapshot()` yang berisi keadaan utuh SEMUA router
- *   (nilai terakhir yang diketahui untuk router yang belum melapor pada siklus ini).
+ *   sebelum jendela habis, data langsung dikirim tanpa menunggu sisa waktu.
+ * - `getSnapshot(ids)` menerima id router yang selesai sejak kiriman terakhir. Klien menyimpan
+ *   keadaan terakhir SEMUA router dan menerapkan satu kiriman sekaligus, jadi totalnya selalu utuh
+ *   walau yang dikirim hanya router yang berubah.
  */
 class SnapshotBatcher {
   constructor({ windowMs = 400, getSnapshot, onEmit } = {}) {
@@ -43,6 +72,7 @@ class SnapshotBatcher {
     this.getSnapshot = getSnapshot;
     this.onEmit = onEmit;
     this.inFlight = new Set();
+    this.changed = new Set();
     this.timer = null;
     this.dirty = false;
   }
@@ -53,6 +83,7 @@ class SnapshotBatcher {
 
   markDone(id) {
     this.inFlight.delete(id);
+    this.changed.add(id);
     this.dirty = true;
     if (this.inFlight.size === 0) {
       this.flush();
@@ -76,7 +107,9 @@ class SnapshotBatcher {
     }
     if (!this.dirty) return;
     this.dirty = false;
-    const snap = this.getSnapshot ? this.getSnapshot() : [];
+    const ids = [...this.changed];
+    this.changed.clear();
+    const snap = this.getSnapshot ? this.getSnapshot(ids) : [];
     if (this.onEmit && snap && snap.length) this.onEmit(snap);
   }
 
@@ -86,6 +119,7 @@ class SnapshotBatcher {
       this.timer = null;
     }
     this.inFlight.clear();
+    this.changed.clear();
     this.dirty = false;
   }
 }
@@ -134,4 +168,4 @@ function computeFleetTotals(routers) {
   };
 }
 
-module.exports = { fastProbeOptions, SnapshotBatcher, computeFleetTotals };
+module.exports = { fastProbeOptions, pollLimit, limiter, SnapshotBatcher, computeFleetTotals };
