@@ -302,8 +302,25 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   /* ---------- tombol mata untuk semua isian password ---------- */
   const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>';
+  /* Isian otomatis browser & pengelola password hanya untuk halaman login / setup awal.
+     Browser mengabaikan autocomplete="off" pada type=password, jadi di luar login kolom rahasia
+     dijadikan teks yang disamarkan lewat CSS (.rahasia). */
+  const LOGIN_FORMS = '#login-form, #setup-form';
+  const BISA_SAMAR = !!window.CSS?.supports?.('-webkit-text-security', 'disc');
+  function noAutofill(root) {
+    root.querySelectorAll('form').forEach((f) => { if (!f.matches(LOGIN_FORMS)) f.setAttribute('autocomplete', 'off'); });
+    root.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea').forEach((el) => {
+      if (el.closest(LOGIN_FORMS)) return;
+      const rahasia = el.type === 'password';
+      if (rahasia && BISA_SAMAR) { el.type = 'text'; el.classList.add('rahasia'); }
+      if (rahasia) { el.spellcheck = false; el.setAttribute('autocapitalize', 'off'); el.setAttribute('autocorrect', 'off'); }
+      el.setAttribute('autocomplete', el.type === 'password' ? 'new-password' : 'off');
+      for (const a of ['data-1p-ignore', 'data-lpignore', 'data-bwignore']) el.setAttribute(a, 'true');
+      el.setAttribute('data-form-type', 'other');
+    });
+  }
   function addEyes(root) {
-    for (const inp of root.querySelectorAll ? root.querySelectorAll('input[type=password]:not([data-eye])') : []) {
+    for (const inp of root.querySelectorAll('input[type=password]:not([data-eye]), input.rahasia:not([data-eye])')) {
       inp.dataset.eye = '1';
       const w = document.createElement('span');
       w.className = 'pw-wrap';
@@ -312,14 +329,15 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       w.insertAdjacentHTML('beforeend', `<button type="button" class="pw-eye" tabindex="-1" aria-label="Tampilkan password" title="Tampilkan password">${EYE}</button>`);
     }
   }
-  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) addEyes(n); }).observe(document.body, { childList: true, subtree: true });
+  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { noAutofill(n); addEyes(n); } }).observe(document.body, { childList: true, subtree: true });
   document.addEventListener('click', (e) => {
     const b = e.target.closest('.pw-eye');
     if (!b) return;
     e.preventDefault();
     const inp = b.parentElement.querySelector('input');
-    const show = inp.type === 'password';
-    inp.type = show ? 'text' : 'password';
+    const samar = inp.classList.contains('rahasia');
+    const show = samar ? !inp.classList.contains('tampak') : inp.type === 'password';
+    if (samar) inp.classList.toggle('tampak', show); else inp.type = show ? 'text' : 'password';
     b.innerHTML = show ? EYE_OFF : EYE;
     const t = window.I18N?.T ? window.I18N.T(show ? 'Sembunyikan password' : 'Tampilkan password') : '';
     b.setAttribute('aria-label', t); b.title = t;
