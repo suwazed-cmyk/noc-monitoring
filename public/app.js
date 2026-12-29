@@ -3474,18 +3474,18 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
 
   /* ================= form router ================= */
   /** Alamat & port SNMP dalam satu kolom: "10.10.0.2" (port 161) atau "10.10.0.2:1161"; IPv6 berport ditulis "[fd00::1]:1161" */
-  function joinAddr(host, port) {
+  function joinAddr(host, port, def = 161) {
     if (!host) return '';
-    if (!port || Number(port) === 161) return host;
+    if (!port || Number(port) === def) return host;
     return host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`;
   }
-  function splitAddr(text) {
+  function splitAddr(text, def = 161) {
     const t = String(text).replace(/\s+/g, '').replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '');
     const v6 = t.match(/^\[([^\]]+)\](?::(.*))?$/);
-    if (!v6 && t.split(':').length > 2) return { host: t, port: 161 }; // IPv6 tanpa port
+    if (!v6 && t.split(':').length > 2) return { host: t, port: def }; // IPv6 tanpa port
     const [host, port] = v6 ? [v6[1], v6[2]] : t.split(':');
     if (!host) throw new Error('Isi IP perangkat');
-    if (port === undefined) return { host, port: 161 };
+    if (port === undefined) return { host, port: def };
     if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) throw new Error('Port tidak valid. Contoh penulisan: 203.0.113.10:1161');
     return { host, port: Number(port) };
   }
@@ -3889,8 +3889,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         <h2>${edit ? 'Edit Starlink' : 'Tambah Starlink'}</h2>
         <div class="form-grid">
           <label class="field full">Nama<input name="name" maxlength="80" value="${esc(cfg.name)}" placeholder="Starlink"></label>
-          <label class="field">Alamat antena<input name="host" required value="${esc(cfg.host)}" autocapitalize="off" spellcheck="false"></label>
-          <label class="field">Port<input name="port" type="number" min="1" max="65535" required value="${cfg.port}"></label>
+          <label class="field full">Alamat antena<input name="host" required value="${esc(joinAddr(cfg.host, cfg.port, 9200))}" placeholder="192.168.100.1 atau 10.10.10.2:9201" autocapitalize="off" spellcheck="false"></label>
+          <div class="hint full addr-hint">Port bawaan 9200. Bila berbeda, tulis di belakang IP.</div>
           <label class="field">Tanggal mulai siklus<input name="cycle_day" type="number" min="1" max="31" required value="${cfg.cycle_day}"></label>
           <label class="field">Pemakaian saat ini (GB)<input name="used_gb" type="number" min="0" step="any" placeholder="${edit ? '(tidak diubah)' : 'opsional'}"></label>
           <div class="hint full addr-hint">Salin tanggal siklus dan total pemakaian dari aplikasi Starlink. Selanjutnya dihitung otomatis dan mulai dari nol tiap siklus baru.</div>
@@ -3903,7 +3903,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         <div class="foot"><button type="button" class="btn left" id="sf-try">Tes koneksi</button><button type="button" class="btn" id="sf-no">Batal</button><button type="submit" class="btn primary">${edit ? 'Simpan' : 'Tambah'}</button></div>
       </form></div>`;
     const f = $('#sf'), out = (cls, html) => { $('#sf-test').innerHTML = `<div class="test-result ${cls}">${html}</div>`; };
-    const body = () => ({ name: f.name.value, host: f.host.value, port: f.port.value, cycle_day: f.cycle_day.value, used_gb: f.used_gb.value, enabled: f.enabled.checked });
+    const body = () => ({ name: f.name.value, ...splitAddr(f.host.value, 9200), cycle_day: f.cycle_day.value, used_gb: f.used_gb.value, enabled: f.enabled.checked });
     $('#sf-no').onclick = closeModal;
     guardForm(f);
     $('#sf-try').onclick = async (e) => {
