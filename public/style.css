@@ -378,6 +378,7 @@ a.kpi:hover { border-color: var(--accent-line); box-shadow: 0 2px 8px rgba(15, 2
 .rlist { --cgap: 14px; }
 .rlist.routers { --cols: minmax(150px, 2fr) 84px minmax(96px, 1fr) minmax(96px, 1fr) 62px 62px 66px minmax(88px, .9fr) minmax(88px, .9fr) minmax(100px, .9fr); }
 .rlist.olts { --cols: minmax(150px, 2fr) 92px 64px 132px minmax(96px, 1fr) minmax(96px, 1fr) minmax(88px, .9fr) minmax(88px, .9fr) minmax(100px, .9fr); }
+.rlist.stars { --cols: minmax(150px, 2fr) 72px 60px repeat(4, minmax(88px, 1fr)) minmax(100px, 1fr); }
 .rlist.m-info { --cols: 26px minmax(130px, 2fr) minmax(104px, 1.1fr) 92px 78px 66px minmax(86px, 1fr) minmax(86px, 1fr) minmax(96px, 1fr); }
 .rlist.m-running { --cols: 26px minmax(130px, 2fr) minmax(104px, 1.1fr) 92px minmax(87px, 1fr) minmax(118px, 1.2fr) minmax(118px, 1.2fr) minmax(96px, 1fr); }
 .rlist.m-optical { --cols: 26px minmax(118px, 2fr) minmax(104px, 1.2fr) 88px repeat(7, minmax(52px, 1fr)); }
@@ -425,6 +426,7 @@ a.kpi:hover { border-color: var(--accent-line); box-shadow: 0 2px 8px rgba(15, 2
   .rlist { --cgap: 10px; }
   .rlist.routers { --cols: minmax(130px, 1.6fr) 72px 46px 46px 54px 54px 60px 82px 82px 92px; }
   .rlist.olts { --cols: minmax(120px, 1.6fr) 80px 56px 112px 46px 58px 82px 82px 92px; }
+  .rlist.stars { --cols: minmax(120px, 1.6fr) 62px 48px repeat(4, minmax(76px, 1fr)) 92px; }
   .rlist.onus { --cgap: 8px; }
   .cbar .bar { display: none; }
 }

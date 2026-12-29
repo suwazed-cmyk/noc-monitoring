@@ -988,9 +988,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     else if (h.startsWith('#/olts')) { navKey = 'olt'; renderOlts(); }
     else if (h.startsWith('#/starlink')) {
       navKey = 'starlink';
-      let sm = h.match(/^#\/starlink\/(\d+)/);
-      // hanya satu antena: menu langsung membuka halamannya
-      if (!sm && S.starlinks.size === 1) { sm = [0, [...S.starlinks.keys()][0]]; history.replaceState(null, '', `#/starlink/${sm[1]}`); }
+      const sm = h.match(/^#\/starlink\/(\d+)/);
       if (sm) renderStarlink(Number(sm[1])); else renderStarlinks();
     }
     else if (h.startsWith('#/settings')) { navKey = 'settings'; renderSettings(); }
@@ -1004,7 +1002,9 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       ? `<a href="#/routers" class="big">Router</a><span class="sep">/</span><b class="big">${esc(S.routers.get(Number(m[1]))?.name || 'Router')}</b>`
       : om
         ? `<a href="#/olts" class="big">OLT</a><span class="sep">/</span><b class="big" id="top-olt">${esc(S.olts.get(Number(om[1]))?.name || 'OLT')}</b>`
-        : `<h1 class="big">${titles[navKey]}</h1>`;
+        : /^#\/starlink\/\d/.test(h)
+          ? `<a href="#/starlinks" class="big">Starlink</a><span class="sep">/</span><b class="big">${esc(S.starlinks.get(Number(h.split('/')[2]))?.name || 'Starlink')}</b>`
+          : `<h1 class="big">${titles[navKey]}</h1>`;
     window.I18N?.apply?.($('#app'));
     window.scrollTo(0, 0);
   }
@@ -3670,23 +3670,76 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     }
   }
 
+  const STAR_COLS = [
+    ['name', 'Starlink', '', 1],
+    ['ping', 'Ping', 'num', 1],
+    ['loss', 'Loss', 'num'],
+    ['rx', 'Download', 'num'],
+    ['tx', 'Upload', 'num'],
+    ['today', 'Hari ini', 'num'],
+    ['cycle', 'Siklus ini', 'num'],
+    ['uptime', 'Menyala', 'num'],
+  ];
   function renderStarlinks() {
     S.view = 'starlinks';
-    $('#view').innerHTML = `<div class="page"><div class="card">
-      <div class="card-head"><h2>${ICON.dish}Starlink</h2><button type="button" class="btn primary" id="st-add">${ICON.plus}<span>Tambah Starlink</span></button></div>
-      <div class="table-wrap"><table class="iftable"><thead><tr><th>Nama</th><th>Status</th><th class="num">Ping</th><th class="num hide-sm">Loss</th><th class="num">Trafik</th><th class="num hide-sm">Siklus ini</th></tr></thead><tbody id="st-list"></tbody></table></div>
-    </div></div>`;
-    $('#st-add').onclick = () => openStarForm();
+    const F = (S.starList ||= { status: 'all', filter: '' });
+    $('#view').innerHTML = `
+      <div class="page">
+        <div class="card list-card">
+          ${listHead({ icon: ICON.dish, title: 'Daftar Starlink', add: 'Tambah Starlink', id: 'sl', list: F, cols: STAR_COLS, sort: S.starSort, ph: 'Cari Starlink…' })}
+          <div class="rlist stars">
+            <div class="rrow rhead" id="sl-rhead"></div>
+            <div class="rbody" id="sl-list"></div>
+          </div>
+        </div>
+      </div>`;
+    $('#sl-add').onclick = () => openStarForm();
+    bindList('sl', F, STAR_COLS, 'stars', drawStarList, () => S.starSort, (v) => (S.starSort = v));
     drawStarList();
   }
   function drawStarList() {
-    const box = $('#st-list');
+    const box = $('#sl-list');
     if (!box) return;
-    setHtmlIfChanged(box, [...S.starlinks.values()].map((s) => {
-      const L = s.live || {}, up = s.status === 'up', [cls, txt] = starState(s);
-      return `<tr><td><a href="#/starlink/${s.id}"><b>${esc(s.name)}</b></a></td><td><span class="badge ${cls}">${txt}</span></td><td class="num">${up ? fmtMs(L.ping) : '–'}</td><td class="num hide-sm">${up ? fmtLoss(L.loss) : '–'}</td>
-        <td class="num">${up ? duoRows(L.rx, L.tx) : '–'}</td><td class="num hide-sm">${fmtGB(cycTotal(s))}</td></tr>`;
-    }).join('') || '<tr><td class="td-empty muted" colspan="6">Belum ada Starlink. Tambahkan antena untuk mulai memantau.</td></tr>');
+    setHtmlIfChanged($('#sl-rhead'), headHtml(STAR_COLS, S.starSort));
+    const all = [...S.starlinks.values()];
+    if (!all.length) {
+      box.innerHTML = `<div class="empty-list"><h2>Belum ada Starlink</h2><p class="muted">Tambahkan antena untuk mulai memantau.</p>
+        <button type="button" class="btn primary">${ICON.plus}<span>Tambah Starlink</span></button></div>`;
+      $('button', box).onclick = () => openStarForm();
+      lastHtml.delete(box);
+      PG.put(box, null);
+      return;
+    }
+    const F = S.starList, q = F.filter.trim().toLowerCase();
+    const live = (s) => (s.status === 'up' && s.live) || null;
+    // antena terjangkau tetapi putus dari satelit: di daftar ikut dianggap offline
+    const cut = (s) => !!live(s) && live(s).link !== 'ok';
+    const stOf = (s) => (cut(s) ? 'down' : s.status);
+    const list = all.filter((s) => !q || `${s.name} ${s.host} ${s.live?.info?.model || ''}`.toLowerCase().includes(q)).filter((s) => F.status === 'all' || stOf(s) === F.status);
+    if (S.starSort) {
+      const { k, dir } = S.starSort;
+      const val = (s) => (k === 'name' ? s.name.toLowerCase() : k === 'today' ? s.today.rx + s.today.tx : k === 'cycle' ? cycTotal(s) : live(s)?.[k] ?? null);
+      list.sort((a, b) => {
+        const A = val(a), B = val(b);
+        if (A === null || B === null) return A === B ? a.name.localeCompare(b.name) : A === null ? 1 : -1;
+        return (typeof A === 'string' ? A.localeCompare(B) : A - B) * dir;
+      });
+    } else list.sort((a, b) => (stOf(a) === 'down' ? 0 : 1) - (stOf(b) === 'down' ? 0 : 1) || a.name.localeCompare(b.name));
+    const pg = PG.slice('stars', list, 20);
+    PG.on('stars', drawStarList);
+    PG.put(box, pg);
+    setRows(box, pg.rows.map((s) => {
+      const L = live(s), view = cut(s) ? { ...s, status: 'down', last_error: L.linkText } : s;
+      return `<a class="rrow ${view.status}" href="#/starlink/${s.id}" data-id="${s.id}">${nameCell(view, [s.live?.info?.model, s.host].filter(Boolean).join(' · '))}
+        <div class="num" data-l="Ping">${L ? (isNum(L.ping) ? fmtMs(L.ping) : '<span class="t-bad">timeout</span>') : dash}</div>
+        <div class="num" data-l="Loss">${L ? `<span class="${L.loss >= 5 ? 't-bad' : L.loss > 0 ? 't-warn' : 'muted'}">${fmtLoss(L.loss)}</span>` : dash}</div>
+        <div class="num rx" data-l="Download">${L ? fmtBps(L.rx) : dash}</div>
+        <div class="num tx" data-l="Upload">${L ? fmtBps(L.tx) : dash}</div>
+        <div class="num" data-l="Hari ini">${fmtGB(s.today.rx + s.today.tx)}</div>
+        <div class="num" data-l="Siklus ini">${fmtGB(cycTotal(s))}</div>
+        ${s.status === 'down' ? `<div class="num" data-l="Lama offline">${offFor(s.last_seen)}</div>` : `<div class="num" data-l="Menyala">${L ? fmtUptime(L.uptime) : dash}</div>`}
+      </a>`;
+    }).join('') || '<div class="empty-list muted">Tidak ada Starlink yang cocok.</div>');
   }
 
   function renderStarlink(id) {
