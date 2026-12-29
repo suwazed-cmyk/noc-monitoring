@@ -359,6 +359,7 @@
     'Aplikasi dijalankan ulang (±10 detik), lalu Anda perlu login lagi dengan': 'The app restarts (±10 seconds), then you need to sign in again with', 'password yang ada di backup': 'the password stored in the backup',
     'Aplikasi belum menyala lagi. Jalankan lagi di server (npm start), atau di VPS cek: sudo systemctl status noc-monitoring': 'The app has not started again yet. Start it on the server (npm start), or on a VPS check: sudo systemctl status noc-monitoring',
     // ---- Starlink ----
+    'Pandangan bersih': 'Clear view', 'Ada halangan': 'Some obstruction', 'langit terhalang': 'of sky obstructed', 'Tidak dilewati satelit': 'Not used by satellites',
     'Daftar Starlink': 'Starlink list', 'Cari Starlink…': 'Search Starlink…', 'Belum ada Starlink': 'No Starlink yet', 'Tambahkan antena untuk mulai memantau.': 'Add a dish to start monitoring.', 'Tidak ada Starlink yang cocok.': 'No matching Starlink.',
     'Port bawaan 9200. Bila berbeda, tulis di belakang IP.': 'Default port is 9200. If different, write it after the IP.', '192.168.100.1 atau 10.10.10.2:9201': '192.168.100.1 or 10.10.10.2:9201',
     'termasuk angka awal': 'includes starting value',

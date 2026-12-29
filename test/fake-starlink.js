@@ -23,7 +23,14 @@ function start(port = 0, st = { mode: 'ok', boot: Date.now() - 86400000, reboots
       return len(2006, msg(int(1, n), floats(1001, k((i) => (i % 300 < 3 ? 1 : 0))), floats(1002, k((i) => 25 + (i % 7))), floats(1003, k((i) => 8e6 * (8 + 2 * Math.sin(i / 60)))), floats(1004, k(() => 8e5)),
         len(1009, msg(int(1, 6), int(2, gps(putus)), int(3, 12000000000n))), floats(1010, k((i) => 40 + 8 * Math.sin(i / 90)))));
     },
-    2008: () => { const a = []; for (let y = 0; y < 61; y++) for (let x = 0; x < 61; x++) { const d = Math.hypot(x - 30, y - 30); a.push(d > 28 ? -1 : d > 20 && x < 20 ? 0 : 1); } return len(2008, msg(int(1, 61), int(2, 61), floats(3, a))); },
+    2008: () => {
+      const a = [], n = 123;
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+        const d = Math.hypot(x - 57, y - 62), celah = y > 47 && y < 59;
+        a.push(d > 43 + (x * 7 + y * 3) % 3 || celah ? -1 : st.halang && ((x < 34 && y > 66 && d > 26) || (x === 70 && y === 80)) ? 0 : 1);
+      }
+      return len(2008, msg(int(1, n), int(2, n), floats(3, a)));
+    },
     1001: () => { if (st.mode === 'tolak') return null; st.reboots++; return len(1001, Buffer.alloc(0)); },
   };
   const srv = http2.createServer();

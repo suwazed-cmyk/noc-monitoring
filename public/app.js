@@ -3784,9 +3784,9 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
           ${chart('Pemakaian harian', 'sc-daily', '<span class="muted small" id="sc-daily-note"></span>')}
           ${chart('Daya listrik', 'sc-power')}
           <div class="card"><div class="card-head"><h2>Halangan pandangan</h2></div>
-            <div class="sky"><canvas id="st-map" width="246" height="246" role="img" aria-label="Peta halangan antena"></canvas>
-              <div><b id="st-ob"></b><p class="muted small" id="st-obt"></p>
-              <p class="sky-leg muted small"><i class="clear"></i><span>Terbuka</span><i class="block"></i><span>Terhalang</span><i></i><span>Belum terpetakan</span></p></div></div></div>
+            <div class="sky"><canvas id="st-map" role="img" aria-label="Peta halangan antena"></canvas>
+              <div class="sky-t"><b id="st-obh"></b><span class="sky-pct" id="st-ob"></span><p class="muted small" id="st-obt"></p>
+              <p class="sky-leg small"><i class="clear"></i><span>Terbuka</span><i class="block"></i><span>Terhalang</span><i></i><span>Tidak dilewati satelit</span></p></div></div></div>
         </div>
         <div class="card list-card"><div class="card-head"><h2>Riwayat kejadian</h2></div><div id="st-events" class="evlist"><div class="empty-list muted">Memuat…</div></div></div>
       </div>`;
@@ -3844,8 +3844,11 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       + (i.gps ? row('Satelit GPS', i.gps === 'off' ? 'Dimatikan' : `<span>${i.gps === 'ok' ? 'Terkunci' : 'Belum terkunci'}</span> · ${fmtNum(i.gpsSats)}`) : '')
       + row('Arah / elevasi', isNum(i.azimuth) && isNum(i.elevation) ? `${nf(i.azimuth)}° / ${nf(i.elevation)}°` : null)
       + row('Kemiringan', isNum(i.tilt) ? `${nf(i.tilt, 1)}°` : null) + row('ID', i.id && esc(i.id)));
-    $('#st-ob').textContent = L.obstruction ? `${nf(L.obstruction.pct, 2)}%` : '–';
-    $('#st-obt').textContent = L.obstruction ? (L.obstruction.now ? 'Sedang terhalang' : 'Saat ini tidak terhalang') : '';
+    const ob = L.obstruction, obs = !ob ? ['', '–'] : ob.now ? ['bad', 'Sedang terhalang'] : ob.pct >= 1 ? ['warn', 'Ada halangan'] : ['ok', 'Pandangan bersih'];
+    $('#st-obh').className = obs[0] && `t-${obs[0]}`;
+    $('#st-obh').textContent = obs[1];
+    $('#st-ob').textContent = ob ? `${nf(ob.pct, 2)}%` : '';
+    $('#st-obt').textContent = ob ? 'langit terhalang' : '';
     const rb = $('#st-reboot');
     rb.disabled = !up || s.rebootWait > 0;
     rb.title = s.rebootWait > 0 ? T('Baru saja di-reboot. Tunggu beberapa menit.') : '';
@@ -3899,18 +3902,57 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     $('#st-map').title = d.error ? T(d.error) : '';
     drawStarMap();
   }
+  /** Peta langit: tepi dihaluskan dan diperbesar sampai bagian yang terpetakan mengisi lingkaran. */
   function drawStarMap() {
     const c = $('#st-map');
     if (!c) return;
-    const x = c.getContext('2d'), R = c.width / 2, m = S.star.map;
-    x.clearRect(0, 0, c.width, c.height);
-    x.save(); x.beginPath(); x.arc(R, R, R, 0, 7); x.clip();
-    x.fillStyle = cssVar('--surface-3'); x.fillRect(0, 0, c.width, c.height);
+    const N = 480, R = N / 2, m = S.star.map, x = c.getContext('2d');
+    c.width = c.height = N;
+    const rgb = (v) => { x.fillStyle = cssVar(v); const h = x.fillStyle; return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); };
+    const bg = rgb('--surface-2'), blue = rgb('--rx'), red = rgb('--bad-dot'), sf = rgb('--surface');
+    const mix = (a, b, t) => a + (b - a) * t;
+    const img = x.createImageData(N, N), px = img.data;
+    let W = 1, H = 1, span = 1, known = null, block = null;
     if (m) {
-      const w = c.width / m.cols, h = c.height / m.rows, col = { 1: cssVar('--bad-dot'), 2: cssVar('--rx') };
-      for (let i = 0; i < m.cells.length; i++) if (col[m.cells[i]]) { x.fillStyle = col[m.cells[i]]; x.fillRect((i % m.cols) * w, Math.floor(i / m.cols) * h, w + 0.3, h + 0.3); }
+      W = m.cols; H = m.rows;
+      known = new Float32Array(W * H); block = new Float32Array(W * H);
+      let far = 0;
+      for (let i = 0; i < W * H; i++) {
+        const v = m.cells[i];
+        if (v === '0') continue;
+        const cx = i % W, cy = Math.floor(i / W);
+        known[i] = 1;
+        far = Math.max(far, Math.hypot(cx - (W - 1) / 2, cy - (H - 1) / 2));
+        // halangan sekecil satu titik pun tetap terlihat setelah dihaluskan
+        if (v === '1') for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = cx + dx, Y = cy + dy; if (X >= 0 && Y >= 0 && X < W && Y < H) block[Y * W + X] = 1; }
+      }
+      const blur = (a) => { const o = new Float32Array(W * H); for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) { let t = 0, n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const q = X + dx, w = Y + dy; if (q >= 0 && w >= 0 && q < W && w < H) { t += a[w * W + q]; n++; } } o[Y * W + X] = t / n; } return o; };
+      known = blur(blur(known)); block = blur(block);
+      span = Math.max(far + 3, W / 4);
     }
-    x.restore();
+    const at = (a, X, Y) => {
+      const i = Math.floor(X), j = Math.floor(Y), fx = X - i, fy = Y - j;
+      const g = (q, w) => (q < 0 || w < 0 || q >= W || w >= H ? 0 : a[w * W + q]);
+      return mix(mix(g(i, j), g(i + 1, j), fx), mix(g(i, j + 1), g(i + 1, j + 1), fx), fy);
+    };
+    const step = (v, a, b) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+    for (let Y = 0; Y < N; Y++) for (let X = 0; X < N; X++) {
+      const dx = (X + 0.5 - R) / R, dy = (Y + 0.5 - R) / R, d = Math.hypot(dx, dy), k = (Y * N + X) * 4;
+      if (d > 1) continue;
+      let k1 = 0, k2 = 0;
+      if (m) { const u = (W - 1) / 2 + dx * span, v = (H - 1) / 2 + dy * span; k1 = step(at(known, u, v), 0.42, 0.58); k2 = step(at(block, u, v), 0.35, 0.6); }
+      for (let q = 0; q < 3; q++) px[k + q] = mix(mix(bg[q], mix(mix(sf[q], blue[q], 0.5), blue[q], d * d), k1), red[q], k2);
+      px[k + 3] = 255 * Math.min(1, (1 - d) * R); // tepi lingkaran halus
+    }
+    x.putImageData(img, 0, 0);
+    // lingkaran & garis bantu
+    x.strokeStyle = cssVar('--muted'); x.globalAlpha = 0.28; x.lineWidth = 1.5;
+    for (const f of [1 / 3, 2 / 3]) { x.beginPath(); x.arc(R, R, R * f, 0, 7); x.stroke(); }
+    x.beginPath(); x.moveTo(R, 8); x.lineTo(R, N - 8); x.moveTo(8, R); x.lineTo(N - 8, R); x.stroke();
+    x.globalAlpha = 1; x.strokeStyle = cssVar('--line-2'); x.lineWidth = 3;
+    x.beginPath(); x.arc(R, R, R - 1.5, 0, 7); x.stroke();
+    x.fillStyle = cssVar('--surface'); x.beginPath(); x.arc(R, R, 11, 0, 7); x.fill();
+    x.fillStyle = cssVar('--accent'); x.beginPath(); x.arc(R, R, 6.5, 0, 7); x.fill();
   }
 
   const EV_STAR = { down: ['Antena offline', 'down'], up: ['Antena online kembali', 'up'], outage: ['Putus dari satelit', 'warn'], reboot: ['Reboot dari dashboard', 'unknown'] };
