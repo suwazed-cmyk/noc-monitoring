@@ -906,3 +906,16 @@ a.kpi:hover { border-color: var(--accent-line); box-shadow: 0 2px 8px rgba(15, 2
   .list-head .seg button { padding: 0 2px; }
   .list-head .seg .cnt:not(:empty) { margin-left: 2px; }
 }
+
+/* ---------- Starlink ---------- */
+.st-notes { display: grid; gap: 8px; }
+.st-notes:empty { display: none; }
+.note-bar.soft { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn); }
+.sky { display: flex; align-items: center; justify-content: center; gap: 24px; flex-wrap: wrap; min-height: 230px; }
+.sky canvas { width: 200px; height: 200px; }
+.sky > div > b { font: 700 var(--f6)/1.35 var(--mono); }
+.sky-leg { display: grid; grid-template-columns: 10px auto; gap: 6px 8px; align-items: center; margin-top: 14px; }
+.sky-leg i { width: 10px; height: 10px; border-radius: 3px; background: var(--surface-3); }
+.sky-leg i.clear { background: var(--rx); }
+.sky-leg i.block { background: var(--bad-dot); }
+.dd-menu button:disabled { opacity: .5; cursor: not-allowed; }

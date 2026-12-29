@@ -233,3 +233,16 @@ node test/fake-olt.js                  # OLT tiruan (contoh walk anonim test/sam
 - Interface dinamis (`<pppoe-…>`, `<l2tp-…>`, dll.) tidak dimasukkan ke daftar interface agar database tidak membengkak.
 - Suhu & voltase hanya muncul jika hardware mendukung (CHR/x86 biasanya kosong).
 - OID yang dipakai ada di `src/oids.js`.
+
+## Starlink
+
+Menu **Starlink** memantau antena lewat API lokalnya (`192.168.100.1` port `9200`): status, ping, packet loss, trafik, daya, halangan, peringatan, riwayat putus, pemakaian per hari dan per siklus tagihan, serta tombol reboot. Opsional: tidak ada yang dibaca sebelum antena ditambahkan.
+
+- Server di jaringan Starlink: isi `192.168.100.1`.
+- Server di luar jaringan (VPS): isi IP tunnel MikroTik, lalu teruskan port-nya di MikroTik:
+
+```
+/ip firewall nat add chain=dstnat in-interface=NAMA-TUNNEL protocol=tcp dst-port=9200 action=dst-nat to-addresses=192.168.100.1 to-ports=9200 comment="Starlink API"
+```
+
+API antena tidak memakai password, jadi jangan membuka port 9200 ke internet. API ini tidak resmi didokumentasikan dan bisa berubah setelah pembaruan firmware.

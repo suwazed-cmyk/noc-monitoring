@@ -12,6 +12,9 @@ const EVENTS = {
   wan_change: { label: 'WAN berpindah interface', group: 'Router', def: true },
   olt_down: { label: 'OLT offline', group: 'OLT', def: true },
   olt_up: { label: 'OLT online kembali', group: 'OLT', def: true },
+  starlink_down: { label: 'Starlink offline / putus', group: 'Starlink', def: true },
+  starlink_up: { label: 'Starlink tersambung kembali', group: 'Starlink', def: true },
+  starlink_alert: { label: 'Peringatan antena Starlink', group: 'Starlink', def: true },
   onu_mass: { label: 'Banyak ONU putus bersamaan', group: 'ONU', def: true },
   onu_down: { label: 'ONU putus (satu per satu)', group: 'ONU', def: false },
   onu_up: { label: 'ONU tersambung kembali', group: 'ONU', def: false },
@@ -103,6 +106,8 @@ const MSG = {
     'lainnya': 'other', 'dan': 'and', 'lainnya2': 'more',
     'Tes notifikasi NOC Monitoring': 'NOC Monitoring test notification', 'Notifikasi akan dikirim ke chat': 'Notifications will be sent to this chat',
     ' / topik': ' / topic', ' ini.': '.',
+    'Starlink offline': 'Starlink offline', 'Starlink online kembali': 'Starlink back online', 'Starlink putus dari satelit': 'Starlink lost satellite connection',
+    'Starlink tersambung kembali': 'Starlink reconnected', 'Peringatan antena Starlink': 'Starlink dish alert', 'Putus selama': 'Down for',
     'dying gasp (listrik padam)': 'dying gasp (power loss)', 'LOS (kabel/optik putus)': 'LOS (fiber/cable cut)', 'reboot': 'reboot',
   },
 };
@@ -116,8 +121,8 @@ function dur(sec) {
   return `${d ? `${d}d ` : ''}${p2(h)}:${p2(m)}:${p2(s)}`;
 }
 // sama dengan tampilan dashboard: "26/12/2026 17:07:56"
-const time = () => {
-  const d = new Date();
+const time = (ts) => {
+  const d = ts ? new Date(ts * 1000) : new Date();
   return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
 };
 const list = (onus, fn, max = 15) => {
@@ -141,6 +146,16 @@ function format(e) {
       return on('olt_down') && `🔴 <b>${L('OLT offline')}</b>\n<b>${esc(e.name)}</b> (${esc(e.host)})\n${esc(e.error || '')}\n🕒 ${time()}`;
     case 'olt_up':
       return on('olt_up') && `🟢 <b>${L('OLT online kembali')}</b>\n<b>${esc(e.name)}</b> (${esc(e.host)})${e.downFor ? `\n${L('Offline selama')} ${dur(e.downFor)}` : ''}\n🕒 ${time()}`;
+    case 'starlink_down':
+      return on('starlink_down') && `🔴 <b>${L('Starlink offline')}</b>\n<b>${esc(e.name)}</b> (${esc(e.host)})\n${esc(e.error || '')}\n🕒 ${time()}`;
+    case 'starlink_up':
+      return on('starlink_up') && `🟢 <b>${L('Starlink online kembali')}</b>\n<b>${esc(e.name)}</b> (${esc(e.host)})${e.downFor ? `\n${L('Offline selama')} ${dur(e.downFor)}` : ''}\n🕒 ${time()}`;
+    case 'starlink_outage':
+      return on('starlink_down') && `🔴 <b>${L('Starlink putus dari satelit')}</b>\n<b>${esc(e.name)}</b>\n${L('Penyebab')}: ${esc(e.cause || L('tidak diketahui'))}\n🕒 ${time(e.at)}`;
+    case 'starlink_ok':
+      return on('starlink_up') && `🟢 <b>${L('Starlink tersambung kembali')}</b>\n<b>${esc(e.name)}</b>${e.downFor ? `\n${L('Putus selama')} ${dur(e.downFor)}` : ''}\n🕒 ${time()}`;
+    case 'starlink_alert':
+      return on('starlink_alert') && `🟡 <b>${L('Peringatan antena Starlink')}</b>\n<b>${esc(e.name)}</b>: ${esc(e.text)}\n🕒 ${time()}`;
     case 'onu_down': {
       const mass = e.onus.length >= cfg.massMin;
       if (mass && on('onu_mass')) {

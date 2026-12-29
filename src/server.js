@@ -8,6 +8,7 @@ const config = require('./config');
 const db = require('./db');
 const poller = require('./poller');
 const olts = require('./olt');
+const starlinks = require('./starlink');
 const auth = require('./auth');
 const settings = require('./settings');
 const summary = require('./summary');
@@ -248,6 +249,7 @@ app.post('/api/restore/apply', auth.requireAuth, (req, res) => {
   setTimeout(() => {
     try { poller.stop({ flush: false }); } catch (_) {}
     try { olts.stop({ flush: false }); } catch (_) {}
+    try { starlinks.stop(); } catch (_) {}
     try { notify.stop(); } catch (_) {}
     try { io.disconnectSockets(true); io.close(); } catch (_) {}
     try { server.close(); server.closeAllConnections?.(); } catch (_) {}
@@ -632,7 +634,11 @@ app.get('/api/events', auth.requireAuth, (req, res) => {
   const olt = db.prepare(`SELECT e.ts, e.type, MIN(e.cause) AS detail, COUNT(*) AS n, MIN(e.idx) AS idx, MIN(e.name) AS onu, o.id, o.name
     FROM (SELECT * FROM olt_events ORDER BY id DESC LIMIT 2000) e JOIN olts o ON o.id = e.olt_id
     GROUP BY e.olt_id, e.ts, e.type ORDER BY e.ts DESC LIMIT ?`).all(limit);
+  // putus sekejap (di bawah 10 detik) hanya tampil di halaman Starlink
+  const star = db.prepare(`SELECT e.ts, e.type, e.detail, e.duration, s.id, s.name FROM starlink_events e JOIN starlinks s ON s.id = e.starlink_id
+    WHERE e.type != 'outage' OR e.duration >= 10 ORDER BY e.ts DESC LIMIT ?`).all(limit);
   const rows = [
+    ...star.map((e) => ({ kind: 'starlink', ...e })),
     ...routers.map((e) => ({ kind: 'router', ...e })),
     ...olt.map((e) => (e.idx === null ? { kind: 'olt', ts: e.ts, type: e.type === 'olt_up' ? 'up' : 'down', detail: e.detail, id: e.id, name: e.name } : { kind: 'onu', ...e })),
   ];
@@ -764,6 +770,92 @@ app.get('/api/olts/:id/events', auth.requireAuth, (req, res) => {
   res.json({ rows, total: db.prepare(`SELECT COUNT(*) AS n FROM olt_events WHERE ${where}`).get(...args).n });
 });
 
+/* ---------------- Starlink ---------------- */
+const getStarRow = (id) => db.prepare('SELECT * FROM starlinks WHERE id = ?').get(id);
+function parseStarBody(b) {
+  const host = String(b?.host ?? '').trim();
+  const port = b?.port === undefined || b.port === '' ? 9200 : Number(b.port);
+  if (!validHost(host)) return { error: `Alamat "${host}" tidak valid. Contoh: 192.168.100.1` };
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return { error: 'Port tidak valid' };
+  const day = b?.cycle_day === undefined || b.cycle_day === '' ? 1 : Number(b.cycle_day);
+  if (!Number.isInteger(day) || day < 1 || day > 31) return { error: 'Tanggal mulai siklus harus 1–31' };
+  // angka awal dari aplikasi Starlink (GB = 10^9 byte); kosong = tidak diubah
+  const raw = String(b?.used_gb ?? '').trim();
+  const gb = raw === '' ? null : Number(raw);
+  if (gb !== null && !(gb >= 0 && gb <= 1e6)) return { error: 'Pemakaian harus angka dalam GB' };
+  return { data: { name: String(b?.name ?? '').trim().slice(0, 80) || 'Starlink', host, port, enabled: b?.enabled === false ? 0 : 1 }, day, base: gb === null ? null : gb * 1e9 };
+}
+
+app.get('/api/starlinks', auth.requireAuth, (req, res) => res.json(starlinks.list()));
+app.get('/api/starlinks/:id', auth.requireAuth, (req, res) => {
+  const row = getStarRow(Number(req.params.id));
+  if (!row) return res.status(404).json({ error: 'Starlink tidak ditemukan' });
+  res.json({ state: starlinks.publicState(row.id), config: { id: row.id, name: row.name, host: row.host, port: row.port, enabled: !!row.enabled, cycle_day: row.cycle_day } });
+});
+app.post('/api/starlinks', auth.requireAuth, (req, res) => {
+  const p = parseStarBody(req.body);
+  if (p.error) return res.status(400).json({ error: p.error });
+  const id = Number(db.prepare('INSERT INTO starlinks (name, host, port, enabled) VALUES (@name, @host, @port, @enabled)').run(p.data).lastInsertRowid);
+  starlinks.setCycle(id, p.day, p.base);
+  starlinks.add(id);
+  res.json({ ok: true, id });
+});
+app.put('/api/starlinks/:id', auth.requireAuth, (req, res) => {
+  const row = getStarRow(Number(req.params.id));
+  if (!row) return res.status(404).json({ error: 'Starlink tidak ditemukan' });
+  const p = parseStarBody(req.body);
+  if (p.error) return res.status(400).json({ error: p.error });
+  db.prepare(`UPDATE starlinks SET name = @name, host = @host, port = @port, enabled = @enabled,
+    status = CASE WHEN @enabled = 1 THEN 'unknown' ELSE 'disabled' END WHERE id = @id`).run({ ...p.data, id: row.id });
+  if (p.base !== null || p.day !== row.cycle_day) starlinks.setCycle(row.id, p.day, p.base);
+  starlinks.reload(row.id);
+  res.json({ ok: true });
+});
+app.delete('/api/starlinks/:id', auth.requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  if (!getStarRow(id)) return res.status(404).json({ error: 'Starlink tidak ditemukan' });
+  starlinks.remove(id);
+  db.prepare('DELETE FROM starlinks WHERE id = ?').run(id);
+  res.json({ ok: true });
+});
+app.post('/api/starlinks/test', auth.requireAuth, wrap(async (req, res) => {
+  const p = parseStarBody(req.body);
+  if (p.error) return res.status(400).json({ error: p.error });
+  try { res.json({ ok: true, live: await starlinks.test(p.data.host, p.data.port) }); } catch (e) { res.status(400).json({ error: e.message }); }
+}));
+app.post('/api/starlinks/:id/reboot', auth.requireAuth, wrap(async (req, res) => {
+  try { res.json({ ok: true, ...(await starlinks.reboot(Number(req.params.id))) }); } catch (e) {
+    if (!e.code || typeof e.code !== 'number') throw e;
+    res.status(e.code).json({ error: e.message });
+  }
+}));
+app.get('/api/starlinks/:id/realtime', auth.requireAuth, (req, res) => res.json(starlinks.realtime(Number(req.params.id))));
+app.get('/api/starlinks/:id/map', auth.requireAuth, (req, res) => {
+  const it = starlinks.items.get(Number(req.params.id));
+  res.json({ map: it?.map || null, error: it?.mapError || null });
+});
+app.get('/api/starlinks/:id/history', auth.requireAuth, (req, res) => {
+  const { since, bucket } = rangeParams(req.query.range);
+  const rows = db.prepare(`SELECT CAST(ts / @b AS INTEGER) * @b AS t, AVG(rx_bps) rx, AVG(tx_bps) tx, MAX(rx_max) rx_max, MAX(tx_max) tx_max,
+      AVG(ping_ms) ping_ms, AVG(ping_loss) ping_loss, AVG(power) power
+     FROM starlink_samples WHERE starlink_id = @id AND ts >= @since GROUP BY t ORDER BY t`).all({ id: Number(req.params.id), since, b: bucket });
+  res.json({ bucket, since, rows });
+});
+app.get('/api/starlinks/:id/daily', auth.requireAuth, (req, res) => {
+  const days = Math.min(60, Math.max(1, Number(req.query.days) || 7));
+  const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (days - 1));
+  const since = d.getTime() / 1000;
+  res.json({ days, since, rows: db.prepare('SELECT day AS t, rx, tx FROM starlink_daily WHERE starlink_id = ? AND day >= ? ORDER BY day').all(Number(req.params.id), since) });
+});
+app.get('/api/starlinks/:id/events', auth.requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  const { limit, offset } = pageArgs(req.query, 200);
+  res.json({
+    rows: db.prepare('SELECT ts, type, detail, duration FROM starlink_events WHERE starlink_id = ? ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?').all(id, limit, offset),
+    total: db.prepare('SELECT COUNT(*) AS n FROM starlink_events WHERE starlink_id = ?').get(id).n,
+  });
+});
+
 app.use('/api', (req, res) => res.status(404).json({ error: 'Endpoint tidak ada' }));
 
 /* ---------------- Socket.IO realtime ---------------- */
@@ -806,6 +898,8 @@ olts.on('batch', (states) => {
   if (states?.length) io.to('auth').emit('olts:batch', states);
 });
 olts.on('removed', (id) => io.to('auth').emit('olt:removed', id));
+starlinks.on('update', (state) => io.to('auth').emit('starlink:update', state));
+starlinks.on('removed', (id) => io.to('auth').emit('starlink:removed', id));
 
 server.on('error', (e) => {
   if (e.code === 'EADDRINUSE') {
@@ -819,9 +913,10 @@ server.on('error', (e) => {
 
 server.listen(config.port, config.host, () => {
   console.log(`NOC Monitoring berjalan di http://${config.host}:${config.port}`);
-  notify.attach(poller, olts);
+  notify.attach(poller, olts, starlinks);
   poller.start();
   olts.start();
+  starlinks.start();
 });
 
 let shuttingDown = false;
@@ -831,6 +926,7 @@ const shutdown = () => {
   console.log('Menyimpan data & berhenti...');
   try { poller.stop(); } catch (_) {}
   try { olts.stop(); } catch (_) {}
+  try { starlinks.stop(); } catch (_) {}
   const finish = () => {
     try { db.close(); } catch (_) {}
     process.exit(0);

@@ -211,6 +211,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   const S = {
     routers: new Map(),
     olts: new Map(),
+    starlinks: new Map(),
+    star: { id: null, range: rangeOf('star', OLT_RANGES) },
     fleet: { range: rangeOf('fleet', RANGES), status: 'all' },
     olt: { id: null, range: rangeOf('olt', OLT_RANGES), filter: 'all', search: '', sort: null },
     socket: null,
@@ -296,6 +298,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     if (S.view === 'detail') renderCharts();
     if (S.view === 'olt') renderOltCharts();
     if (S.view === 'fleet') renderFleetCharts();
+    if (S.view === 'starlink') { renderStarCharts(); drawStarMap(); }
   }
   const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
@@ -639,6 +642,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
     olt: svg('<rect x="2" y="4" width="20" height="7" rx="1.5"/><rect x="2" y="13" width="20" height="7" rx="1.5"/><path d="M6 7.5h.01M6 16.5h.01M10 7.5h8M10 16.5h8"/>'),
     onu: svg('<rect x="3" y="9" width="18" height="10" rx="2"/><path d="M7 14h.01M11 14h.01M8 9l-2-5M16 9l2-5"/>'),
+    dish: svg('<path d="M4 10a7.8 7.8 0 0 0 10 10z"/><path d="m9.5 14.5 3-3"/><circle cx="13.5" cy="10.5" r="1.3"/><path d="M14 5a5 5 0 0 1 5 5M14 2a8 8 0 0 1 8 8M7 19l-2 3h6"/>'),
+    power: svg('<path d="M12 3v9"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>'),
     signal: svg('<path d="M4 20v-3M9 20v-7M14 20v-11M19 20V5"/>'),
     alert: svg('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>'),
     dash: svg('<path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/>'),
@@ -661,6 +666,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
             <a href="#/" data-nav="fleet" title="Dashboard" aria-label="Dashboard">${ICON.dash}<span class="nl">Dashboard</span></a>
             <a href="#/routers" data-nav="router" data-router-status="all" title="Router" aria-label="Router">${ICON.router}<span class="nl">Router</span><span class="side-badge" id="side-count"></span></a>
             <a href="#/olts" data-nav="olt" title="OLT" aria-label="OLT">${ICON.olt}<span class="nl">OLT</span><span class="side-badge" id="side-olt"></span></a>
+            <a href="#/starlinks" data-nav="starlink" title="Starlink" aria-label="Starlink">${ICON.dish}<span class="nl">Starlink</span><span class="side-badge" id="side-star"></span></a>
             <a href="#/settings" data-nav="settings" title="Pengaturan" aria-label="Pengaturan">${ICON.gear}<span class="nl">Pengaturan</span></a>
           </nav>
           <div class="side-foot"><span data-brand-name data-notr>${esc(S.brand.name)}</span><span>v1.0</span></div>
@@ -739,16 +745,18 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     if (me.brand) applyBrand(me.brand);
   }
   async function loadDevices() {
-    const [routers, olts] = await Promise.all([
+    const [routers, olts, stars] = await Promise.all([
       api('GET', '/api/routers'),
       // data OLT gagal dimuat: bagian router tetap bisa dipakai
       api('GET', '/api/olts').catch((e) => { if (e.auth) throw e; return [...S.olts.values()]; }),
+      api('GET', '/api/starlinks').catch((e) => { if (e.auth) throw e; return [...S.starlinks.values()]; }),
     ]);
     // kiriman live yang tiba selagi daftar ini dimuat bisa lebih baru: jangan ditimpa
     const newer = (r) => { const c = S.routers.get(r.id); return c && (c.updated_at || 0) > (r.updated_at || 0) ? c : r; };
     S.routers = new Map(routers.map((r) => [r.id, newer(r)]));
     S.lastUpd = Math.max(S.lastUpd || 0, ...routers.map((r) => r.updated_at || 0), ...olts.map((o) => (o.updated_at || 0) * 1000)) || null;
     // daftar OLT dari API tidak memuat ONU: pertahankan data ONU yang sudah ada
+    S.starlinks = new Map(stars.map((s) => [s.id, s]));
     S.olts = new Map(olts.map((o) => [o.id, { ...o, onus: S.olts.get(o.id)?.onus }]));
   }
 
@@ -830,6 +838,12 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       ob.textContent = ol.length ? (od ? `${od} offline` : ol.length) : '';
       ob.classList.toggle('bad', od > 0);
     }
+    const sb = $('#side-star');
+    if (sb) {
+      const sl = [...S.starlinks.values()], sd = sl.filter((s) => starState(s)[0] === 'down').length;
+      sb.textContent = sl.length ? (sd ? `${sd} offline` : sl.length) : '';
+      sb.classList.toggle('bad', sd > 0);
+    }
   }
 
   let connTimer = null;
@@ -885,6 +899,8 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       if (S.view === 'fleet') updateDash();
       else if (S.view === 'routers') drawList();
       else if (S.view === 'olts') drawOltList();
+      else if (S.view === 'starlinks') drawStarList();
+      else if (S.view === 'starlink' && S.starlinks.get(S.star.id)) updateStar(S.starlinks.get(S.star.id));
       else if (S.view === 'detail' && S.routers.get(S.detail.id)) updateDetail(S.routers.get(S.detail.id));
     };
     // router selesai dibaca pada saat yang berbeda-beda: kartu digambar ulang paling sering tiap detik,
@@ -940,6 +956,14 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       if (S.view === 'olts') drawOltList();
       else if (S.view === 'olt' && S.olt.id === id) location.hash = '#/olts';
     });
+    sock.on('starlink:update', applyStar);
+    sock.on('starlink:removed', (id) => {
+      S.starlinks.delete(id);
+      drawSideRouters();
+      if (S.view === 'fleet') updateDash();
+      else if (S.view === 'starlinks') drawStarList();
+      else if (S.view === 'starlink' && S.star.id === id) location.hash = '#/starlinks';
+    });
     sock.on('router:removed', (id) => {
       S.routers.delete(id);
       drawSideRouters();
@@ -962,12 +986,19 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     else if (h.startsWith('#/routers')) { navKey = 'router'; renderRouters(); }
     else if (h.match(/^#\/olt\/(\d+)/)) { navKey = 'olt'; renderOltDetail(Number(h.match(/^#\/olt\/(\d+)/)[1])); }
     else if (h.startsWith('#/olts')) { navKey = 'olt'; renderOlts(); }
+    else if (h.startsWith('#/starlink')) {
+      navKey = 'starlink';
+      let sm = h.match(/^#\/starlink\/(\d+)/);
+      // hanya satu antena: menu langsung membuka halamannya
+      if (!sm && S.starlinks.size === 1) { sm = [0, [...S.starlinks.keys()][0]]; history.replaceState(null, '', `#/starlink/${sm[1]}`); }
+      if (sm) renderStarlink(Number(sm[1])); else renderStarlinks();
+    }
     else if (h.startsWith('#/settings')) { navKey = 'settings'; renderSettings(); }
     else renderDashboard();
     $$('#nav > a').forEach((a) => a.classList.toggle('on', a.dataset.nav === navKey));
     drawSideRouters();
     $('#shell')?.classList.remove('side-open');
-    const titles = { fleet: 'Dashboard', settings: 'Pengaturan', router: 'Router', olt: 'OLT' };
+    const titles = { fleet: 'Dashboard', settings: 'Pengaturan', router: 'Router', olt: 'OLT', starlink: 'Starlink' };
     const om = h.match(/^#\/olt\/(\d+)/);
     $('#top-title').innerHTML = m
       ? `<a href="#/routers" class="big">Router</a><span class="sep">/</span><b class="big">${esc(S.routers.get(Number(m[1]))?.name || 'Router')}</b>`
@@ -1000,6 +1031,10 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         <section class="dsec" id="f-olt-sec" hidden>
           <div class="section-head"><h2>${ICON.olt}OLT & ONU</h2><a class="btn sm" href="#/olts">Lihat OLT</a></div>
           <div class="kpis" id="f-olt"></div>
+        </section>
+        <section class="dsec" id="f-star-sec" hidden>
+          <div class="section-head"><h2>${ICON.dish}Starlink</h2><a class="btn sm" href="#/starlinks">Lihat Starlink</a></div>
+          <div class="kpis" id="f-star"></div>
         </section>
         <div class="dash-grid" id="f-grid">
           <div class="card chart-card g-traffic">
@@ -1053,6 +1088,15 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     for (const r of S.routers.values()) {
       if (r.status === 'down') out.push({ rank: 1, cls: 'bad', icon: ICON.router, name: r.name, href: `#/router/${r.id}`, value: since(r), sub: `Router offline${r.last_error ? ` · ${esc(shortErr(r.last_error))}` : ''}` });
     }
+    for (const s of S.starlinks.values()) {
+      const at = { icon: ICON.dish, name: s.name, href: `#/starlink/${s.id}` }, L = s.live;
+      if (s.status === 'down') out.push({ ...at, rank: 0, cls: 'bad', value: since(s), sub: `Starlink offline${s.last_error ? ` · ${esc(shortErr(s.last_error))}` : ''}` });
+      else if (s.status === 'up' && L) {
+        if (L.link !== 'ok') out.push({ ...at, rank: 0, cls: 'bad', value: '', sub: esc(L.linkText || 'Terputus') });
+        else if (L.loss >= 5) out.push({ ...at, rank: 2, cls: 'warn', value: fmtLoss(L.loss), sub: 'Packet loss tinggi' });
+        for (const a of L.alerts) if (a.level === 2) out.push({ ...at, rank: 2, cls: 'warn', value: '', sub: esc(a.text) });
+      }
+    }
     return out.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
   }
 
@@ -1060,13 +1104,13 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     const box = $('#f-att');
     if (!box) return;
     const list = attentionItems();
-    const has = S.routers.size + S.olts.size > 0;
+    const has = S.routers.size + S.olts.size + S.starlinks.size > 0;
     box.classList.toggle('calm', !list.length);
     setHtmlIfChanged(box, `<div class="card-head"><h3>Perlu perhatian</h3>${list.length ? `<span class="badge ${list.some((x) => x.cls === 'bad') ? 'down' : 'unknown'}">${list.length}</span>` : ''}</div>` + (list.length
       ? `<div class="alist">${list.map((x) => `<a class="aitem ${x.cls}" href="${x.href}"${x.f ? ` data-olt="${x.id}" data-f="${x.f}"` : ''}>
           <span class="ai-ic">${x.icon}</span><span class="ai-t"><b>${esc(x.name)}</b><small>${x.sub}</small></span><span class="ai-v">${x.value}</span></a>`).join('')}</div>`
       : `<div class="calm-box"><span class="calm-ic">${has ? ICON.check : ICON.plus}</span><b>${has ? 'Semua perangkat normal' : 'Belum ada perangkat'}</b>
-          <p class="muted small">${has ? 'Tidak ada router, OLT, atau ONU yang bermasalah.' : 'Tambahkan router atau OLT untuk mulai memantau.'}</p>
+          <p class="muted small">${has ? 'Tidak ada perangkat yang bermasalah.' : 'Tambahkan router atau OLT untuk mulai memantau.'}</p>
           ${has ? '' : '<div class="calm-act"><button type="button" class="btn sm primary" data-add="router">Tambah router</button><button type="button" class="btn sm" data-add="olt">Tambah OLT</button></div>'}</div>`));
   }
   document.addEventListener('click', (e) => {
@@ -1077,6 +1121,10 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   /* ---------- Kejadian terbaru dari semua router & OLT ---------- */
   const EV_ROUTER = { down: ['Offline', 'down'], up: ['Online kembali', 'up'], wan: ['WAN berpindah', 'warn'] };
   function feedRow(e) {
+    if (e.kind === 'starlink') {
+      const [t, d] = EV_STAR[e.type] || [esc(e.type), 'warn'];
+      return `<a class="fev" href="#/starlink/${e.id}"><span class="dot ${d}"></span><span class="ai-t"><b>${esc(e.name)}</b><small><span>${t}</span>${e.type === 'outage' ? ` · <span>${fmtSec(e.duration)}</span>` : ''}</small></span><time>${fmtWhen(e.ts)}</time></a>`;
+    }
     const href = e.kind === 'router' ? `#/router/${e.id}` : e.kind === 'olt' ? `#/olt/${e.id}` : `#/olt/${e.id}/running`;
     let dot, title, text;
     if (e.kind === 'onu') {
@@ -1276,10 +1324,11 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
   function updateDash() {
     drawSummary();
     drawOltSummary();
+    drawStarSummary();
     drawAttention();
     headerSub();
     // daftar kejadian dimuat ulang saat ada perangkat yang berubah keadaan (atau tiap menit)
-    const sig = [...S.routers.values()].map((r) => r.status).join() + '|' + [...S.olts.values()].map((o) => `${o.status}:${o.summary?.online}`).join();
+    const sig = [...S.routers.values()].map((r) => r.status).join() + '|' + [...S.olts.values()].map((o) => `${o.status}:${o.summary?.online}`).join() + '|' + [...S.starlinks.values()].map((s) => `${s.status}:${s.live?.link}`).join();
     if (sig !== S.evSig || Date.now() - (S.evAt || 0) > 60000) {
       S.evSig = sig;
       S.evAt = Date.now();
@@ -2057,7 +2106,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     canvas.style.display = '';
     const hasData = datasets.some((d) => d.data.some(isNum));
     if (!hasData) {
-      const rt = (S.view === 'fleet' ? S.fleet : S.view === 'olt' ? S.olt : S.detail).range === 'rt';
+      const rt = (S.view === 'fleet' ? S.fleet : S.view === 'olt' ? S.olt : S.view === 'starlink' ? S.star : S.detail).range === 'rt';
       S.charts[key]?.destroy();
       delete S.charts[key];
       canvas.style.display = 'none';
@@ -3572,6 +3621,314 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     };
   }
 
+  /* ================= Starlink ================= */
+  // pemakaian ditulis dalam GB desimal (1 GB = 1.000 MB), sama seperti aplikasi Starlink
+  const fmtGB = unitFmt(1000, ['B', 'KB', 'MB', 'GB', 'TB']);
+  const fmtLoss = (v) => (isNum(v) ? `${nf(v, v > 0 && v < 10 ? 1 : 0)}%` : '–');
+  const fmtSec = (s) => (s < 60 ? `${nf(s, 1)} detik` : fmtUptime(Math.round(s)));
+  const cycTotal = (s) => s.cycle.base + s.cycle.rx + s.cycle.tx;
+  const cycFrom = (s) => `sejak ${fmtTime(s.cycle.start, true).slice(0, 6)}`;
+  /** keadaan ringkas: [kelas titik, teks] */
+  function starState(s) {
+    if (s.status !== 'up') return [s.status, STATUS_TXT[s.status] || s.status];
+    if (s.live?.link === 'disabled') return ['down', 'Layanan nonaktif'];
+    if (s.live?.link === 'outage') return ['down', 'Terputus'];
+    return s.live?.loss >= 5 ? ['unknown', 'Tidak stabil'] : ['up', 'Online'];
+  }
+  function applyStar(s) {
+    S.starlinks.set(s.id, s);
+    S.lastUpd = Date.now();
+    drawSideRouters();
+    if (S.view === 'fleet') updateDash();
+    else if (S.view === 'starlinks') drawStarList();
+    else if (S.view === 'starlink' && S.star.id === s.id) {
+      updateStar(s);
+      if (S.star.range === 'rt' && Date.now() - (S.star.chAt || 0) > 14000) renderStarCharts(true);
+    }
+  }
+  function drawStarSummary() {
+    const sec = $('#f-star-sec');
+    if (!sec) return;
+    const list = [...S.starlinks.values()].filter((s) => s.status !== 'disabled');
+    sec.hidden = !list.length;
+    if (!list.length) return;
+    const link = (s) => `href="#/starlink/${s.id}"`;
+    if (list.length === 1) {
+      const s = list[0], L = s.live || {}, up = s.status === 'up', [cls, txt] = starState(s);
+      setHtmlIfChanged($('#f-star'), [
+        kpi(cls === 'down' ? 'hot' : cls === 'unknown' ? 'warnc' : '', ICON.dish, esc(s.name), txt, up ? (L.linkText ? esc(L.linkText) : `menyala ${fmtUptime(L.uptime)}`) : esc(shortErr(s.last_error)), link(s)),
+        kpi(!up || L.loss < 5 ? '' : 'hot', ICON.pulse, 'Ping', up ? (L.ping === null ? 'timeout' : big(fmtMs(L.ping))) : '–', up ? `loss ${fmtLoss(L.loss)}` : '', link(s)),
+        kpi('', ICON.updown, 'Trafik', duo(up ? L.rx : null, up ? L.tx : null), 'sedang terpakai', link(s)),
+        kpi('', ICON.swap, 'Pemakaian siklus ini', big(fmtGB(cycTotal(s))), cycFrom(s), link(s)),
+      ].join(''));
+    } else {
+      setHtmlIfChanged($('#f-star'), list.map((s) => {
+        const L = s.live || {}, up = s.status === 'up', [cls, txt] = starState(s);
+        return kpi(cls === 'down' ? 'hot' : cls === 'unknown' ? 'warnc' : '', ICON.dish, esc(s.name), up && L.link === 'ok' ? duo(L.rx, L.tx) : txt,
+          up ? `ping ${fmtMs(L.ping)} · loss ${fmtLoss(L.loss)}` : esc(shortErr(s.last_error)), link(s));
+      }).join(''));
+    }
+  }
+
+  function renderStarlinks() {
+    S.view = 'starlinks';
+    $('#view').innerHTML = `<div class="page"><div class="card">
+      <div class="card-head"><h2>${ICON.dish}Starlink</h2><button type="button" class="btn primary" id="st-add">${ICON.plus}<span>Tambah Starlink</span></button></div>
+      <div class="table-wrap"><table class="iftable"><thead><tr><th>Nama</th><th>Status</th><th class="num">Ping</th><th class="num hide-sm">Loss</th><th class="num">Trafik</th><th class="num hide-sm">Siklus ini</th></tr></thead><tbody id="st-list"></tbody></table></div>
+    </div></div>`;
+    $('#st-add').onclick = () => openStarForm();
+    drawStarList();
+  }
+  function drawStarList() {
+    const box = $('#st-list');
+    if (!box) return;
+    setHtmlIfChanged(box, [...S.starlinks.values()].map((s) => {
+      const L = s.live || {}, up = s.status === 'up', [cls, txt] = starState(s);
+      return `<tr><td><a href="#/starlink/${s.id}"><b>${esc(s.name)}</b></a></td><td><span class="badge ${cls}">${txt}</span></td><td class="num">${up ? fmtMs(L.ping) : '–'}</td><td class="num hide-sm">${up ? fmtLoss(L.loss) : '–'}</td>
+        <td class="num">${up ? duoRows(L.rx, L.tx) : '–'}</td><td class="num hide-sm">${fmtGB(cycTotal(s))}</td></tr>`;
+    }).join('') || '<tr><td class="td-empty muted" colspan="6">Belum ada Starlink. Tambahkan antena untuk mulai memantau.</td></tr>');
+  }
+
+  function renderStarlink(id) {
+    S.view = 'starlink';
+    if (S.star.id !== id) { S.star = { id, range: S.star.range }; PG.reset('sev'); }
+    const s = S.starlinks.get(id);
+    if (!s) {
+      $('#view').innerHTML = `<div class="page"><div class="card err-box"><b>Starlink tidak ditemukan.</b><p class="muted">Mungkin sudah dihapus.</p><a class="btn primary" href="#/starlinks">Lihat Starlink</a></div></div>`;
+      return;
+    }
+    const chart = (title, cid, note = '') => `<div class="card chart-card"><div class="card-head"><h2>${title}</h2>${note}</div><div class="chart-box"><canvas id="${cid}"></canvas></div><div class="chart-foot"><div class="pstat" id="${cid}-stat"></div></div></div>`;
+    $('#view').innerHTML = `
+      <div class="page" id="st-page">
+        <div class="card rbar">
+          <div class="rbar-ic" id="st-ic">${ICON.dish}</div>
+          <div class="rbar-t">
+            <div class="rbar-name"><h1 id="st-name"></h1></div>
+            <div class="rbar-ip" title="Alamat antena">${ICON.globe}<span class="mono" id="st-host"></span><span class="rbar-st" id="st-badge"></span></div>
+          </div>
+          <div class="dd" id="st-act">
+            <button class="btn act-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Aksi">${ICON.dots}<span class="act-lbl">Aksi</span>${ICON.caret}</button>
+            <div class="dd-menu" role="menu" hidden>
+              <button role="menuitem" id="st-edit">${ICON.edit}Edit Starlink</button>
+              <button role="menuitem" id="st-new">${ICON.plus}Tambah Starlink</button>
+              <button role="menuitem" id="st-reboot">${ICON.power}Reboot antena</button>
+              <div class="dd-sep"></div>
+              <button role="menuitem" class="danger" id="st-del">${ICON.trash}Hapus Starlink</button>
+            </div>
+          </div>
+        </div>
+        <div id="st-notes" class="st-notes"></div>
+        <div class="dgrid">
+          <div class="kpis two" id="st-kpis"></div>
+          <div class="card sys"><div class="card-head"><h2>Antena</h2><span class="muted small" id="st-model" data-notr></span></div><div class="srows" id="st-rows"></div></div>
+        </div>
+        <div class="traffic-row">
+          <div class="card chart-card tchart"><div class="card-head"><h2>Trafik terpakai</h2>${rangeSelect('st-range', OLT_RANGES, S.star.range)}</div><div class="chart-box"><canvas id="sc-traffic"></canvas></div></div>
+          <div class="card tstats" id="st-tstats"></div>
+        </div>
+        <div class="chart-grid fgrid">
+          ${chart('Ping', 'sc-ping')}
+          ${chart('Pemakaian harian', 'sc-daily', '<span class="muted small" id="sc-daily-note"></span>')}
+          ${chart('Daya listrik', 'sc-power')}
+          <div class="card"><div class="card-head"><h2>Halangan pandangan</h2></div>
+            <div class="sky"><canvas id="st-map" width="246" height="246" role="img" aria-label="Peta halangan antena"></canvas>
+              <div><b id="st-ob"></b><p class="muted small" id="st-obt"></p>
+              <p class="sky-leg muted small"><i class="clear"></i><span>Terbuka</span><i class="block"></i><span>Terhalang</span><i></i><span>Belum terpetakan</span></p></div></div></div>
+        </div>
+        <div class="card list-card"><div class="card-head"><h2>Riwayat kejadian</h2></div><div id="st-events" class="evlist"><div class="empty-list muted">Memuat…</div></div></div>
+      </div>`;
+    bindDD('st-act');
+    $('#st-new').onclick = () => openStarForm();
+    $('#st-edit').onclick = async () => { try { openStarForm((await api('GET', `/api/starlinks/${id}`)).config); } catch (e) { toast(e.message, true); } };
+    $('#st-reboot').onclick = () => confirmModal({
+      title: 'Reboot antena Starlink?',
+      body: `<p>${esc(T('Internet semua pengguna di jaringan ini akan putus beberapa menit sampai antena tersambung lagi.'))}</p>`,
+      okText: 'Reboot sekarang', danger: true,
+      onConfirm: async () => {
+        const r = await api('POST', `/api/starlinks/${id}/reboot`);
+        toast(r.sure ? 'Antena menerima perintah reboot' : 'Perintah dikirim, tetapi antena belum mengonfirmasi. Pantau statusnya.');
+        loadStarEvents(id);
+      },
+    });
+    $('#st-del').onclick = () => confirmModal({
+      title: 'Hapus Starlink?', body: `<p><b>${esc(S.starlinks.get(id)?.name)}</b></p><p>${esc(T('Semua data riwayatnya akan dihapus permanen.'))}</p>`, okText: 'Hapus', danger: true,
+      onConfirm: async () => { await api('DELETE', `/api/starlinks/${id}`); S.starlinks.delete(id); toast('Starlink dihapus'); location.hash = '#/starlinks'; },
+    });
+    initPickers($('#view'));
+    $('#st-range').onchange = (e) => { S.star.range = keepRange('star', e.target.value); renderStarCharts(); };
+    S.star.stSig = null;
+    updateStar(s);
+    renderStarCharts();
+    loadStarMap(id);
+  }
+
+  function updateStar(s) {
+    if (!$('#st-page')) return;
+    const L = s.live || {}, i = L.info || {}, up = s.status === 'up', old = up ? '' : 'old', [cls, txt] = starState(s);
+    const pill = cls === 'unknown' ? '' : cls;
+    $('#st-page').classList.toggle('dev-off', !up);
+    $('#st-name').textContent = s.name;
+    $('#st-host').textContent = `${s.host}:${s.port}`;
+    $('#st-ic').className = `rbar-ic ${pill}`;
+    setHtmlIfChanged($('#st-badge'), `<span class="st-pill ${pill}"><i class="st-dot"></i><span class="st-txt">${txt}</span></span>`);
+    $('#st-model').textContent = i.model || '';
+    const note = (c, a, b) => `<div class="note-bar ${c}">${ICON.alert}<span><b>${a}</b>${b ? ` <span>${b}</span>` : ''}</span></div>`;
+    setHtmlIfChanged($('#st-notes'), !up ? (offNote(s, 'Starlink') ? `<div class="note-bar">${offNote(s, 'Starlink')}</div>` : '')
+      : (L.link !== 'ok' && L.linkText ? note('', L.link === 'disabled' ? 'Layanan nonaktif.' : 'Terputus dari satelit.', esc(L.linkText)) : '')
+        + (L.alerts || []).map((a) => note(a.level === 2 ? '' : 'soft', esc(a.text))).join(''));
+    const c = s.cycle;
+    setHtmlIfChanged($('#st-kpis'), [
+      kpi(`${old} ${L.loss >= 5 ? 'warnc' : ''}`, ICON.pulse, 'Ping', isNum(L.ping) ? big(fmtMs(L.ping)) : up ? 'timeout' : '–', 'antena → jaringan Starlink'),
+      kpi(`${old} ${L.loss >= 5 ? 'hot' : ''}`, ICON.signal, 'Packet loss', fmtLoss(L.loss), 'saat ini'),
+      kpi(old, ICON.updown, 'Trafik terpakai', duo(L.rx, L.tx), 'bukan kecepatan maksimal'),
+      kpi('', ICON.swap, 'Pemakaian hari ini', duo(s.today.rx, s.today.tx, fmtGB), `total ${fmtGB(s.today.rx + s.today.tx)}`),
+      kpi('', ICON.disk, 'Pemakaian siklus ini', big(fmtGB(cycTotal(s))), c.base ? `${cycFrom(s)} · termasuk angka awal` : c.since && c.since > c.start + 86400 ? `tercatat ${fmtTime(c.since, true).slice(0, 6)}` : cycFrom(s)),
+      kpi(old, ICON.clock, 'Menyala', fmtUptime(L.uptime), isNum(i.boots) ? `${fmtNum(i.boots)} kali restart` : ''),
+    ].join(''));
+    const row = (l, v) => (v === null || v === undefined ? '' : `<div class="srow old-able"><span>${l}</span><b>${v}</b></div>`);
+    setHtmlIfChanged($('#st-rows'), (!up ? `<div class="srow"><span>Lama offline</span><b>${offFor(s.last_seen)}</b></div>` : '')
+      + row('Firmware', i.firmware && esc(i.firmware)) + row('Update', i.update) + row('Port LAN', i.eth && `${fmtNum(i.eth)} Mbps`) + row('Sinyal', i.signal)
+      + (i.gps ? row('Satelit GPS', i.gps === 'off' ? 'Dimatikan' : `<span>${i.gps === 'ok' ? 'Terkunci' : 'Belum terkunci'}</span> · ${fmtNum(i.gpsSats)}`) : '')
+      + row('Arah / elevasi', isNum(i.azimuth) && isNum(i.elevation) ? `${nf(i.azimuth)}° / ${nf(i.elevation)}°` : null)
+      + row('Kemiringan', isNum(i.tilt) ? `${nf(i.tilt, 1)}°` : null) + row('ID', i.id && esc(i.id)));
+    $('#st-ob').textContent = L.obstruction ? `${nf(L.obstruction.pct, 2)}%` : '–';
+    $('#st-obt').textContent = L.obstruction ? (L.obstruction.now ? 'Sedang terhalang' : 'Saat ini tidak terhalang') : '';
+    const rb = $('#st-reboot');
+    rb.disabled = !up || s.rebootWait > 0;
+    rb.title = s.rebootWait > 0 ? T('Baru saja di-reboot. Tunggu beberapa menit.') : '';
+    const cur = (k) => $(`#st-tstats [data-cur="${k}"]`);
+    if (cur('rx')) { cur('rx').textContent = fmtBps(up ? L.rx : null); cur('tx').textContent = fmtBps(up ? L.tx : null); }
+    // kejadian dimuat ulang saat keadaan berubah, atau tiap menit; peta tiap 5 menit
+    const sig = `${s.status}:${L.link}`;
+    if (sig !== S.star.stSig || Date.now() - (S.star.evAt || 0) > 60000) { S.star.stSig = sig; loadStarEvents(s.id); }
+    if (Date.now() - (S.star.mapAt || 0) > 300000) loadStarMap(s.id);
+  }
+
+  async function renderStarCharts(live) {
+    const { id, range } = S.star;
+    const on = () => S.view === 'starlink' && S.star.id === id && S.star.range === range;
+    S.star.chAt = Date.now();
+    if (!live) { scheduleCharts(range, () => renderStarCharts(true)); destroyCharts(); }
+    const ids = ['sc-traffic', 'sc-ping', 'sc-power'];
+    let h;
+    try { h = await api('GET', range === 'rt' ? `/api/starlinks/${id}/realtime` : `/api/starlinks/${id}/history?range=${range}`); } catch (_) { if (on() && !live) chartFail(ids); return; }
+    if (!on()) return;
+    const rows = range === 'rt' ? h.rows : fillTimeline(h);
+    const lab = rows.map((r) => axisLabel(r.t, range));
+    setChart('straffic', 'sc-traffic', lab, trafficSets(rows), fmtBps, { wide: true });
+    const s = S.starlinks.get(id);
+    trafficTable('#st-tstats', rows, h.bucket, range, s?.status === 'up' ? s.live : null, s?.name);
+    if (range === 'rt') $('#st-tstats .tt-note').textContent = T('Realtime · 15 menit terakhir');
+    pingChart('sping', 'sc-ping', lab, rows);
+    const w = rows.map((r) => (isNum(r.power) ? r.power : null)), v = w.filter(isNum), fw = (x) => (isNum(x) ? `${nf(x)} W` : '–');
+    setChart('spower', 'sc-power', lab, [ds('Daya', w, '--c4')], fw);
+    statBox('sc-power-stat', v.length ? [['Rata-rata', fw(v.reduce((a, b) => a + b, 0) / v.length)], ['Maks', fw(Math.max(...v))]] : []);
+    const days = range === '30d' ? 30 : 7;
+    let d;
+    try { d = await api('GET', `/api/starlinks/${id}/daily?days=${days}`); } catch (_) { return; }
+    if (!on()) return;
+    const key = (t) => new Date(t * 1000).toDateString(), by = new Map(d.rows.map((r) => [key(r.t), r])), dr = [];
+    for (let k = 0; k < days; k++) { const t = new Date(d.since * 1000); t.setDate(t.getDate() + k); dr.push(by.get(t.toDateString()) || { t: t / 1000, rx: null, tx: null }); }
+    const bar = (label, k, cv) => ({ type: 'bar', label: T(label), data: dr.map((r) => r[k]), backgroundColor: cssVar(cv) + 'cc', borderRadius: 4, maxBarThickness: 18, yAxisID: 'y' });
+    setChart('sdaily', 'sc-daily', dr.map((r) => { const x = new Date(r.t * 1000); return `${x.getDate()}/${x.getMonth() + 1}`; }), [bar('Download', 'rx', '--rx'), bar('Upload', 'tx', '--tx')], fmtGB, { emptyText: 'Belum ada data pemakaian' });
+    $('#sc-daily-note').textContent = T(`${days} hari terakhir`);
+    const last = dr[dr.length - 1];
+    statBox('sc-daily-stat', d.rows.length ? [['Hari ini', duoRows(last.rx, last.tx, fmtGB)], ['Total', duoRows(d.rows.reduce((a, r) => a + r.rx, 0), d.rows.reduce((a, r) => a + r.tx, 0), fmtGB)]] : []);
+  }
+
+  async function loadStarMap(id) {
+    S.star.mapAt = Date.now();
+    let d;
+    try { d = await api('GET', `/api/starlinks/${id}/map`); } catch (_) { return; }
+    if (S.view !== 'starlink' || S.star.id !== id) return;
+    S.star.map = d.map;
+    if (!d.map && !d.error) S.star.mapAt = Date.now() - 290000; // antena baru ditambahkan: coba lagi sebentar lagi
+    $('#st-map').title = d.error ? T(d.error) : '';
+    drawStarMap();
+  }
+  function drawStarMap() {
+    const c = $('#st-map');
+    if (!c) return;
+    const x = c.getContext('2d'), R = c.width / 2, m = S.star.map;
+    x.clearRect(0, 0, c.width, c.height);
+    x.save(); x.beginPath(); x.arc(R, R, R, 0, 7); x.clip();
+    x.fillStyle = cssVar('--surface-3'); x.fillRect(0, 0, c.width, c.height);
+    if (m) {
+      const w = c.width / m.cols, h = c.height / m.rows, col = { 1: cssVar('--bad-dot'), 2: cssVar('--rx') };
+      for (let i = 0; i < m.cells.length; i++) if (col[m.cells[i]]) { x.fillStyle = col[m.cells[i]]; x.fillRect((i % m.cols) * w, Math.floor(i / m.cols) * h, w + 0.3, h + 0.3); }
+    }
+    x.restore();
+  }
+
+  const EV_STAR = { down: ['Antena offline', 'down'], up: ['Antena online kembali', 'up'], outage: ['Putus dari satelit', 'warn'], reboot: ['Reboot dari dashboard', 'unknown'] };
+  async function loadStarEvents(id) {
+    const box = $('#st-events');
+    if (!box) return;
+    S.star.evAt = Date.now();
+    PG.on('sev', () => loadStarEvents(id));
+    try {
+      const per = 10, p = PG.page.sev || 1;
+      const res = await api('GET', `/api/starlinks/${id}/events?limit=${per}&offset=${(p - 1) * per}`);
+      if (S.view !== 'starlink' || S.star.id !== id) return;
+      const pg = PG.info('sev', res.total, per);
+      if (pg.p !== p) return loadStarEvents(id);
+      PG.put(box, pg);
+      setHtmlIfChanged(box, res.rows.map((e) => {
+        const [t, dot] = EV_STAR[e.type] || [esc(e.type), 'warn'];
+        const txt = e.type === 'up' ? (isNum(e.duration) ? `offline ${fmtUptime(e.duration)}` : '') : [isNum(e.duration) ? `<span>${fmtSec(e.duration)}</span>` : '', e.detail ? `<span>${esc(e.detail)}</span>` : ''].filter(Boolean).join(' · ');
+        return evLine(dot, e.ts, t, txt);
+      }).join('') || '<div class="empty-list muted">Belum ada kejadian tercatat.</div>');
+    } catch (_) {}
+  }
+
+  function openStarForm(cfg) {
+    const edit = !!cfg;
+    cfg = cfg || { name: '', host: '192.168.100.1', port: 9200, enabled: true, cycle_day: 1 };
+    $('#modal-root').innerHTML = `
+      <div class="modal-bg"><form class="modal" id="sf" autocomplete="off">
+        <h2>${edit ? 'Edit Starlink' : 'Tambah Starlink'}</h2>
+        <div class="form-grid">
+          <label class="field full">Nama<input name="name" maxlength="80" value="${esc(cfg.name)}" placeholder="Starlink"></label>
+          <label class="field">Alamat antena<input name="host" required value="${esc(cfg.host)}" autocapitalize="off" spellcheck="false"></label>
+          <label class="field">Port<input name="port" type="number" min="1" max="65535" required value="${cfg.port}"></label>
+          <label class="field">Tanggal mulai siklus<input name="cycle_day" type="number" min="1" max="31" required value="${cfg.cycle_day}"></label>
+          <label class="field">Pemakaian saat ini (GB)<input name="used_gb" type="number" min="0" step="any" placeholder="${edit ? '(tidak diubah)' : 'opsional'}"></label>
+          <div class="hint full addr-hint">Salin tanggal siklus dan total pemakaian dari aplikasi Starlink. Selanjutnya dihitung otomatis dan mulai dari nol tiap siklus baru.</div>
+          <label class="check full"><input type="checkbox" name="enabled" ${cfg.enabled ? 'checked' : ''}> Aktifkan pemantauan</label>
+        </div>
+        <details><summary class="muted" style="cursor:pointer;font-size:12.5px">Server ini di luar jaringan Starlink (VPS)</summary>
+          <div class="hint">Isi alamat antena dengan IP tunnel MikroTik, lalu tempel ini di Terminal MikroTik. Ganti NAMA-TUNNEL dengan interface tunnel ke server.</div>
+          <pre class="dom-pre" data-notr>/ip firewall nat add chain=dstnat in-interface=NAMA-TUNNEL protocol=tcp dst-port=9200 action=dst-nat to-addresses=192.168.100.1 to-ports=9200 comment="Starlink API"</pre></details>
+        <div id="sf-test"></div>
+        <div class="foot"><button type="button" class="btn left" id="sf-try">Tes koneksi</button><button type="button" class="btn" id="sf-no">Batal</button><button type="submit" class="btn primary">${edit ? 'Simpan' : 'Tambah'}</button></div>
+      </form></div>`;
+    const f = $('#sf'), out = (cls, html) => { $('#sf-test').innerHTML = `<div class="test-result ${cls}">${html}</div>`; };
+    const body = () => ({ name: f.name.value, host: f.host.value, port: f.port.value, cycle_day: f.cycle_day.value, used_gb: f.used_gb.value, enabled: f.enabled.checked });
+    $('#sf-no').onclick = closeModal;
+    guardForm(f);
+    $('#sf-try').onclick = async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true; b.textContent = 'Mengetes…';
+      try {
+        const { live: L } = await api('POST', '/api/starlinks/test', body());
+        out('ok', `<b>✔ Terhubung</b> — <span data-notr>${esc(L.info.model || '')}</span> · ping ${fmtMs(L.ping)} · ↓ ${fmtBps(L.rx)} ↑ ${fmtBps(L.tx)}`);
+      } catch (err) { if (f.isConnected) out('bad', `✖ ${esc(T(err.message))}`); } finally { b.disabled = false; b.textContent = 'Tes koneksi'; }
+    };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const b = $('button[type=submit]', f);
+      b.disabled = true;
+      try {
+        const r = await api(edit ? 'PUT' : 'POST', edit ? `/api/starlinks/${cfg.id}` : '/api/starlinks', body());
+        const id = edit ? cfg.id : r.id;
+        S.starlinks.set(id, (await api('GET', `/api/starlinks/${id}`)).state);
+        toast(edit ? 'Starlink disimpan' : 'Starlink ditambahkan');
+        closeModal();
+        if (location.hash === `#/starlink/${id}`) route(); else location.hash = `#/starlink/${id}`;
+      } catch (err) { if (f.isConnected) out('bad', `✖ ${esc(T(err.message))}`); } finally { b.disabled = false; }
+    };
+  }
+
   /* ================= pencarian cepat (Ctrl+K) ================= */
   /** semua yang bisa dicari: router, OLT, dan ONU */
   function quickItems() {
@@ -3583,6 +3940,9 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
         hay: `${r.name} ${r.host} ${r.info?.board || ''} ${r.info?.sys_name || ''}`.toLowerCase(),
         go: () => { location.hash = `#/router/${r.id}`; },
       });
+    }
+    for (const s of S.starlinks.values()) {
+      items.push({ kind: 'Starlink', status: s.status, name: s.name, sub: s.host, hay: `${s.name} ${s.host} starlink antena`.toLowerCase(), go: () => { location.hash = `#/starlink/${s.id}`; } });
     }
     for (const o of S.olts.values()) {
       items.push({
@@ -3617,6 +3977,7 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
       { kind: 'Menu', status: '', name: 'Dashboard', sub: 'Ringkasan jaringan', hay: 'dashboard beranda home ringkasan', go: () => (location.hash = '#/') },
       { kind: 'Menu', status: '', name: 'Router', sub: 'Daftar router MikroTik', hay: 'router mikrotik daftar', go: () => { S.fleet.status = 'all'; S.fleet.filter = ''; location.hash = '#/routers'; } },
       { kind: 'Menu', status: '', name: 'OLT', sub: 'Daftar OLT & ONU', hay: 'olt onu gpon daftar', go: () => (location.hash = '#/olts') },
+      { kind: 'Menu', status: '', name: 'Starlink', sub: 'Antena Starlink', hay: 'starlink antena satelit', go: () => (location.hash = '#/starlinks') },
       { kind: 'Menu', status: '', name: 'Pengaturan', sub: 'Polling, notifikasi, backup, domain', hay: 'pengaturan settings backup domain telegram password', go: () => (location.hash = '#/settings') },
     ];
     $('#modal-root').innerHTML = `
