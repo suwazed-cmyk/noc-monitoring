@@ -43,6 +43,7 @@ function start(port = 0, st = { mode: 'ok', boot: Date.now() - 86400000, reboots
     s.on('end', () => {
       const b = Buffer.concat(p).subarray(5);
       const f = ((b[0] & 127) | (b[1] << 7)) >> 3;
+      if (st.diam?.includes(f)) return; // tidak dijawab sama sekali
       const out = ans[f]?.();
       if (!out) { s.respond({ ':status': 200, 'content-type': 'application/grpc', 'grpc-status': '7' }, { endStream: true }); return; }
       const h = Buffer.alloc(5); h.writeUInt32BE(out.length, 1);

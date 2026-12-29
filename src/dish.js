@@ -102,6 +102,7 @@ class Dish {
   connect() {
     if (this.session && !this.session.closed && !this.session.destroyed) return this.session;
     const s = http2.connect(this.url);
+    s.on('connect', () => { s.ready = true; try { s.socket.setKeepAlive(true, 15000); } catch { /* tidak wajib */ } });
     s.on('error', (e) => { s.cause = e; });
     s.on('close', () => { if (this.session === s) this.session = null; });
     this.session = s;
@@ -109,7 +110,7 @@ class Dish {
   }
   drop() { if (this.session) { this.session.destroy(); this.session = null; } }
 
-  call(kind, timeout = 5000) {
+  call(kind, timeout = 12000) {
     // pesan Request: satu field sub-pesan kosong
     const msg = Buffer.concat([encVarint(REQ[kind] * 8 + 2), Buffer.from([0])]);
     const head = Buffer.alloc(5);
@@ -125,7 +126,7 @@ class Dish {
       const st = session.request({ ':method': 'POST', ':path': METHOD, 'content-type': 'application/grpc', te: 'trailers' });
       const parts = [];
       let meta = {}, ended = false, failed = null;
-      timer = setTimeout(() => { finish(new Error('Antena tidak menjawab')); this.drop(); }, timeout);
+      timer = setTimeout(() => { finish(new Error(session.ready ? 'Antena tidak menjawab' : 'Antena tidak terjangkau (ETIMEDOUT)')); if (this.session === session) this.drop(); else session.destroy(); }, timeout);
       st.on('response', (h) => { meta = { ...meta, ...h }; });
       st.on('trailers', (h) => { meta = { ...meta, ...h }; });
       st.on('data', (d) => parts.push(d));

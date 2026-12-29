@@ -6,6 +6,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'noc-star-'));
 process.env.DB_PATH = path.join(dir, 'uji.db');
 process.env.STARLINK_STATUS_MS = '100';
 process.env.STARLINK_HISTORY_MS = '200';
+process.env.STARLINK_DOWN_MS = '1500';
 const { start } = require('./fake-starlink');
 const db = require('../src/db');
 const M = require('../src/starlink');
@@ -70,6 +71,21 @@ const at = (s) => new Date(s).getTime() / 1000;
   f.st.mode = 'ok';
   assert.deepEqual(await M.reboot(id), { sure: true }); assert.equal(f.st.reboots, 1);
   await assert.rejects(M.reboot(id), /Baru saja/); assert.equal(f.st.reboots, 1);
+
+  // sebagian permintaan tidak dijawab (sambungan jauh yang lambat): antena tetap dianggap online
+  const it = M.items.get(id), asli = it.dish.call.bind(it.dish);
+  it.dish.call = (k) => asli(k, 150);
+  f.st.diam = [1004];
+  await wait(2500);
+  assert.equal(M.publicState(id).status, 'up', 'riwayat masih menjawab = online');
+  assert.ok(it.fails >= 3);
+  it.statusAt -= 20;
+  await until(() => M.publicState(id).live.tx === 8e5, 'angka diambil dari riwayat');
+  f.st.diam = [1007, 2008];
+  await until(() => it.fails === 0, 'status dijawab lagi');
+  await wait(1800);
+  assert.equal(M.publicState(id).status, 'up', 'status masih menjawab = online');
+  f.st.diam = null;
 
   // antena mati lalu hidup
   const port = f.port;

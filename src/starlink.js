@@ -40,7 +40,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_starlink_events_ref ON starlink_events(sta
 const STATUS_MS = Number(process.env.STARLINK_STATUS_MS) || 5000;
 const HISTORY_MS = Number(process.env.STARLINK_HISTORY_MS) || 15000;
 const MAP_MS = 5 * 60000;
-const FAIL_LIMIT = 3; // gagal berturut-turut sebelum dianggap offline
+const FAIL_LIMIT = 3; // gagal berturut-turut sebelum dianggap offline…
+const DOWN_AFTER = (Number(process.env.STARLINK_DOWN_MS) || 45000) / 1000; // …dan tidak ada jawaban apa pun selama ini
 const OUTAGE_S = 30; // putus dari satelit selama ini baru diberitahukan
 const REBOOT_WAIT = 5 * 60; // jeda antar reboot (detik)
 
@@ -173,7 +174,9 @@ class StarlinkMonitor extends EventEmitter {
   }
 
   open(row) {
-    const it = { row, dish: new Dish(`${row.host.includes(':') ? `[${row.host}]` : row.host}:${row.port}`), fails: 0, live: null, recent: null, map: null, mapError: null, timers: {}, closed: false, status: row.enabled ? row.status : 'disabled', since: row.last_seen, updated: null, counter: null, end: 0, outageAt: null, outageSent: false, alertKeys: null, rebooting: false };
+    const addr = `${row.host.includes(':') ? `[${row.host}]` : row.host}:${row.port}`;
+    // riwayat & peta (jawaban besar) memakai sambungan sendiri supaya tidak menghambat pembacaan status
+    const it = { row, dish: new Dish(addr), bulk: new Dish(addr), okAt: Date.now() / 1000, statusAt: 0, fails: 0, live: null, recent: null, map: null, mapError: null, timers: {}, closed: false, status: row.enabled ? row.status : 'disabled', since: row.last_seen, updated: null, counter: null, end: 0, outageAt: null, outageSent: false, alertKeys: null, rebooting: false };
     if (row.enabled && it.status === 'disabled') it.status = 'unknown';
     this.items.set(row.id, it);
     if (!row.enabled || !this.running) return it;
@@ -186,6 +189,7 @@ class StarlinkMonitor extends EventEmitter {
     it.closed = true;
     for (const t of Object.values(it.timers)) clearTimeout(t);
     it.dish.drop();
+    it.bulk.drop();
   }
   loop(it, key, ms, fn, first = 0) {
     const run = async () => {
@@ -215,7 +219,7 @@ class StarlinkMonitor extends EventEmitter {
       it.fails++;
       const msg = errText(e);
       it.row.last_error = msg;
-      if (it.fails >= FAIL_LIMIT && it.status !== 'down') {
+      if (it.fails >= FAIL_LIMIT && it.status !== 'down' && Date.now() / 1000 - it.okAt >= DOWN_AFTER) {
         const was = it.status;
         it.status = 'down';
         it.outageAt = null; it.outageSent = false; it.alertKeys = null;
@@ -228,8 +232,17 @@ class StarlinkMonitor extends EventEmitter {
       return this.push(it.row.id);
     }
     if (it.closed) return;
-    const t = now(), was = it.status, seen = it.row.last_seen;
-    it.fails = 0; it.status = 'up'; it.live = digest(s); it.updated = t;
+    const t = now();
+    it.fails = 0; it.live = digest(s); it.statusAt = t;
+    this.answered(it, t);
+    this.checkLink(it, t);
+    this.push(it.row.id);
+  }
+
+  /** antena menjawab permintaan apa pun (status atau riwayat): berarti terjangkau */
+  answered(it, t) {
+    const was = it.status, seen = it.row.last_seen;
+    it.status = 'up'; it.updated = t; it.okAt = Date.now() / 1000;
     it.row.last_seen = t; it.row.last_error = null;
     // last_seen ditulis paling sering semenit sekali supaya disk tidak terus bekerja
     if (was !== 'up' || t - (it.savedAt || 0) >= 60) { this.q.status.run('up', t, null, it.row.id); it.savedAt = t; }
@@ -238,8 +251,6 @@ class StarlinkMonitor extends EventEmitter {
       this.q.event.run(it.row.id, t, 'up', null, downFor, null);
       this.emit('event', { kind: 'starlink_up', id: it.row.id, name: it.row.name, host: it.row.host, downFor });
     }
-    this.checkLink(it, t);
-    this.push(it.row.id);
   }
 
   /** antena terjangkau, tetapi tidak tersambung ke satelit / layanan dimatikan; plus peringatan baru */
@@ -262,7 +273,7 @@ class StarlinkMonitor extends EventEmitter {
   }
 
   async pollHistory(it) {
-    const h = await it.dish.call('history');
+    const h = await it.bulk.call('history', 20000);
     if (it.closed) return;
     const u = unroll(h);
     if (!u) return;
@@ -274,6 +285,14 @@ class StarlinkMonitor extends EventEmitter {
     const start = Math.floor(end / 1000) - u.n;
     it.recent = { start, ...u };
     this.store(it, start, u);
+    const t = now();
+    this.answered(it, t);
+    // status sedang lambat dijawab: angka saat ini diambil dari 5 detik terakhir riwayat
+    if (it.live && t - it.statusAt > 15) {
+      const last = (a) => (a ? mean(a.slice(-5).filter((v) => num(v) !== null)) : null);
+      Object.assign(it.live, { rx: last(u.rx) ?? 0, tx: last(u.tx) ?? 0, ping: last(u.ping), loss: last(u.loss) ?? 0 });
+      this.push(it.row.id);
+    }
     for (const o of h.outages || []) if (o.start) {
       this.q.outage.run(it.row.id, Math.floor(outageMs(o.start) / 1000), CAUSE[o.cause || 0] || `Kode ${o.cause}`, Number(o.duration || 0n) / 1e9, String(o.start));
     }
@@ -321,7 +340,7 @@ class StarlinkMonitor extends EventEmitter {
 
   async pollMap(it) {
     try {
-      const m = await it.dish.call('map');
+      const m = await it.bulk.call('map', 20000);
       if (!m.rows || !m.cols || (m.snr || []).length !== m.rows * m.cols) throw new Error('Peta belum tersedia');
       // 0 belum terpetakan, 1 terhalang, 2 terbuka
       it.map = { rows: m.rows, cols: m.cols, cells: m.snr.map((v) => (v < 0 ? '0' : v < 0.5 ? '1' : '2')).join('') };
