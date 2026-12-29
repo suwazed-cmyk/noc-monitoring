@@ -3902,57 +3902,60 @@ const T = (s) => (window.I18N ? window.I18N.T(s) : s);
     $('#st-map').title = d.error ? T(d.error) : '';
     drawStarMap();
   }
-  /** Peta langit: tepi dihaluskan dan diperbesar sampai bagian yang terpetakan mengisi lingkaran. */
+  /** Peta langit dari titik-titik pada lingkaran bertingkat; utara di atas, tengah = tepat di atas antena. */
   function drawStarMap() {
     const c = $('#st-map');
     if (!c) return;
-    const N = 480, R = N / 2, m = S.star.map, x = c.getContext('2d');
+    const N = 640, C = N / 2, R = 262, RINGS = 27, m = S.star.map, x = c.getContext('2d');
     c.width = c.height = N;
-    const rgb = (v) => { x.fillStyle = cssVar(v); const h = x.fillStyle; return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); };
-    const bg = rgb('--surface-2'), blue = rgb('--rx'), red = rgb('--bad-dot'), sf = rgb('--surface');
-    const mix = (a, b, t) => a + (b - a) * t;
-    const img = x.createImageData(N, N), px = img.data;
-    let W = 1, H = 1, span = 1, known = null, block = null;
+    const col = { 0: cssVar('--muted'), 1: cssVar('--bad-dot'), 2: cssVar('--rx') };
+    let W = 0, H = 0, span = 0;
     if (m) {
       W = m.cols; H = m.rows;
-      known = new Float32Array(W * H); block = new Float32Array(W * H);
       let far = 0;
-      for (let i = 0; i < W * H; i++) {
-        const v = m.cells[i];
-        if (v === '0') continue;
-        const cx = i % W, cy = Math.floor(i / W);
-        known[i] = 1;
-        far = Math.max(far, Math.hypot(cx - (W - 1) / 2, cy - (H - 1) / 2));
-        // halangan sekecil satu titik pun tetap terlihat setelah dihaluskan
-        if (v === '1') for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = cx + dx, Y = cy + dy; if (X >= 0 && Y >= 0 && X < W && Y < H) block[Y * W + X] = 1; }
+      for (let i = 0; i < W * H; i++) if (m.cells[i] !== '0') far = Math.max(far, Math.hypot((i % W) - (W - 1) / 2, Math.floor(i / W) - (H - 1) / 2));
+      span = Math.min(Math.max(far * 1.2, W / 4), W / 2);
+    }
+    // satu titik mewakili beberapa sel; bila salah satunya terhalang, titiknya merah
+    const near = span / RINGS / 2 + 0.3;
+    const state = (dx, dy) => {
+      if (!m) return 0;
+      const u = (W - 1) / 2 + dx * span, v = (H - 1) / 2 + dy * span;
+      let open = 0, all = 0;
+      for (let Y = Math.ceil(v - near); Y <= v + near; Y++) for (let X = Math.ceil(u - near); X <= u + near; X++) {
+        const q = X < 0 || Y < 0 || X >= W || Y >= H ? '0' : m.cells[Y * W + X];
+        if (q === '1') return 1;
+        all++;
+        if (q === '2') open++;
       }
-      const blur = (a) => { const o = new Float32Array(W * H); for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) { let t = 0, n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const q = X + dx, w = Y + dy; if (q >= 0 && w >= 0 && q < W && w < H) { t += a[w * W + q]; n++; } } o[Y * W + X] = t / n; } return o; };
-      known = blur(blur(known)); block = blur(block);
-      span = Math.max(far + 3, W / 4);
-    }
-    const at = (a, X, Y) => {
-      const i = Math.floor(X), j = Math.floor(Y), fx = X - i, fy = Y - j;
-      const g = (q, w) => (q < 0 || w < 0 || q >= W || w >= H ? 0 : a[w * W + q]);
-      return mix(mix(g(i, j), g(i + 1, j), fx), mix(g(i, j + 1), g(i + 1, j + 1), fx), fy);
+      return open * 2 >= all && open ? 2 : 0;
     };
-    const step = (v, a, b) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
-    for (let Y = 0; Y < N; Y++) for (let X = 0; X < N; X++) {
-      const dx = (X + 0.5 - R) / R, dy = (Y + 0.5 - R) / R, d = Math.hypot(dx, dy), k = (Y * N + X) * 4;
-      if (d > 1) continue;
-      let k1 = 0, k2 = 0;
-      if (m) { const u = (W - 1) / 2 + dx * span, v = (H - 1) / 2 + dy * span; k1 = step(at(known, u, v), 0.42, 0.58); k2 = step(at(block, u, v), 0.35, 0.6); }
-      for (let q = 0; q < 3; q++) px[k + q] = mix(mix(bg[q], mix(mix(sf[q], blue[q], 0.5), blue[q], d * d), k1), red[q], k2);
-      px[k + 3] = 255 * Math.min(1, (1 - d) * R); // tepi lingkaran halus
+    const gap = R / RINGS;
+    for (let k = 0; k <= RINGS; k++) {
+      const n = k ? Math.round(2 * Math.PI * k) : 1, f = k / RINGS;
+      for (let i = 0; i < n; i++) {
+        const t = ((i + (k % 2) / 2) / n) * 2 * Math.PI, dx = Math.sin(t) * f, dy = -Math.cos(t) * f, st = state(dx, dy);
+        x.globalAlpha = st ? 1 : 0.7 - 0.3 * f;
+        x.fillStyle = col[st];
+        x.beginPath(); x.arc(C + dx * R, C + dy * R, gap * (st === 1 ? 0.42 : st ? 0.35 : 0.2), 0, 7); x.fill();
+      }
     }
-    x.putImageData(img, 0, 0);
-    // lingkaran & garis bantu
-    x.strokeStyle = cssVar('--muted'); x.globalAlpha = 0.28; x.lineWidth = 1.5;
-    for (const f of [1 / 3, 2 / 3]) { x.beginPath(); x.arc(R, R, R * f, 0, 7); x.stroke(); }
-    x.beginPath(); x.moveTo(R, 8); x.lineTo(R, N - 8); x.moveTo(8, R); x.lineTo(N - 8, R); x.stroke();
-    x.globalAlpha = 1; x.strokeStyle = cssVar('--line-2'); x.lineWidth = 3;
-    x.beginPath(); x.arc(R, R, R - 1.5, 0, 7); x.stroke();
-    x.fillStyle = cssVar('--surface'); x.beginPath(); x.arc(R, R, 11, 0, 7); x.fill();
-    x.fillStyle = cssVar('--accent'); x.beginPath(); x.arc(R, R, 6.5, 0, 7); x.fill();
+    // skala dan huruf arah mata angin
+    const compass = m?.compass, tick = R + 17;
+    x.strokeStyle = cssVar('--muted'); x.lineWidth = 2;
+    for (let d = 0; d < 360; d += 5) {
+      const big = d % 45 === 0, near90 = Math.abs(((d + 45) % 90) - 45) < 8;
+      if (compass && near90) continue;
+      const t = (d * Math.PI) / 180, r2 = tick + (big ? 15 : 8);
+      x.globalAlpha = big ? 0.9 : 0.45;
+      x.beginPath(); x.moveTo(C + Math.sin(t) * tick, C - Math.cos(t) * tick); x.lineTo(C + Math.sin(t) * r2, C - Math.cos(t) * r2); x.stroke();
+    }
+    x.globalAlpha = 1;
+    if (compass) {
+      x.fillStyle = cssVar('--text'); x.font = `700 28px ${cssVar('--font')}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+      const L = CUR_LANG === 'en' ? 'NESW' : 'UTSB', r = tick + 13;
+      [[0, -r], [r, 0], [0, r], [-r, 0]].forEach(([dx, dy], i) => x.fillText(L[i], C + dx, C + dy + 1));
+    }
   }
 
   const EV_STAR = { down: ['Antena offline', 'down'], up: ['Antena online kembali', 'up'], outage: ['Putus dari satelit', 'warn'], reboot: ['Reboot dari dashboard', 'unknown'] };

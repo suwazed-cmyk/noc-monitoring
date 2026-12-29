@@ -46,7 +46,7 @@ const HISTORY = {
   1009: ['outages', OUTAGE, true],
   1010: ['power_in', 'floats'], 1012: ['power_w', 'floats'],
 };
-const MAP = { 1: ['rows', 'int'], 2: ['cols', 'int'], 3: ['snr', 'floats'] };
+const MAP = { 1: ['rows', 'int'], 2: ['cols', 'int'], 3: ['snr', 'floats'], 6: ['frame', 'int'] };
 const SCHEMA = { status: STATUS, history: HISTORY, map: MAP, reboot: {} };
 
 // ---------- protobuf ----------

@@ -343,7 +343,8 @@ class StarlinkMonitor extends EventEmitter {
       const m = await it.bulk.call('map', 20000);
       if (!m.rows || !m.cols || (m.snr || []).length !== m.rows * m.cols) throw new Error('Peta belum tersedia');
       // 0 belum terpetakan, 1 terhalang, 2 terbuka
-      it.map = { rows: m.rows, cols: m.cols, cells: m.snr.map((v) => (v < 0 ? '0' : v < 0.5 ? '1' : '2')).join('') };
+      // frame 2 = peta mengikuti arah antena, bukan arah mata angin
+      it.map = { rows: m.rows, cols: m.cols, compass: m.frame !== 2, cells: m.snr.map((v) => (v < 0 ? '0' : v < 0.5 ? '1' : '2')).join('') };
       it.mapError = null;
     } catch (e) { it.mapError = e.grpc ? 'Model antena ini tidak menyediakan peta halangan' : errText(e); }
   }
